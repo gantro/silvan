@@ -1,0 +1,105 @@
+//! Device-independent paints and scoped canvas commands.
+use crate::{Color, Outline, Rect};
+pub use kurbo::Affine;
+use std::{
+    hash::{Hash, Hasher},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ColorStop {
+    pub offset: f32,
+    pub color: Color,
+}
+#[derive(Debug)]
+struct GradientData {
+    projection: [f32; 3],
+    stops: Vec<ColorStop>,
+}
+/// A clamped linear gradient in the local coordinate system of its draw.
+#[derive(Clone, Debug)]
+pub struct LinearGradient(Arc<GradientData>);
+impl LinearGradient {
+    pub fn new(
+        start: [f32; 2],
+        end: [f32; 2],
+        stops: Vec<ColorStop>,
+    ) -> Result<Self, &'static str> {
+        let [dx, dy] = [end[0] - start[0], end[1] - start[1]];
+        let len = dx * dx + dy * dy;
+        let projection = [dx / len, dy / len, -(dx * start[0] + dy * start[1]) / len];
+        if !len.is_finite() || !projection.iter().all(|p| p.is_finite()) {
+            return Err("gradient endpoints must be distinct and finite");
+        }
+        if stops.len() < 2
+            || stops.iter().any(|s| !(0.0..=1.0).contains(&s.offset))
+            || stops.windows(2).any(|s| s[0].offset > s[1].offset)
+        {
+            return Err("a gradient needs at least two ordered stops in [0, 1]");
+        }
+        Ok(Self(Arc::new(GradientData { projection, stops })))
+    }
+    pub fn stops(&self) -> &[ColorStop] {
+        &self.0.stops
+    }
+    pub fn projection(&self) -> [f32; 3] {
+        self.0.projection
+    }
+}
+impl PartialEq for LinearGradient {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for LinearGradient {}
+impl Hash for LinearGradient {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state)
+    }
+}
+#[derive(Clone, Debug)]
+pub enum Paint {
+    Solid(Color),
+    Linear(LinearGradient),
+}
+impl From<Color> for Paint {
+    fn from(v: Color) -> Self {
+        Self::Solid(v)
+    }
+}
+impl From<LinearGradient> for Paint {
+    fn from(v: LinearGradient) -> Self {
+        Self::Linear(v)
+    }
+}
+#[derive(Clone, Debug)]
+pub enum ClipShape {
+    Rect(Rect),
+    Path(Outline),
+}
+#[derive(Clone, Debug)]
+pub enum CanvasGroup {
+    Transform(Affine),
+    Clip(ClipShape),
+    Layer { opacity: f32 },
+}
+/// Portable identity of an application-produced GPU texture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ExternalTextureId(u64);
+impl ExternalTextureId {
+    pub fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self(
+            NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+                .expect("texture IDs exhausted"),
+        )
+    }
+}
+impl Default for ExternalTextureId {
+    fn default() -> Self {
+        Self::new()
+    }
+}

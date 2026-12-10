@@ -10,7 +10,7 @@ use {
 };
 
 /// Cumulative device-local cache activity. Raster evictions count whole pages.
-/// Slug uploads and evictions count individual glyph or icon geometries.
+/// Slug uploads and evictions count individual glyph, icon or canvas path geometries.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GlyphCacheStats {
     pub raster_hits: u64,

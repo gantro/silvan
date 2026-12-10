@@ -28,6 +28,11 @@ fn value(v: &Value) -> TokenStream {
     match v {
         Value::Word(s) => quote!(Value::Word(#s.into())),
         Value::Number(n) => quote!(Value::Number(#n)),
+        Value::Time(duration) => {
+            let secs = duration.as_secs();
+            let nanos = duration.subsec_nanos();
+            quote!(Value::Time(::std::time::Duration::new(#secs,#nanos)))
+        }
         Value::Length(n, u) => {
             let u = variant(u);
             quote!(Value::Length(#n,Unit::#u))

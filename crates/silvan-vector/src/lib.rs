@@ -2,6 +2,7 @@
 //!
 //! Glyph outlines, prepared SVG assets and canvas paths share this geometry.
 
+pub mod path;
 mod slug;
 pub use slug::encode_slug;
 #[cfg(feature = "svg")]

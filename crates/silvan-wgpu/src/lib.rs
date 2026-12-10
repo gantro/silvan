@@ -3,13 +3,16 @@
 //! Consume ordered paint commands, prepare device-local resources and encode
 //! batches while preserving painter order and clipping.
 
+mod external;
 #[cfg(any(feature = "slug", feature = "raster-text"))]
 mod glyphs;
 #[cfg(feature = "headless")]
 mod offscreen;
 mod renderer;
+pub use external::{ExternalTextures, TextureAlpha};
 #[cfg(any(feature = "slug", feature = "raster-text"))]
 pub use glyphs::GlyphCacheStats;
+pub use wgpu;
 mod surface;
 
 #[cfg(feature = "headless")]

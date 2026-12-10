@@ -54,6 +54,7 @@ pub struct Declaration {
 pub enum Value {
     Word(String),
     Number(f32),
+    Time(std::time::Duration),
     Length(f32, Unit),
     Color(Color),
     Var(String, Option<Vec<Value>>),
@@ -115,6 +116,8 @@ pub enum Property {
     Color,
     Background,
     BackgroundColor,
+    Opacity,
+    Transition,
     FontSize,
     FontWeight,
     LineHeight,
@@ -175,6 +178,8 @@ impl Property {
             "overflow-x" => Self::OverflowX,
             "overflow-y" => Self::OverflowY,
             "color" => Self::Color,
+            "opacity" => Self::Opacity,
+            "transition" => Self::Transition,
             "background" => Self::Background,
             "background-color" => Self::BackgroundColor,
             "font-size" => Self::FontSize,
@@ -265,6 +270,12 @@ impl Property {
                 "start end flex-start flex-end center space-between space-around space-evenly",
             ),
             OverflowX | OverflowY => one_of("visible hidden auto scroll"),
+            Opacity => matches!(v, Value::Number(_) | Value::Length(_, Unit::Percent)),
+            Transition => {
+                one_of("none")
+                    || matches!(v,Value::List(parts) if matches!(parts.as_slice(),
+                [property,Value::Time(_),rest @ ..] if property.word()==Some("opacity") && (rest.is_empty() || matches!(rest,[v] if matches!(v.word(),Some("linear"|"ease"|"ease-in-out"))))))
+            }
             Color | BackgroundColor | BorderColor => v.color().is_some(),
             BorderStyle => one_of("solid none"),
             TextAlign => one_of("left right center start end"),
@@ -293,6 +304,7 @@ impl Property {
             vec![values[0].clone(); props.len()]
         } else {
             match self {
+                Transition if values.len() > 1 => vec![Value::List(values.to_vec())],
                 Margin | Padding | Inset => match values {
                     [a] => vec![a, a, a, a],
                     [a, b] => vec![a, b, a, b],
@@ -378,6 +390,18 @@ fn values<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Value>, CssError<'i>> {
             Token::Number { value, .. } if value.is_finite() => Value::Number(value),
             Token::Percentage { unit_value, .. } if unit_value.is_finite() => {
                 Value::Length(unit_value, Unit::Percent)
+            }
+            Token::Dimension { value, unit, .. }
+                if unit.eq_ignore_ascii_case("ms") || unit.eq_ignore_ascii_case("s") =>
+            {
+                let milliseconds = if unit.eq_ignore_ascii_case("s") {
+                    value * 1000.
+                } else {
+                    value
+                };
+                let time = std::time::Duration::try_from_secs_f64(f64::from(milliseconds) / 1000.)
+                    .map_err(|_| p.new_custom_error("invalid transition duration".to_string()))?;
+                Value::Time(time)
             }
             Token::Dimension { value, unit, .. } if value.is_finite() => Value::Length(
                 value,

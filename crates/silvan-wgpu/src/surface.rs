@@ -26,6 +26,16 @@ impl SurfaceRenderer {
     where
         W: wgpu::DisplayAndWindowHandle + Debug + Send + Sync + 'static,
     {
+        Self::with_textures(window, scene, &crate::ExternalTextures::default())
+    }
+    pub fn with_textures<W>(
+        window: Arc<W>,
+        scene: &DisplayList,
+        textures: &crate::ExternalTextures,
+    ) -> Result<Self, RenderError>
+    where
+        W: wgpu::DisplayAndWindowHandle + Debug + Send + Sync + 'static,
+    {
         let instance = wgpu::Instance::new(
             wgpu::InstanceDescriptor::new_with_display_handle_from_env(Box::new(window.clone())),
         );
@@ -40,7 +50,7 @@ impl SurfaceRenderer {
             .into_iter()
             .find(wgpu::TextureFormat::has_srgb_suffix)
             .ok_or("surface has no sRGB render format")?;
-        let mut renderer = Renderer::new(&adapter, config.format)?;
+        let mut renderer = Renderer::new(&adapter, config.format, textures)?;
         let scene = renderer.prepare(scene, 1.0)?;
         Ok(Self {
             surface,

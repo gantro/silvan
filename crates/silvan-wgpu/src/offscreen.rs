@@ -13,10 +13,16 @@ pub struct OffscreenRenderer {
 
 impl OffscreenRenderer {
     pub fn new(scene: &DisplayList) -> Result<Self, RenderError> {
+        Self::with_textures(scene, &crate::ExternalTextures::default())
+    }
+    pub fn with_textures(
+        scene: &DisplayList,
+        textures: &crate::ExternalTextures,
+    ) -> Result<Self, RenderError> {
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
         let adapter = renderer::adapter(&instance, None)?;
-        let mut renderer = Renderer::new(&adapter, SRGB)?;
+        let mut renderer = Renderer::new(&adapter, SRGB, textures)?;
         let scene = renderer.prepare(scene, 1.0)?;
         Ok(Self { renderer, scene })
     }
@@ -36,7 +42,7 @@ impl OffscreenRenderer {
     pub fn render(&mut self, width: u32, height: u32, scale: f32) -> Result<Vec<u8>, RenderError> {
         self.renderer.validate_size([width, height])?;
         self.renderer.refresh_scale(&mut self.scene, scale)?;
-        let device = &self.renderer.device;
+        let device = self.renderer.device.clone();
         let row = width * 4;
         let stride = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let buffer_size = u64::from(stride) * u64::from(height);

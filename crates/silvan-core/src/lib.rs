@@ -6,11 +6,15 @@
 #[cfg(feature = "accessibility")]
 pub use accesskit;
 mod box_style;
+#[cfg(feature = "canvas")]
+pub mod canvas;
 mod cascade;
 mod document;
 mod events;
 mod input;
 mod layout;
+#[cfg(any(feature = "animations", feature = "canvas"))]
+pub mod transition;
 pub use events::{DomEvent, EventData, Modifiers, Phase, Pointer, PointerPhase};
 pub use input::{InputEvent, InputView};
 mod paragraph;

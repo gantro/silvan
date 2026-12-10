@@ -1,0 +1,20 @@
+main { height: 100%; overflow-y: auto; background: #f9f7f2; color: #322d38; font-size: 16px; line-height: 1.35; padding: 0 4vw 28px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 25px 0 19px; }
+h1 { font-size: 43px; font-weight: 650; line-height: 1.12; }
+button { background: #3e354a; color: #fffaf5; padding: 9px 17px; border: 2px solid #3e354a; font-size: 15px; }
+button:hover, button:active { background: #594663; }
+button:focus { border: 2px solid #bc6649; }
+article { display: flex; gap: 24px; padding-top: 23px; }
+.hero { flex: 1.71 1 0px; min-width: 0; }
+aside { flex: 1 1 0px; min-width: 0; }
+aside section { margin-bottom: 18px; }
+canvas { display: block; width: 100%; }
+#field { transition: opacity 800ms ease-in-out; }
+#field.soft { opacity: 0.72; }
+h2 { font-size: 23px; font-weight: 600; margin: 8px 0 2px; }
+p { color: #655e69; font-size: 15px; }
+@media (max-width: 620px) {
+    h1 { font-size: 31px; }
+    article { display: block; }
+    aside { margin-top: 22px; }
+}

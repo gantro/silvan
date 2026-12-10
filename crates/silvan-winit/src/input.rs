@@ -24,6 +24,17 @@ pub fn run_input_window_with<'a>(
     clear: Color,
     presented: impl FnMut(&mut InputView<'a>) -> Result<WindowAction, String> + 'a,
 ) -> Result<(), RenderError> {
+    run_input_window_with_textures(title, size, view, clear, Default::default(), presented)
+}
+/// Run a retained input window with device-local texture producers and a presentation callback.
+pub fn run_input_window_with_textures<'a>(
+    title: &str,
+    size: [u32; 2],
+    view: InputView<'a>,
+    clear: Color,
+    textures: silvan_wgpu::ExternalTextures,
+    presented: impl FnMut(&mut InputView<'a>) -> Result<WindowAction, String> + 'a,
+) -> Result<(), RenderError> {
     let scene = view.scene(clear);
     let input = DesktopInput {
         view,
@@ -34,7 +45,14 @@ pub fn run_input_window_with<'a>(
         clipboard: None,
         ime_focus: None,
     };
-    run(title, size, scene, |_, _| WindowAction::Keep, Some(input))
+    run(
+        title,
+        size,
+        scene,
+        |_, _| WindowAction::Keep,
+        Some(input),
+        textures,
+    )
 }
 type Presented<'a> = Box<dyn FnMut(&mut InputView<'a>) -> Result<WindowAction, String> + 'a>;
 pub(super) struct DesktopInput<'a> {
@@ -82,7 +100,11 @@ impl DesktopInput<'_> {
         event: SceneEvent<'_>,
     ) -> Result<WindowAction, String> {
         let SceneEvent::Window(event) = event else {
-            let action = (self.presented)(&mut self.view)?;
+            let animated = self.view.layout.advance_animations();
+            let mut action = (self.presented)(&mut self.view)?;
+            if animated && matches!(action, WindowAction::Keep) {
+                action = WindowAction::Replace(self.view.scene(self.clear));
+            }
             if matches!(action, WindowAction::Replace(_)) {
                 self.synchronize(window);
             }

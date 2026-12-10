@@ -12,7 +12,7 @@ macros = ["dep:silvan-macros"]
 raster-text = ["dep:silvan-wgpu", "silvan-wgpu/raster-text"]
 slug = ["dep:silvan-wgpu", "silvan-wgpu/slug"]
 svg = ["slug", "dep:silvan-vector", "silvan-vector/svg"]
-canvas = ["slug", "silvan-core/canvas"]
+canvas = ["slug", "dep:silvan-vector", "silvan-core/canvas", "animations"]
 accessibility = ["silvan-core/accessibility", "silvan-winit?/accessibility"]
 runtime-html = ["dep:silvan-compiler"]
 hot-reload = ["runtime-html", "silvan-winit?/hot-reload"]
@@ -90,3 +90,13 @@ required-features = ["desktop", "macros", "raster-text"]
 name = "input"
 path = "../../tests/input.rs"
 required-features = ["macros"]
+
+[[example]]
+name = "canvas_gallery"
+path = "../../examples/canvas_gallery/main.rs"
+required-features = ["canvas", "desktop", "macros"]
+
+[[test]]
+name = "canvas"
+path = "../../tests/canvas.rs"
+required-features = ["canvas"]

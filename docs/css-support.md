@@ -18,9 +18,13 @@
 
 The [integration fixtures](../tests/css_layout.rs) exercise cascade resolution, layout, measurement, gallery interaction and scrolling. With the `headless` feature, they also check rendered pixels at a scroll clip. Compiler tests cover strict diagnostics.
 
+## Canvas and effects
+
+A `canvas` element uses its width and height attributes for intrinsic measurement and clips its retained drawing to the CSS content box. CSS `opacity` accepts a number or percentage and composites the element and descendants as one group. With the `animations` feature, `transition: opacity <duration> [linear | ease | ease-in-out]` animates changes using milliseconds or seconds. The starting style applies immediately. Canvas drawings also support affine transforms, gradient paints and path clips. See the [canvas guide](canvas.md).
+
 ## V1 target
 
-The broader V1 acceptance scope comes from §5 of the [architecture specification](../silvan_technical_architecture.docx). Gradients, transforms, shadows, layer opacity and transitions belong to later rendering work.
+The broader V1 acceptance scope comes from §5 of the [architecture specification](../silvan_technical_architecture.docx). CSS gradient backgrounds, transform declarations, shadows and additional transition properties remain V1 targets.
 
 | Area | V1 target | Deferred |
 | --- | --- | --- |

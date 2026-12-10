@@ -23,6 +23,7 @@ jobs:
       - run: cargo test --locked -p silvan --no-default-features --features macros --test counter
       - run: cargo test --locked -p silvan --no-default-features --features macros --test css_layout
       - run: cargo test --locked -p silvan --no-default-features --features macros,accessibility --test input
+      - run: cargo test --locked -p silvan --no-default-features --features canvas --test canvas
       - run: cargo check --locked -p silvan --no-default-features
       - run: cargo check --locked -p silvan --no-default-features --features headless
       - run: cargo check --locked -p silvan --no-default-features --features desktop,hot-reload
@@ -50,3 +51,5 @@ jobs:
           xvfb-run -a cargo run --locked -p silvan --example gallery -- --smoke
           cargo test --locked -p silvan --no-default-features --features macros,accessibility,headless,raster-text --test input
           xvfb-run -a cargo run --locked -p silvan --example input_gallery -- --smoke
+          cargo test --locked -p silvan --no-default-features --features canvas,macros,headless --test canvas
+          xvfb-run -a cargo run --locked -p silvan --example canvas_gallery -- --smoke
