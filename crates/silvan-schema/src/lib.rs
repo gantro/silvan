@@ -5,6 +5,7 @@
 
 use slotmap::DefaultKey;
 use std::sync::Arc;
+pub mod css;
 pub mod template;
 mod text;
 pub use text::{FillRule, GlyphRun, Outline, PositionedGlyph, TextRenderMode};

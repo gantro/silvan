@@ -1,0 +1,130 @@
+use proc_macro2::{Ident, Span, TokenStream};
+use quote::quote;
+use silvan_schema::css::*;
+use std::path::PathBuf;
+use syn::{
+    LitStr, Path, bracketed,
+    parse::{Parse, ParseStream},
+};
+
+struct Input {
+    facade: Path,
+    literal: LitStr,
+}
+impl Parse for Input {
+    fn parse(input: ParseStream) -> syn::Result<Self> {
+        let path;
+        bracketed!(path in input);
+        Ok(Self {
+            facade: path.parse()?,
+            literal: input.parse()?,
+        })
+    }
+}
+fn variant(v: impl std::fmt::Debug) -> Ident {
+    Ident::new(&format!("{v:?}"), Span::call_site())
+}
+fn value(v: &Value) -> TokenStream {
+    match v {
+        Value::Word(s) => quote!(Value::Word(#s.into())),
+        Value::Number(n) => quote!(Value::Number(#n)),
+        Value::Length(n, u) => {
+            let u = variant(u);
+            quote!(Value::Length(#n,Unit::#u))
+        }
+        Value::Color(silvan_schema::Color(rgba)) => quote!(Value::Color(Rgba([#(#rgba),*]))),
+        Value::Var(name, fallback) => {
+            let fallback = match fallback {
+                Some(xs) => {
+                    let xs = xs.iter().map(value);
+                    quote!(Some(vec![#(#xs),*]))
+                }
+                None => quote!(None),
+            };
+            quote!(Value::Var(#name.into(),#fallback))
+        }
+        Value::List(xs) => {
+            let xs = xs.iter().map(value);
+            quote!(Value::List(vec![#(#xs),*]))
+        }
+    }
+}
+fn test(t: &Test) -> TokenStream {
+    match t {
+        Test::Tag(s) => quote!(Test::Tag(#s.into())),
+        Test::Class(s) => quote!(Test::Class(#s.into())),
+        Test::Id(s) => quote!(Test::Id(#s.into())),
+        Test::Has(s) => quote!(Test::Has(#s.into())),
+        Test::Equals(a, b) => quote!(Test::Equals(#a.into(),#b.into())),
+        Test::State(s) => {
+            let s = variant(s);
+            quote!(Test::State(State::#s))
+        }
+        Test::Child => quote!(Test::Child),
+        Test::Descendant => quote!(Test::Descendant),
+    }
+}
+pub(super) fn declaration(d: &Declaration) -> TokenStream {
+    let property = match &d.property {
+        Property::Custom(s) => quote!(Property::Custom(#s.into())),
+        p => {
+            let name = variant(p);
+            quote!(Property::#name)
+        }
+    };
+    let values = d.value.iter().map(value);
+    let important = d.important;
+    quote!(Declaration{property:#property,value:vec![#(#values),*],important:#important})
+}
+fn rule(rule: &Rule) -> TokenStream {
+    let media = rule.media.iter().map(|m| match m {
+        Media::MinWidth(n) => quote!(Media::MinWidth(#n)),
+        Media::MinHeight(n) => quote!(Media::MinHeight(#n)),
+        Media::MaxWidth(n) => quote!(Media::MaxWidth(#n)),
+        Media::MaxHeight(n) => quote!(Media::MaxHeight(#n)),
+    });
+    let selectors = rule.selectors.iter().map(|s| {
+        let parts = s.parts.iter().map(test);
+        let specificity = s.specificity;
+        quote!(Selector{specificity:#specificity,parts:vec![#(#parts),*]})
+    });
+    let declarations = rule.declarations.iter().map(declaration);
+    quote!(Rule {
+        media: vec![#(#media),*],
+        selectors: vec![#(#selectors),*],
+        declarations: vec![#(#declarations),*]
+    })
+}
+pub fn expand(tokens: proc_macro::TokenStream, file: bool) -> syn::Result<TokenStream> {
+    let Input { facade, literal } = syn::parse(tokens)?;
+    let mut source = literal.value();
+    let mut dependency = TokenStream::new();
+    let mut label = String::new();
+    if file {
+        let caller = literal.span().unwrap().local_file().ok_or_else(|| {
+            syn::Error::new(
+                literal.span(),
+                "expected a stylesheet path at a source file call site",
+            )
+        })?;
+        let path = caller
+            .parent()
+            .unwrap_or(std::path::Path::new("."))
+            .join(PathBuf::from(&source));
+        label = format!("{}: ", path.display());
+        source = std::fs::read_to_string(&path)
+            .map_err(|e| syn::Error::new(literal.span(), format!("{label}{e}")))?;
+        dependency = quote!(
+            const _: &str = ::core::include_str!(#literal);
+        );
+    }
+    let sheet = silvan_compiler::compile_css(&source)
+        .map_err(|e| syn::Error::new(literal.span(), format!("{label}{e}")))?;
+    let rules = sheet.rules.iter().map(rule);
+    Ok(quote!({#dependency
+        use #facade::__private::css::*;
+        use #facade::Color as Rgba;
+        static SHEET: ::std::sync::LazyLock<Stylesheet> = ::std::sync::LazyLock::new(|| Stylesheet{rules:vec![#(#rules),*]});
+        &*SHEET
+    }))
+}

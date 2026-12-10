@@ -4,6 +4,20 @@
 //! refers to the application-facing facade.
 
 use proc_macro::TokenStream;
+mod css;
+
+#[proc_macro]
+pub fn expand_css(input: TokenStream) -> TokenStream {
+    css::expand(input, false)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+#[proc_macro]
+pub fn expand_css_file(input: TokenStream) -> TokenStream {
+    css::expand(input, true)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
 use proc_macro2::TokenStream as Tokens;
 use quote::quote;
 use silvan_compiler::{Html, SlotExpression};
@@ -71,6 +85,16 @@ pub fn expand_html(input: TokenStream) -> TokenStream {
         let (name, value) = (attr.name, attr.value);
         quote!(#api::TemplateAttribute { name: #name, value: #value })
     });
+    let inline_styles = html.inline_styles.iter().map(|(node, decls)| {
+        let declarations = decls.iter().map(css::declaration);
+        quote!(#api::InlineStyle { node:#node, declarations: || {
+            use #api::css::*;
+            use #facade::Color as Rgba;
+            static DECLS: ::std::sync::LazyLock<::std::vec::Vec<Declaration>> =
+                ::std::sync::LazyLock::new(|| vec![#(#declarations),*]);
+            DECLS.as_slice()
+        }})
+    });
     let slots = html.slots.iter().map(|slot| {
         let node = slot.node;
         let kind = match slot.kind {
@@ -99,7 +123,7 @@ pub fn expand_html(input: TokenStream) -> TokenStream {
         #api::View::from_template({
             static TEMPLATE: #api::DomTemplate = #api::DomTemplate {
                 strings: &[#(#strings),*], nodes: &[#(#nodes),*],
-                attributes: &[#(#attributes),*], slots: &[#(#slots),*],
+                attributes: &[#(#attributes),*], slots: &[#(#slots),*], inline_styles:&[#(#inline_styles),*],
             };
             &TEMPLATE
         }, ::std::vec![#(#bindings),*])

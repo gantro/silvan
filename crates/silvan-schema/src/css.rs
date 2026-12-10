@@ -1,0 +1,456 @@
+//! Portable stylesheet instructions shared by host compilation and the retained runtime.
+use crate::Color;
+use cssparser::{Delimiter, ParseError, Parser, ParserInput, Token};
+
+#[derive(Clone, Debug, Default)]
+pub struct Stylesheet {
+    pub rules: Vec<Rule>,
+}
+#[derive(Clone, Debug)]
+pub struct Rule {
+    pub selectors: Vec<Selector>,
+    pub declarations: Vec<Declaration>,
+    pub media: Vec<Media>,
+}
+#[derive(Clone, Copy, Debug)]
+pub enum Media {
+    MinWidth(f32),
+    MaxWidth(f32),
+    MinHeight(f32),
+    MaxHeight(f32),
+}
+#[derive(Clone, Debug)]
+pub struct Selector {
+    pub specificity: u32,
+    pub parts: Vec<Test>,
+}
+/// Instructions start at the subject. Combinators move the matcher toward the root.
+#[derive(Clone, Debug)]
+pub enum Test {
+    Tag(String),
+    Class(String),
+    Id(String),
+    Has(String),
+    Equals(String, String),
+    State(State),
+    Child,
+    Descendant,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum State {
+    Hover,
+    Active,
+    Focus,
+    Disabled,
+    Checked,
+}
+#[derive(Clone, Debug)]
+pub struct Declaration {
+    pub property: Property,
+    pub value: Vec<Value>,
+    pub important: bool,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    Word(String),
+    Number(f32),
+    Length(f32, Unit),
+    Color(Color),
+    Var(String, Option<Vec<Value>>),
+    List(Vec<Value>),
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unit {
+    Px,
+    Percent,
+    Em,
+    Rem,
+    Vw,
+    Vh,
+    Fr,
+}
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub enum Property {
+    Display,
+    Position,
+    Width,
+    Height,
+    MinWidth,
+    MinHeight,
+    MaxWidth,
+    MaxHeight,
+    Margin,
+    MarginTop,
+    MarginRight,
+    MarginBottom,
+    MarginLeft,
+    Padding,
+    PaddingTop,
+    PaddingRight,
+    PaddingBottom,
+    PaddingLeft,
+    Inset,
+    Top,
+    Right,
+    Bottom,
+    Left,
+    BoxSizing,
+    Gap,
+    RowGap,
+    ColumnGap,
+    Flex,
+    FlexDirection,
+    FlexWrap,
+    FlexGrow,
+    FlexShrink,
+    FlexBasis,
+    JustifyContent,
+    AlignItems,
+    AlignSelf,
+    GridTemplateColumns,
+    GridTemplateRows,
+    Overflow,
+    OverflowX,
+    OverflowY,
+    Color,
+    Background,
+    BackgroundColor,
+    FontSize,
+    FontWeight,
+    LineHeight,
+    TextAlign,
+    WhiteSpace,
+    Border,
+    BorderWidth,
+    BorderColor,
+    BorderStyle,
+    ZIndex,
+    Custom(String),
+}
+impl Property {
+    pub fn named(name: &str) -> Option<Self> {
+        if name.starts_with("--") && name.len() > 2 {
+            return Some(Self::Custom(name.into()));
+        }
+        Some(match name.to_ascii_lowercase().as_str() {
+            "display" => Self::Display,
+            "position" => Self::Position,
+            "width" => Self::Width,
+            "height" => Self::Height,
+            "min-width" => Self::MinWidth,
+            "min-height" => Self::MinHeight,
+            "max-width" => Self::MaxWidth,
+            "max-height" => Self::MaxHeight,
+            "margin" => Self::Margin,
+            "margin-top" => Self::MarginTop,
+            "margin-right" => Self::MarginRight,
+            "margin-bottom" => Self::MarginBottom,
+            "margin-left" => Self::MarginLeft,
+            "padding" => Self::Padding,
+            "padding-top" => Self::PaddingTop,
+            "padding-right" => Self::PaddingRight,
+            "padding-bottom" => Self::PaddingBottom,
+            "padding-left" => Self::PaddingLeft,
+            "inset" => Self::Inset,
+            "top" => Self::Top,
+            "right" => Self::Right,
+            "bottom" => Self::Bottom,
+            "left" => Self::Left,
+            "box-sizing" => Self::BoxSizing,
+            "gap" => Self::Gap,
+            "row-gap" => Self::RowGap,
+            "column-gap" => Self::ColumnGap,
+            "flex" => Self::Flex,
+            "flex-direction" => Self::FlexDirection,
+            "flex-wrap" => Self::FlexWrap,
+            "flex-grow" => Self::FlexGrow,
+            "flex-shrink" => Self::FlexShrink,
+            "flex-basis" => Self::FlexBasis,
+            "justify-content" => Self::JustifyContent,
+            "align-items" => Self::AlignItems,
+            "align-self" => Self::AlignSelf,
+            "grid-template-columns" => Self::GridTemplateColumns,
+            "grid-template-rows" => Self::GridTemplateRows,
+            "overflow" => Self::Overflow,
+            "overflow-x" => Self::OverflowX,
+            "overflow-y" => Self::OverflowY,
+            "color" => Self::Color,
+            "background" => Self::Background,
+            "background-color" => Self::BackgroundColor,
+            "font-size" => Self::FontSize,
+            "font-weight" => Self::FontWeight,
+            "line-height" => Self::LineHeight,
+            "text-align" => Self::TextAlign,
+            "white-space" => Self::WhiteSpace,
+            "border" => Self::Border,
+            "border-width" => Self::BorderWidth,
+            "border-color" => Self::BorderColor,
+            "border-style" => Self::BorderStyle,
+            "z-index" => Self::ZIndex,
+            _ => return None,
+        })
+    }
+}
+impl Value {
+    pub fn word(&self) -> Option<&str> {
+        if let Self::Word(w) = self {
+            Some(w)
+        } else {
+            None
+        }
+    }
+    pub fn number(&self) -> Option<f32> {
+        if let Self::Number(n) = self {
+            Some(*n)
+        } else {
+            None
+        }
+    }
+    pub fn color(&self) -> Option<Color> {
+        if let Self::Color(c) = self {
+            return Some(*c);
+        }
+        let word = self.word()?;
+        if word == "transparent" {
+            return Some(Color([0; 4]));
+        }
+        let (r, g, b) = cssparser::color::parse_named_color(word).ok()?;
+        Some(Color([r, g, b, 255]))
+    }
+    fn length(&self, negative: bool) -> bool {
+        matches!(self,Self::Number(n) if *n==0.)
+            || matches!(self,Self::Length(n,u) if *u!=Unit::Fr && (negative || *n>=0.))
+    }
+}
+
+impl Property {
+    pub fn longhands(&self) -> Vec<Self> {
+        use Property::*;
+        match self {
+            Margin => vec![MarginTop, MarginRight, MarginBottom, MarginLeft],
+            Padding => vec![PaddingTop, PaddingRight, PaddingBottom, PaddingLeft],
+            Inset => vec![Top, Right, Bottom, Left],
+            Gap => vec![RowGap, ColumnGap],
+            Overflow => vec![OverflowX, OverflowY],
+            Flex => vec![FlexGrow, FlexShrink, FlexBasis],
+            Background => vec![BackgroundColor],
+            Border => vec![BorderWidth, BorderStyle, BorderColor],
+            other => vec![other.clone()],
+        }
+    }
+    fn accepts(&self, v: &Value) -> bool {
+        use Property::*;
+        let one_of = |words: &str| {
+            v.word()
+                .is_some_and(|w| words.split_whitespace().any(|a| a == w))
+        };
+        match self {
+            Width | Height | MinWidth | MinHeight | FlexBasis => one_of("auto") || v.length(false),
+            MaxWidth | MaxHeight => one_of("none") || v.length(false),
+            MarginTop | MarginRight | MarginBottom | MarginLeft | Top | Right | Bottom | Left => {
+                one_of("auto") || v.length(true)
+            }
+            PaddingTop | PaddingRight | PaddingBottom | PaddingLeft | RowGap | ColumnGap
+            | FontSize => v.length(false),
+            BorderWidth => v.length(false) && !matches!(v, Value::Length(_, Unit::Percent)),
+            Display => one_of("block flex grid none"),
+            Position => one_of("relative absolute"),
+            BoxSizing => one_of("content-box border-box"),
+            FlexDirection => one_of("row column row-reverse column-reverse"),
+            FlexWrap => one_of("wrap nowrap wrap-reverse"),
+            FlexGrow | FlexShrink => v.number().is_some_and(|n| n >= 0.),
+            AlignItems => one_of("start end center stretch flex-start flex-end"),
+            AlignSelf => one_of("auto start end center stretch flex-start flex-end"),
+            JustifyContent => one_of(
+                "start end flex-start flex-end center space-between space-around space-evenly",
+            ),
+            OverflowX | OverflowY => one_of("visible hidden auto scroll"),
+            Color | BackgroundColor | BorderColor => v.color().is_some(),
+            BorderStyle => one_of("solid none"),
+            TextAlign => one_of("left right center start end"),
+            WhiteSpace => one_of("normal nowrap"),
+            FontWeight => {
+                one_of("normal bold") || v.number().is_some_and(|n| (1. ..=1000.).contains(&n))
+            }
+            LineHeight => {
+                one_of("normal") || v.length(false) || v.number().is_some_and(|n| n >= 0.)
+            }
+            ZIndex => one_of("auto") || v.number().is_some_and(|n| n.fract() == 0.),
+            GridTemplateColumns | GridTemplateRows => {
+                matches!(v,Value::List(tracks) if tracks.iter().all(|v|v.length(false) || matches!(v,Value::Length(n,Unit::Fr) if *n>=0.) || v.word()==Some("auto")))
+            }
+            _ => false,
+        }
+    }
+
+    /// Expand only after variable substitution, so shorthands participate per longhand.
+    pub fn expand(&self, values: &[Value]) -> Option<Vec<(Property, Value)>> {
+        use Property::*;
+        let props = self.longhands();
+        let wide = matches!(values,[v] if matches!(v.word(),Some("inherit"|"initial"|"unset")));
+        let zero = Value::Number(0.);
+        let parts = if wide {
+            vec![values[0].clone(); props.len()]
+        } else {
+            match self {
+                Margin | Padding | Inset => match values {
+                    [a] => vec![a, a, a, a],
+                    [a, b] => vec![a, b, a, b],
+                    [a, b, c] => vec![a, b, c, b],
+                    [a, b, c, d] => vec![a, b, c, d],
+                    _ => return None,
+                }
+                .into_iter()
+                .cloned()
+                .collect(),
+                Overflow | Gap => match values {
+                    [a] => vec![a.clone(), a.clone()],
+                    [a, b] => vec![a.clone(), b.clone()],
+                    _ => return None,
+                },
+                Flex => match values {
+                    [v] if v.word() == Some("none") => {
+                        vec![zero.clone(), zero, Value::Word("auto".into())]
+                    }
+                    [v] if v.word() == Some("auto") => {
+                        vec![Value::Number(1.), Value::Number(1.), v.clone()]
+                    }
+                    [g] if g.number().is_some() => vec![
+                        g.clone(),
+                        Value::Number(1.),
+                        Value::Length(0., Unit::Percent),
+                    ],
+                    [g, s] if s.number().is_some() => {
+                        vec![g.clone(), s.clone(), Value::Length(0., Unit::Percent)]
+                    }
+                    [g, b] => vec![g.clone(), Value::Number(1.), b.clone()],
+                    [g, s, b] => vec![g.clone(), s.clone(), b.clone()],
+                    _ => return None,
+                },
+                Border => {
+                    let mut parts = [None, None, None];
+                    for v in values {
+                        let i = props.iter().position(|p| p.accepts(v))?;
+                        if parts[i].replace(v.clone()).is_some() {
+                            return None;
+                        }
+                    }
+                    vec![
+                        parts[0].take().unwrap_or(Value::Length(3., Unit::Px)),
+                        parts[1].take().unwrap_or(Value::Word("none".into())),
+                        parts[2]
+                            .take()
+                            .unwrap_or(Value::Word("currentcolor".into())),
+                    ]
+                }
+                GridTemplateColumns | GridTemplateRows if !values.is_empty() => {
+                    vec![Value::List(values.to_vec())]
+                }
+                _ if values.len() == 1 => values.to_vec(),
+                _ => return None,
+            }
+        };
+        let result: Vec<_> = props.into_iter().zip(parts).collect();
+        (wide
+            || result.iter().all(|(p, v)| {
+                p.accepts(v) || (*p == BorderColor && v.word() == Some("currentcolor"))
+            }))
+        .then_some(result)
+    }
+}
+
+type CssError<'i> = ParseError<'i, String>;
+fn hex(s: &str) -> Option<Color> {
+    let (r, g, b, a) = cssparser::color::parse_hash_color(s.as_bytes()).ok()?;
+    Some(Color([r, g, b, (a * 255.).round() as u8]))
+}
+fn values<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Value>, CssError<'i>> {
+    let mut result = Vec::new();
+    while !p.is_exhausted() {
+        let state = p.state();
+        let t = p.next()?.clone();
+        let v = match t {
+            Token::Delim('!') => {
+                p.reset(&state);
+                break;
+            }
+            Token::Ident(w) => Value::Word(w.to_ascii_lowercase()),
+            Token::Number { value, .. } if value.is_finite() => Value::Number(value),
+            Token::Percentage { unit_value, .. } if unit_value.is_finite() => {
+                Value::Length(unit_value, Unit::Percent)
+            }
+            Token::Dimension { value, unit, .. } if value.is_finite() => Value::Length(
+                value,
+                match unit.to_ascii_lowercase().as_str() {
+                    "px" => Unit::Px,
+                    "em" => Unit::Em,
+                    "rem" => Unit::Rem,
+                    "vw" => Unit::Vw,
+                    "vh" => Unit::Vh,
+                    "fr" => Unit::Fr,
+                    _ => return Err(p.new_custom_error(format!("unsupported unit {unit}"))),
+                },
+            ),
+            Token::Hash(s) | Token::IDHash(s) => Value::Color(
+                hex(&s).ok_or_else(|| p.new_custom_error(format!("invalid color #{s}")))?,
+            ),
+            Token::Function(f) if f.eq_ignore_ascii_case("var") => p.parse_nested_block(|p| {
+                let name = p.expect_ident_cloned()?.to_string();
+                if !name.starts_with("--") || name.len() < 3 {
+                    return Err(p.new_custom_error("expected custom property name"));
+                }
+                let fallback = if p.try_parse(|p| p.expect_comma()).is_ok() {
+                    Some(values(p)?)
+                } else {
+                    None
+                };
+                Ok(Value::Var(name, fallback))
+            })?,
+            t => return Err(p.new_custom_error(format!("unsupported value {t:?}"))),
+        };
+        result.push(v);
+    }
+    Ok(result)
+}
+pub fn parse_declarations<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Declaration>, CssError<'i>> {
+    let mut out = Vec::new();
+    while !p.is_exhausted() {
+        if p.try_parse(|p| p.expect_semicolon()).is_ok() {
+            continue;
+        }
+        p.skip_whitespace();
+        let loc = p.current_source_location();
+        let name = p.expect_ident_cloned()?;
+        let prop = Property::named(&name)
+            .ok_or_else(|| loc.new_custom_error(format!("unsupported property {name}")))?;
+        p.expect_colon()?;
+        let decl = p.parse_until_before(Delimiter::Semicolon, |p| {
+            let value = values(p)?;
+            let important = p.try_parse(cssparser::parse_important).is_ok();
+            if !matches!(prop, Property::Custom(_))
+                && !value.iter().any(|v| matches!(v, Value::Var(..)))
+                && prop.expand(&value).is_none()
+            {
+                return Err(loc.new_custom_error(format!("unsupported value for {name}")));
+            }
+            Ok(Declaration {
+                property: prop,
+                value,
+                important,
+            })
+        })?;
+        out.push(decl);
+    }
+    Ok(out)
+}
+pub fn diagnostic(error: CssError<'_>) -> String {
+    format!(
+        "{}:{}: {}",
+        error.location.line + 1,
+        error.location.column,
+        error.kind
+    )
+}
+pub fn inline_style(source: &str) -> Result<Vec<Declaration>, String> {
+    parse_declarations(&mut Parser::new(&mut ParserInput::new(source))).map_err(diagnostic)
+}

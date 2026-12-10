@@ -1,6 +1,6 @@
 # Working on Silvan
 
-Silvan is a desktop-first, retained-mode Rust GUI toolkit. Its facade exposes compiled `html!` templates, signals, retained documents, display lists, windows, offscreen rendering, shaped glyph runs and monochrome SVG icons. The [runnable examples](examples/README.md) exercise the first three milestones in the [v0.1 architecture specification](silvan_technical_architecture.docx).
+Silvan is a desktop-first, retained-mode Rust GUI toolkit. Its facade exposes compiled HTML templates and CSS, signals, retained documents, Taffy layout, display lists, windows, offscreen rendering, shaped glyph runs and monochrome SVG icons. The [runnable examples](examples/README.md) exercise the first four milestones in the [v0.1 architecture specification](silvan_technical_architecture.docx).
 
 ## Where changes belong
 
@@ -37,6 +37,7 @@ cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --locked --workspace
 cargo test --locked -p silvan --no-default-features --features macros --test counter
+cargo test --locked -p silvan --no-default-features --features macros --test css_layout
 cargo check --locked -p silvan --no-default-features
 cargo check --locked -p silvan --no-default-features --features headless
 cargo test --locked -p silvan --no-default-features --features headless --test gpu_pixels

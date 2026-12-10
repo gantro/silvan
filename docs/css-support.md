@@ -1,6 +1,26 @@
 # CSS support contract, v0.1
 
-The workspace currently contains no CSS parser or layout implementation. This table records the V1 acceptance scope from §5 of the [architecture specification](../silvan_technical_architecture.docx). Record supported values, shorthands and passing fixtures here as each property lands.
+`css!` compiles a string literal. `css_file!` compiles a file relative to the invoking Rust source and tracks edits through Cargo. Both emit typed selector and declaration data. The optional `runtime-html` feature exposes the same stylesheet compiler as `compile_css`. Static HTML style attributes compile into shared declaration lists. For signal-bound style attributes, the layout tree caches declarations until the source changes.
+
+## Implemented in milestone four
+
+| Area | Accepted syntax and behavior |
+| --- | --- |
+| Selectors | Type, universal, class, ID, attribute presence and exact equality, compounds, comma lists, descendant and child combinators. Hover and active include ancestors. Focus matches the focused node. Disabled and checked use attribute presence. Structural template fragments are transparent. |
+| Cascade | Ordered default and author sheets, inline styles, importance, specificity, source order, inherited text properties, `inherit`, `initial`, `unset`. Custom properties accept the supported value tokens. Nested `var()` fallbacks and cyclic references resolve per element. |
+| Dimensions | Width, height, min/max, `content-box` and `border-box` sizing. Lengths support px, %, em, rem, vw, vh and unitless zero. Relative font and viewport units resolve during style computation. Box percentages resolve during layout. |
+| Spacing and positioning | Margin, padding and inset accept one to four values, with physical side longhands. Margin and inset also accept auto and negative offsets. Relative and absolute positioning, plus row/column gap and the one- or two-value gap shorthand. |
+| Box layout | Block, flex, grid and none. Flex supports direction, wrap, grow, shrink, basis, `flex`, align-items, align-self and justify-content. Grid supports explicit row and column tracks using lengths, percentages, auto and fr. |
+| Measurement and text | A supplied font, font-size, numeric weight or normal/bold, normal/unitless/length/percentage line-height, left/start, center and right/end alignment. Shaped text leaves wrap at collapsed ASCII whitespace or stay on one line with nowrap. Registered image sources supply intrinsic dimensions and aspect ratios. Mixed inline formatting across sibling text nodes, font-family selection, font-style and ellipsis remain V1 targets. |
+| Paint | Text color, solid background/background-color, uniform border width, solid/none border style, border color and the border shorthand. Colors accept CSS names, transparent and three-, four-, six- or eight-digit hex. Integer z-index orders siblings. |
+| Overflow | Visible, hidden, auto and scroll on either axis or via overflow. Painted clips and hit testing use the same translated boxes. Wheel deltas chain at scroll limits. Offsets survive restyling and resize and clamp when content shrinks. |
+| Viewport rules | Min/max width/height in px with inclusive bounds, nested media rules and `and` conditions. |
+
+The [integration fixtures](../tests/css_layout.rs) exercise cascade resolution, layout, measurement, gallery interaction and scrolling. With the `headless` feature, they also check rendered pixels at a scroll clip. Compiler tests cover strict diagnostics.
+
+## V1 target
+
+The broader V1 acceptance scope comes from §5 of the [architecture specification](../silvan_technical_architecture.docx). Gradients, transforms, shadows, layer opacity and transitions belong to later rendering work.
 
 | Area | V1 target | Deferred |
 | --- | --- | --- |

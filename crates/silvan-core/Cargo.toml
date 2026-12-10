@@ -11,6 +11,7 @@ canvas = []
 devtools = []
 
 [dependencies]
+taffy.workspace = true
 slotmap.workspace = true
 silvan-schema.workspace = true
 silvan-text.workspace = true

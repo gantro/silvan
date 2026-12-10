@@ -8,9 +8,26 @@ pub use silvan_core::{ClickEvent, Document, Node, NodeId, Signal, View, signal};
 #[doc(hidden)]
 pub mod __private {
     pub use silvan_core::{Binding, View};
-    pub use silvan_macros::expand_html;
+    pub use silvan_macros::{expand_css, expand_css_file, expand_html};
+    pub use silvan_schema::css;
     pub use silvan_schema::template::*;
 }
+
+/// Compile a literal stylesheet on the build host.
+#[cfg(feature = "macros")]
+#[macro_export]
+macro_rules! css { ($source:literal) => { $crate::__private::expand_css!([$crate] $source) }; }
+
+/// Compile a CSS file relative to the invoking Rust source and track changes to that file.
+#[cfg(feature = "macros")]
+#[macro_export]
+macro_rules! css_file { ($path:literal) => { $crate::__private::expand_css_file!([$crate] $path) }; }
+
+#[cfg(feature = "runtime-html")]
+pub use silvan_compiler::compile_css;
+pub use silvan_core::{Cascade, ComputedStyle, Interaction, LayoutTree};
+pub use silvan_schema::css::{Property, Unit, Value};
+pub use silvan_schema::css::{State, Stylesheet};
 
 /// Compile one element tree into a shared template with per-instance bindings.
 /// Use quoted strings for literals, braces for reactive values and `on:click` for callbacks.

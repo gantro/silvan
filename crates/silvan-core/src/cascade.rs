@@ -1,0 +1,410 @@
+use crate::{Document, Node};
+use silvan_schema::{Color, NodeId, css::*};
+use std::collections::{HashMap, HashSet};
+
+#[derive(Default, Clone, Copy)]
+pub struct Interaction {
+    pub hovered: Option<NodeId>,
+    pub active: Option<NodeId>,
+    pub focused: Option<NodeId>,
+}
+
+fn ancestor(doc: &Document, ancestor: NodeId, mut node: Option<NodeId>) -> bool {
+    while let Some(id) = node {
+        if id == ancestor {
+            return true;
+        }
+        node = doc.node(id).and_then(Node::parent);
+    }
+    false
+}
+fn parent(doc: &Document, id: NodeId) -> Option<NodeId> {
+    let mut up = doc.node(id)?.parent()?;
+    while doc.node(up)?.is_fragment() {
+        up = doc.node(up)?.parent()?;
+    }
+    Some(up)
+}
+fn matches(doc: &Document, id: NodeId, tests: &[Test], state: Interaction) -> bool {
+    let Some(node) = doc.node(id) else {
+        return false;
+    };
+    if node.tag().is_none() {
+        return false;
+    }
+    for (i, test) in tests.iter().enumerate() {
+        let ok = match test {
+            Test::Tag(s) => node.tag() == Some(s),
+            Test::Id(s) => node.attribute("id") == Some(s),
+            Test::Has(s) => node.attribute(s).is_some(),
+            Test::Equals(n, s) => node.attribute(n) == Some(s),
+            Test::Class(s) => node
+                .attribute("class")
+                .is_some_and(|v| v.split_ascii_whitespace().any(|c| c == s)),
+            Test::State(s) => match s {
+                State::Hover => ancestor(doc, id, state.hovered),
+                State::Active => ancestor(doc, id, state.active),
+                State::Focus => state.focused == Some(id),
+                State::Disabled => node.attribute("disabled").is_some(),
+                State::Checked => node.attribute("checked").is_some(),
+            },
+            Test::Child => {
+                return parent(doc, id).is_some_and(|p| matches(doc, p, &tests[i + 1..], state));
+            }
+            Test::Descendant => {
+                let mut up = parent(doc, id);
+                while let Some(p) = up {
+                    if matches(doc, p, &tests[i + 1..], state) {
+                        return true;
+                    }
+                    up = parent(doc, p);
+                }
+                return false;
+            }
+        };
+        if !ok {
+            return false;
+        }
+    }
+    true
+}
+
+type Vars = HashMap<String, Vec<Value>>;
+fn substitute(
+    values: &[Value],
+    lookup: &mut impl FnMut(&str) -> Option<Vec<Value>>,
+) -> Option<Vec<Value>> {
+    let mut out = Vec::new();
+    for v in values {
+        if let Value::Var(name, fallback) = v {
+            let replacement = lookup(name).or_else(|| substitute(fallback.as_ref()?, lookup))?;
+            if replacement.len() + out.len() > 16384 {
+                return None;
+            }
+            out.extend(replacement);
+        } else {
+            out.push(v.clone());
+        }
+    }
+    Some(out)
+}
+// References inside fallbacks are edges too. Detect cycles before choosing a fallback.
+fn variable_cycles(raw: &Vars) -> HashSet<String> {
+    fn visit(
+        name: &str,
+        raw: &Vars,
+        stack: &mut Vec<String>,
+        done: &mut HashSet<String>,
+        cycles: &mut HashSet<String>,
+    ) {
+        if let Some(i) = stack.iter().position(|n| n == name) {
+            cycles.extend(stack[i..].iter().cloned());
+            return;
+        }
+        if done.contains(name) {
+            return;
+        }
+        if let Some(values) = raw.get(name) {
+            stack.push(name.into());
+            let mut pending: Vec<_> = values.iter().collect();
+            while let Some(v) = pending.pop() {
+                if let Value::Var(n, f) = v {
+                    visit(n, raw, stack, done, cycles);
+                    if let Some(xs) = f {
+                        pending.extend(xs);
+                    }
+                }
+            }
+            stack.pop();
+        }
+        done.insert(name.into());
+    }
+    let (mut stack, mut done, mut cycles) = (Vec::new(), HashSet::new(), HashSet::new());
+    for name in raw.keys() {
+        visit(name, raw, &mut stack, &mut done, &mut cycles);
+    }
+    cycles
+}
+fn variables(raw: &Vars) -> Vars {
+    fn resolve(
+        name: &str,
+        raw: &Vars,
+        memo: &mut Vars,
+        bad: &mut HashSet<String>,
+    ) -> Option<Vec<Value>> {
+        if let Some(v) = memo.get(name) {
+            return Some(v.clone());
+        }
+        if bad.contains(name) {
+            return None;
+        }
+        let result = substitute(raw.get(name)?, &mut |key| resolve(key, raw, memo, bad));
+        if let Some(v) = &result {
+            memo.insert(name.into(), v.clone());
+        } else {
+            bad.insert(name.into());
+        }
+        result
+    }
+    let mut bad = variable_cycles(raw);
+    let mut memo = Vars::new();
+    for key in raw.keys() {
+        resolve(key, raw, &mut memo, &mut bad);
+    }
+    memo
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ComputedStyle {
+    values: HashMap<Property, Value>,
+    custom: Vars,
+}
+impl ComputedStyle {
+    pub fn get(&self, property: &Property) -> Option<&Value> {
+        self.values.get(property)
+    }
+    pub fn font_size(&self) -> f32 {
+        self.get(&Property::FontSize).and_then(px).unwrap_or(16.)
+    }
+    pub fn color(&self) -> Color {
+        self.get(&Property::Color)
+            .and_then(Value::color)
+            .unwrap_or(Color([0, 0, 0, 255]))
+    }
+    pub(crate) fn word(&self, p: Property) -> Option<&str> {
+        self.get(&p).and_then(Value::word)
+    }
+}
+fn px(v: &Value) -> Option<f32> {
+    match v {
+        Value::Length(n, Unit::Px) | Value::Number(n) => Some(*n),
+        _ => None,
+    }
+}
+fn absolute(v: &Value, em: f32, rem: f32, viewport: [f32; 2]) -> Value {
+    match v {
+        Value::Length(n, u) => match u {
+            Unit::Em => Value::Length(n * em, Unit::Px),
+            Unit::Rem => Value::Length(n * rem, Unit::Px),
+            Unit::Vw => Value::Length(n * viewport[0] / 100., Unit::Px),
+            Unit::Vh => Value::Length(n * viewport[1] / 100., Unit::Px),
+            _ => v.clone(),
+        },
+        Value::List(xs) => Value::List(xs.iter().map(|v| absolute(v, em, rem, viewport)).collect()),
+        _ => v.clone(),
+    }
+}
+fn inherited(p: &Property) -> bool {
+    matches!(
+        p,
+        Property::Color
+            | Property::FontSize
+            | Property::FontWeight
+            | Property::LineHeight
+            | Property::TextAlign
+            | Property::WhiteSpace
+    )
+}
+#[derive(Clone, Copy)]
+struct Entry<'a> {
+    sel: &'a Selector,
+    rule: &'a Rule,
+    author: bool,
+}
+#[derive(Default)]
+pub struct Cascade<'a> {
+    entries: Vec<Entry<'a>>,
+    generic: Vec<usize>,
+    ids: HashMap<&'a str, Vec<usize>>,
+    classes: HashMap<&'a str, Vec<usize>>,
+    tags: HashMap<&'a str, Vec<usize>>,
+}
+impl<'a> Cascade<'a> {
+    pub fn new(defaults: &[&'a Stylesheet], authors: &[&'a Stylesheet]) -> Self {
+        let mut c = Self::default();
+        for (sheets, author) in [(defaults, false), (authors, true)] {
+            for sheet in sheets {
+                for rule in &sheet.rules {
+                    for sel in &rule.selectors {
+                        let i = c.entries.len();
+                        c.entries.push(Entry { sel, rule, author });
+                        let mut bucket = None;
+                        for part in &sel.parts {
+                            match part {
+                                Test::Id(s) => {
+                                    bucket = Some(c.ids.entry(s).or_default());
+                                    break;
+                                }
+                                Test::Class(s) => {
+                                    bucket = Some(c.classes.entry(s).or_default());
+                                    break;
+                                }
+                                Test::Tag(s) => {
+                                    bucket = Some(c.tags.entry(s).or_default());
+                                    break;
+                                }
+                                Test::Child | Test::Descendant => break,
+                                _ => {}
+                            }
+                        }
+                        bucket.unwrap_or(&mut c.generic).push(i);
+                    }
+                }
+            }
+        }
+        c
+    }
+    fn candidates(&self, node: &Node) -> Vec<usize> {
+        let mut ids = self.generic.clone();
+        if let Some(v) = node.tag().and_then(|s| self.tags.get(s)) {
+            ids.extend(v);
+        }
+        if let Some(v) = node.attribute("id").and_then(|s| self.ids.get(s)) {
+            ids.extend(v);
+        }
+        for c in node
+            .attribute("class")
+            .unwrap_or("")
+            .split_ascii_whitespace()
+        {
+            if let Some(v) = self.classes.get(c) {
+                ids.extend(v);
+            }
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
+    pub(crate) fn compute(
+        &self,
+        doc: &Document,
+        id: NodeId,
+        parent: &ComputedStyle,
+        env: StyleEnv,
+        inline: &[Declaration],
+    ) -> ComputedStyle {
+        let StyleEnv {
+            viewport,
+            rem,
+            interaction,
+        } = env;
+        let node = doc.node(id).unwrap();
+        let mut matched = Vec::new();
+        if node.tag().is_some() {
+            for index in self.candidates(node) {
+                let Entry { sel, rule, author } = self.entries[index];
+                if rule.media.iter().all(|m| match *m {
+                    Media::MinWidth(n) => viewport[0] >= n,
+                    Media::MaxWidth(n) => viewport[0] <= n,
+                    Media::MinHeight(n) => viewport[1] >= n,
+                    Media::MaxHeight(n) => viewport[1] <= n,
+                }) && matches(doc, id, &sel.parts, interaction)
+                {
+                    for d in &rule.declarations {
+                        matched.push((
+                            (
+                                d.important,
+                                author ^ d.important,
+                                false,
+                                sel.specificity,
+                                index,
+                            ),
+                            d,
+                        ));
+                    }
+                }
+            }
+        }
+        for d in inline {
+            matched.push(((d.important, !d.important, true, 0, 0), d));
+        }
+        matched.sort_by_key(|(priority, _)| *priority);
+        let mut raw = parent.custom.clone();
+        for (_, d) in &matched {
+            if let Property::Custom(name) = &d.property {
+                match d.value.as_slice() {
+                    [v] if v.word() == Some("initial") => {
+                        raw.remove(name);
+                    }
+                    [v] if matches!(v.word(), Some("inherit" | "unset")) => {
+                        raw.remove(name);
+                        if let Some(inherited) = parent.custom.get(name) {
+                            raw.insert(name.clone(), inherited.clone());
+                        }
+                    }
+                    v => {
+                        raw.insert(name.clone(), v.to_vec());
+                    }
+                }
+            }
+        }
+        let custom = variables(&raw);
+        let mut values: HashMap<_, _> = parent
+            .values
+            .iter()
+            .filter(|(p, _)| inherited(p))
+            .map(|(p, v)| (p.clone(), v.clone()))
+            .collect();
+        for (_, d) in matched {
+            if matches!(d.property, Property::Custom(_)) {
+                continue;
+            }
+            let expanded = substitute(&d.value, &mut |name| custom.get(name).cloned())
+                .and_then(|v| d.property.expand(&v))
+                .unwrap_or_else(|| {
+                    d.property
+                        .longhands()
+                        .into_iter()
+                        .map(|p| (p, Value::Word("unset".into())))
+                        .collect()
+                });
+            for (k, v) in expanded {
+                match v.word() {
+                    Some("inherit") | Some("unset")
+                        if v.word() == Some("inherit") || inherited(&k) =>
+                    {
+                        values.remove(&k);
+                        if let Some(p) = parent.get(&k) {
+                            values.insert(k, p.clone());
+                        }
+                    }
+                    Some("initial" | "unset") => {
+                        values.remove(&k);
+                    }
+                    _ => {
+                        values.insert(k, v);
+                    }
+                }
+            }
+        }
+        let mut font_size = 16.;
+        if let Some(v) = values.get_mut(&Property::FontSize) {
+            let v2 = absolute(v, parent.font_size(), rem, viewport);
+            font_size = match v2 {
+                Value::Length(n, Unit::Percent) => n * parent.font_size(),
+                _ => px(&v2).unwrap_or(16.),
+            };
+            *v = Value::Length(font_size, Unit::Px);
+        }
+        let root_rem = if node.parent().is_none() {
+            font_size
+        } else {
+            rem
+        };
+        for (p, v) in &mut values {
+            *v = absolute(v, font_size, root_rem, viewport);
+            if *p == Property::LineHeight
+                && let Value::Length(n, Unit::Percent) = v
+            {
+                *v = Value::Length(*n * font_size, Unit::Px);
+            }
+        }
+        ComputedStyle { values, custom }
+    }
+}
+#[derive(Clone, Copy)]
+pub(crate) struct StyleEnv {
+    pub viewport: [f32; 2],
+    pub rem: f32,
+    pub interaction: Interaction,
+}

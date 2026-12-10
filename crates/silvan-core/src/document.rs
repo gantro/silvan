@@ -119,6 +119,7 @@ enum Content {
 }
 
 pub struct Node {
+    pub(crate) inline_style: Option<&'static [silvan_schema::css::Declaration]>,
     content: Content,
     attributes: BTreeMap<&'static str, Cow<'static, str>>,
     parent: Option<NodeId>,
@@ -209,6 +210,7 @@ impl Document {
                 .map(|attr| (strings[attr.name], Cow::Borrowed(strings[attr.value])))
                 .collect();
             let key = self.nodes.insert(Node {
+                inline_style: None,
                 content,
                 attributes,
                 parent,
@@ -224,6 +226,10 @@ impl Document {
             doc: self,
             root: Some(ids[0]),
         };
+        for style in template.inline_styles {
+            mount.doc.node_mut(ids[style.node]).unwrap().inline_style =
+                Some((style.declarations)());
+        }
         for (slot, binding) in template.slots.iter().zip(view.bindings) {
             let id = ids[slot.node];
             let update: Update = match (slot.kind, binding) {

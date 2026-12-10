@@ -70,3 +70,13 @@ required-features = ["desktop", "macros", "raster-text"]
 name = "counter"
 path = "../../tests/counter.rs"
 required-features = ["macros"]
+
+[[example]]
+name = "gallery"
+path = "../../examples/gallery/main.rs"
+required-features = ["desktop", "raster-text", "macros"]
+
+[[test]]
+name = "css_layout"
+path = "../../tests/css_layout.rs"
+required-features = ["macros"]

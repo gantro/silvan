@@ -1,0 +1,261 @@
+use cssparser::{
+    CowRcStr, Delimiter, ParseError, Parser, ParserInput, SourceLocation, ToCss, Token,
+};
+use selectors::{
+    attr::{AttrSelectorOperator, ParsedCaseSensitivity},
+    parser::{self, Component, ParseRelative, SelectorList, SelectorParseErrorKind},
+};
+use silvan_schema::css::{
+    Media, Rule, Selector, State, Stylesheet, Test, diagnostic, parse_declarations,
+};
+use std::{
+    fmt,
+    hash::{DefaultHasher, Hash, Hasher},
+};
+
+// Servo parses selector syntax and computes specificity. Only the supported operations enter the IR.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Hash)]
+struct Atom(String);
+impl From<&str> for Atom {
+    fn from(s: &str) -> Self {
+        Self(s.into())
+    }
+}
+impl ToCss for Atom {
+    fn to_css<W: fmt::Write>(&self, out: &mut W) -> fmt::Result {
+        cssparser::serialize_identifier(&self.0, out)
+    }
+}
+impl precomputed_hash::PrecomputedHash for Atom {
+    fn precomputed_hash(&self) -> u32 {
+        let mut h = DefaultHasher::new();
+        self.hash(&mut h);
+        h.finish() as u32
+    }
+}
+#[derive(Clone, Debug, PartialEq)]
+struct Grammar;
+impl parser::SelectorImpl for Grammar {
+    type ExtraMatchingData<'a> = ();
+    type AttrValue = Atom;
+    type Identifier = Atom;
+    type LocalName = Atom;
+    type NamespaceUrl = Atom;
+    type NamespacePrefix = Atom;
+    type BorrowedLocalName = Atom;
+    type BorrowedNamespaceUrl = Atom;
+    type NonTSPseudoClass = Pseudo;
+    type PseudoElement = NoElement;
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum NoElement {}
+impl ToCss for NoElement {
+    fn to_css<W: fmt::Write>(&self, _: &mut W) -> fmt::Result {
+        match *self {}
+    }
+}
+impl parser::PseudoElement for NoElement {
+    type Impl = Grammar;
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Pseudo(State);
+impl ToCss for Pseudo {
+    fn to_css<W: fmt::Write>(&self, w: &mut W) -> fmt::Result {
+        write!(w, ":{}", format!("{:?}", self.0).to_ascii_lowercase())
+    }
+}
+impl parser::NonTSPseudoClass for Pseudo {
+    type Impl = Grammar;
+    fn is_active_or_hover(&self) -> bool {
+        matches!(self.0, State::Active | State::Hover)
+    }
+    fn is_user_action_state(&self) -> bool {
+        self.is_active_or_hover() || self.0 == State::Focus
+    }
+}
+impl<'i> parser::Parser<'i> for Grammar {
+    type Impl = Self;
+    type Error = SelectorParseErrorKind<'i>;
+    fn parse_non_ts_pseudo_class(
+        &self,
+        loc: SourceLocation,
+        name: CowRcStr<'i>,
+    ) -> Result<Pseudo, parser::SelectorParseError<'i>> {
+        Ok(Pseudo(match name.to_ascii_lowercase().as_str() {
+            "hover" => State::Hover,
+            "focus" => State::Focus,
+            "active" => State::Active,
+            "checked" => State::Checked,
+            "disabled" => State::Disabled,
+            _ => {
+                return Err(loc.new_custom_error(
+                    SelectorParseErrorKind::UnsupportedPseudoClassOrElement(name),
+                ));
+            }
+        }))
+    }
+}
+type Error<'i> = ParseError<'i, String>;
+fn selectors<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Selector>, Error<'i>> {
+    p.skip_whitespace();
+    let loc = p.current_source_location();
+    let list = SelectorList::parse(&Grammar, p, ParseRelative::No).map_err(|e| {
+        e.location
+            .new_custom_error(format!("invalid selector: {:?}", e.kind))
+    })?;
+    use ParsedCaseSensitivity::{AsciiCaseInsensitiveIfInHtmlElementInHtmlDocument, CaseSensitive};
+    use selectors::attr::ParsedAttrSelectorOperation as Operation;
+    let mut compiled = Vec::with_capacity(list.len());
+    for selector in list.slice() {
+        let unsupported =
+            || loc.new_custom_error(format!("unsupported selector {}", selector.to_css_string()));
+        let mut parts = Vec::new();
+        for component in selector.iter_raw_match_order() {
+            let part = match component {
+                Component::ExplicitUniversalType => continue,
+                Component::LocalName(name) => Test::Tag(name.name.0.clone()),
+                Component::ID(id) => Test::Id(id.0.clone()),
+                Component::Class(class) => Test::Class(class.0.clone()),
+                Component::AttributeInNoNamespaceExists { local_name, .. } => {
+                    Test::Has(local_name.0.clone())
+                }
+                Component::AttributeInNoNamespace {
+                    local_name,
+                    operator: AttrSelectorOperator::Equal,
+                    value,
+                    case_sensitivity:
+                        CaseSensitive | AsciiCaseInsensitiveIfInHtmlElementInHtmlDocument,
+                } => Test::Equals(local_name.0.clone(), value.0.clone()),
+                Component::AttributeOther(attr) if attr.namespace.is_none() => {
+                    match &attr.operation {
+                        Operation::Exists => Test::Has(attr.local_name.0.clone()),
+                        Operation::WithValue {
+                            operator: AttrSelectorOperator::Equal,
+                            value,
+                            case_sensitivity:
+                                CaseSensitive | AsciiCaseInsensitiveIfInHtmlElementInHtmlDocument,
+                        } => Test::Equals(attr.local_name.0.clone(), value.0.clone()),
+                        _ => return Err(unsupported()),
+                    }
+                }
+                Component::NonTSPseudoClass(Pseudo(state)) => Test::State(*state),
+                Component::Combinator(parser::Combinator::Child) => Test::Child,
+                Component::Combinator(parser::Combinator::Descendant) => Test::Descendant,
+                _ => return Err(unsupported()),
+            };
+            parts.push(part);
+        }
+        compiled.push(Selector {
+            parts,
+            specificity: selector.specificity(),
+        });
+    }
+    Ok(compiled)
+}
+fn media<'i>(p: &mut Parser<'i, '_>) -> Result<Media, Error<'i>> {
+    p.expect_parenthesis_block()?;
+    p.parse_nested_block(|p| {
+        let name = p.expect_ident_cloned()?;
+        p.expect_colon()?;
+        let n = match p.next()? {
+            Token::Dimension { value, unit, .. }
+                if unit.eq_ignore_ascii_case("px") && value.is_finite() && *value >= 0. =>
+            {
+                *value
+            }
+            Token::Number { value: 0., .. } => 0.,
+            _ => return Err(p.new_custom_error("expected viewport length in px")),
+        };
+        Ok(match name.to_ascii_lowercase().as_str() {
+            "min-width" => Media::MinWidth(n),
+            "max-width" => Media::MaxWidth(n),
+            "min-height" => Media::MinHeight(n),
+            "max-height" => Media::MaxHeight(n),
+            _ => return Err(p.new_custom_error(format!("unsupported media feature {name}"))),
+        })
+    })
+}
+fn rules<'i>(
+    p: &mut Parser<'i, '_>,
+    conditions: &[Media],
+    out: &mut Vec<Rule>,
+) -> Result<(), Error<'i>> {
+    while !p.is_exhausted() {
+        let at = p.try_parse(|p| match p.next()? {
+            Token::AtKeyword(name) => Ok(name.clone()),
+            _ => Err(p.new_basic_unexpected_token_error(Token::Delim('@'))),
+        });
+        if let Ok(name) = at {
+            if !name.eq_ignore_ascii_case("media") {
+                return Err(p.new_custom_error(format!("unsupported at-rule @{name}")));
+            }
+            let mut limits = conditions.to_vec();
+            limits.push(media(p)?);
+            while p.try_parse(|p| p.expect_ident_matching("and")).is_ok() {
+                limits.push(media(p)?);
+            }
+            p.expect_curly_bracket_block()?;
+            p.parse_nested_block(|p| rules(p, &limits, out))?;
+        } else {
+            let selectors = p.parse_until_before(Delimiter::CurlyBracketBlock, selectors)?;
+            p.expect_curly_bracket_block()?;
+            let declarations = p.parse_nested_block(parse_declarations)?;
+            out.push(Rule {
+                selectors,
+                declarations,
+                media: conditions.to_vec(),
+            });
+        }
+    }
+    Ok(())
+}
+pub fn compile_css(source: &str) -> Result<Stylesheet, String> {
+    let mut sheet = Stylesheet::default();
+    rules(
+        &mut Parser::new(&mut ParserInput::new(source)),
+        &[],
+        &mut sheet.rules,
+    )
+    .map_err(diagnostic)?;
+    Ok(sheet)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn strict_diagnostics_identify_the_source_line() {
+        for css in [
+            "p + p {color:red}",
+            "div:has(p) {color:red}",
+            "[kind^=x] {color:red}",
+            "p {float:left}",
+            "p {display:table}",
+            "p {width:calc(1px + 2%)}",
+            "@media print {p {color:blue}}",
+            "@supports (display:grid) {}",
+            "p {padding:-1px}",
+            "p {grid-template-columns:1fr -2fr}",
+        ] {
+            let error = compile_css(&format!("/* heading */\n{css}")).unwrap_err();
+            assert!(error.starts_with("2:"), "{css}: {error}");
+        }
+    }
+    #[test]
+    fn groups_comments_and_attribute_strings_compile_to_typed_rules() {
+        let sheet = compile_css(
+            r#"* > .note, [kind="a;b"] {
+                /* semantic color */ color: #1234;
+                margin: 2px 1em !important;
+            }"#,
+        )
+        .unwrap();
+        let r = &sheet.rules[0];
+        assert_eq!(r.selectors.len(), 2);
+        assert_eq!(
+            r.declarations[0].value[0].color(),
+            Some(silvan_schema::Color([17, 34, 51, 68]))
+        );
+        assert!(r.declarations[1].important);
+    }
+}

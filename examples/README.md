@@ -1,5 +1,15 @@
 # Application examples
 
+## CSS gallery
+
+Run the gallery, click **Reverse order** to change the flex layout, and resize the window to exercise the grid and viewport rules. Scroll inside the sample panel to see remaining wheel movement pass to the page.
+
+```sh
+cargo run --locked -p silvan --example gallery
+```
+
+The [gallery stylesheet](gallery/gallery.css) compiles with `css_file!`. The cascade sample also uses a default sheet compiled with `css!` and inline declarations. Append `-- --smoke` to present the initial and scrolled frames and exit. The [CSS support matrix](../docs/css-support.md) lists the implemented values and shorthands.
+
 ## Counter
 
 Open the counter and click **Increment**. The inline `html!` template mounts once. Its click handler updates a signal, and the text slot supplies the new number to the renderer. The example uses fixed logical coordinates for its layout and hit testing.
@@ -52,6 +62,5 @@ Build these examples against the `silvan` facade as their milestones land.
 
 | Example | Behavior to demonstrate |
 | --- | --- |
-| `gallery` | Exercise supported CSS, layout and native controls. |
 | `canvas` | Reuse paths, apply transforms and draw into the retained scene. |
 | `multi_window` | Share resources while tracking input, surfaces and redraws per window. |

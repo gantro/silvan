@@ -1,0 +1,495 @@
+use crate::{
+    Cascade, ComputedStyle, Document, Interaction,
+    box_style::box_style,
+    cascade::StyleEnv,
+    paragraph::{Metrics, Paragraph},
+};
+use silvan_schema::{
+    Color, DisplayList, Image, NodeId, PaintCommand, Rect, TextRenderMode,
+    css::{Declaration, Property as P, Value, inline_style},
+};
+use silvan_text::Font;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use taffy::{prelude as tf, style::Overflow};
+
+struct BoxNode {
+    key: tf::NodeId,
+    parent: Option<NodeId>,
+    children: Vec<NodeId>,
+    style: ComputedStyle,
+    inline: Option<(String, Vec<Declaration>)>,
+    offset: [f32; 2],
+    limit: [f32; 2],
+}
+#[derive(Clone, Copy)]
+struct Placed {
+    id: NodeId,
+    rect: Rect,
+    clip: Rect,
+}
+enum Leaf {
+    Text(Paragraph),
+    Image(Arc<Image>),
+}
+impl Leaf {
+    fn measure(
+        &self,
+        known: tf::Size<Option<f32>>,
+        available: tf::Size<tf::AvailableSpace>,
+    ) -> tf::Size<f32> {
+        match self {
+            Self::Text(p) => p.measure(known, available),
+            Self::Image(image) => {
+                let [w, h] = image.size().map(|n| n as f32);
+                tf::Size {
+                    width: known
+                        .width
+                        .unwrap_or_else(|| known.height.map_or(w, |height| height * w / h)),
+                    height: known
+                        .height
+                        .unwrap_or_else(|| known.width.map_or(h, |width| width * h / w)),
+                }
+            }
+        }
+    }
+}
+/// A retained projection of a DOM subtree into Taffy boxes and logical-pixel paint geometry.
+pub struct LayoutTree<'a> {
+    cascade: Cascade<'a>,
+    font: Font,
+    tree: tf::TaffyTree<Leaf>,
+    canvas: tf::NodeId,
+    images: HashMap<String, Arc<Image>>,
+    nodes: HashMap<NodeId, BoxNode>,
+    root: Option<NodeId>,
+    viewport: [f32; 2],
+    placed: Vec<Placed>,
+}
+impl<'a> LayoutTree<'a> {
+    pub fn new(cascade: Cascade<'a>, font: Font) -> Self {
+        let mut tree = tf::TaffyTree::new();
+        tree.disable_rounding();
+        let canvas = tree.new_leaf(tf::Style::default()).unwrap();
+        Self {
+            cascade,
+            font,
+            tree,
+            canvas,
+            images: HashMap::new(),
+            nodes: HashMap::new(),
+            viewport: [0.; 2],
+            root: None,
+            placed: vec![],
+        }
+    }
+    pub fn style(&self, id: NodeId) -> Option<&ComputedStyle> {
+        Some(&self.nodes.get(&id)?.style)
+    }
+    pub fn bounds(&self, id: NodeId) -> Option<Rect> {
+        self.placed.iter().find(|p| p.id == id).map(|p| p.rect)
+    }
+    pub fn scroll_offset(&self, id: NodeId) -> Option<[f32; 2]> {
+        Some(self.nodes.get(&id)?.offset)
+    }
+    pub fn scroll_limit(&self, id: NodeId) -> Option<[f32; 2]> {
+        Some(self.nodes.get(&id)?.limit)
+    }
+
+    /// Bind an img source to an in-memory image. The next update measures its intrinsic dimensions.
+    pub fn set_image(&mut self, src: &str, image: Option<Arc<Image>>) {
+        if let Some(image) = image {
+            self.images.insert(src.into(), image);
+        } else {
+            self.images.remove(src);
+        }
+    }
+
+    /// Refresh styles and intrinsic measurements. Returns true when box layout ran.
+    pub fn update(
+        &mut self,
+        doc: &Document,
+        root: NodeId,
+        viewport: [f32; 2],
+        interaction: Interaction,
+    ) -> Result<bool, String> {
+        if !viewport.iter().all(|n| n.is_finite() && *n >= 0.) {
+            return Err("invalid logical viewport".into());
+        }
+        if doc.node(root).is_none() {
+            return Err("layout root is not mounted".into());
+        }
+        let env = StyleEnv {
+            viewport,
+            rem: 16.,
+            interaction,
+        };
+        let mut live = HashSet::new();
+        self.sync(doc, root, None, &ComputedStyle::default(), env, &mut live)?;
+        let stale: Vec<_> = self
+            .nodes
+            .keys()
+            .filter(|id| !live.contains(id))
+            .copied()
+            .collect();
+        for id in stale {
+            let old = self.nodes.remove(&id).unwrap();
+            self.tree.remove(old.key).unwrap();
+        }
+        let key = self.nodes[&root].key;
+        if self.root != Some(root) {
+            self.tree.set_children(self.canvas, &[key]).unwrap();
+            self.root = Some(root);
+        }
+        if self.viewport != viewport
+            || self.tree.style(self.canvas).unwrap().display != tf::Display::Block
+        {
+            self.viewport = viewport;
+            self.tree
+                .set_style(
+                    self.canvas,
+                    tf::Style {
+                        display: tf::Display::Block,
+                        size: tf::Size {
+                            width: tf::length(viewport[0]),
+                            height: tf::length(viewport[1]),
+                        },
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+        }
+        let dirty = self.tree.dirty(self.canvas).unwrap();
+        if dirty {
+            self.tree
+                .compute_layout_with_measure(
+                    self.canvas,
+                    tf::Size {
+                        width: tf::AvailableSpace::Definite(viewport[0]),
+                        height: tf::AvailableSpace::Definite(viewport[1]),
+                    },
+                    |input, _, paragraph, style| {
+                        let mut output = taffy::compute_leaf_layout(
+                            input,
+                            style,
+                            |_, _| 0.,
+                            |known, avail| {
+                                paragraph
+                                    .as_ref()
+                                    .map_or(tf::Size::ZERO, |p| p.measure(known, avail))
+                            },
+                        );
+                        if let Some(Leaf::Text(p)) = paragraph {
+                            (output.baselines.first, output.baselines.last) =
+                                p.baselines(output.size.height);
+                        }
+                        output
+                    },
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        for node in self.nodes.values_mut() {
+            let l = self.tree.layout(node.key).unwrap();
+            let overflow = self.tree.style(node.key).unwrap().overflow;
+            node.limit = [
+                if overflow.x == Overflow::Scroll {
+                    l.scroll_width()
+                } else {
+                    0.
+                },
+                if overflow.y == Overflow::Scroll {
+                    l.scroll_height()
+                } else {
+                    0.
+                },
+            ];
+            for (o, limit) in node.offset.iter_mut().zip(node.limit) {
+                *o = o.clamp(0., limit);
+            }
+        }
+        self.place();
+        Ok(dirty)
+    }
+
+    fn sync(
+        &mut self,
+        doc: &Document,
+        id: NodeId,
+        parent: Option<NodeId>,
+        inherited: &ComputedStyle,
+        mut env: StyleEnv,
+        live: &mut HashSet<NodeId>,
+    ) -> Result<(), String> {
+        let dom = doc.node(id).unwrap();
+        live.insert(id);
+        let node = self.nodes.entry(id).or_insert_with(|| BoxNode {
+            key: self.tree.new_leaf(tf::Style::default()).unwrap(),
+            children: vec![],
+            style: ComputedStyle::default(),
+            parent,
+            inline: None,
+            offset: [0.; 2],
+            limit: [0.; 2],
+        });
+        let inline = if let Some(compiled) = dom.inline_style {
+            compiled
+        } else {
+            let source = dom.attribute("style");
+            if node.inline.as_ref().map(|(s, _)| s.as_str()) != source {
+                node.inline = source
+                    .map(|s| inline_style(s).map(|d| (s.to_owned(), d)))
+                    .transpose()?;
+            }
+            node.inline.as_ref().map_or(&[][..], |(_, d)| d.as_slice())
+        };
+        let style = self.cascade.compute(doc, id, inherited, env, inline);
+        if parent.is_none() {
+            env.rem = style.font_size();
+        }
+        let mut geometry = box_style(&style);
+        let key = node.key;
+        if let Some(text) = dom.text() {
+            let metrics = Metrics::new(&style);
+            if !matches!(self.tree.get_node_context(key),Some(Leaf::Text(p)) if p.text==text && p.metrics==metrics)
+            {
+                self.tree
+                    .set_node_context(
+                        key,
+                        Some(Leaf::Text(Paragraph::shape(&self.font, text, metrics)?)),
+                    )
+                    .unwrap();
+            }
+        } else if dom.tag() == Some("img") {
+            geometry.item_is_replaced = true;
+            if let Some(image) = dom.attribute("src").and_then(|s| self.images.get(s)) {
+                let [w, h] = image.size();
+                geometry.aspect_ratio = Some(w as f32 / h as f32);
+                if !matches!(self.tree.get_node_context(key),Some(Leaf::Image(prev)) if Arc::ptr_eq(prev,image))
+                {
+                    self.tree
+                        .set_node_context(key, Some(Leaf::Image(image.clone())))
+                        .unwrap();
+                }
+            } else if self.tree.get_node_context(key).is_some() {
+                self.tree.set_node_context(key, None).unwrap();
+            }
+        }
+        if self.tree.style(key).unwrap() != &geometry {
+            self.tree.set_style(key, geometry).unwrap();
+        }
+        node.parent = parent;
+        let mut children = vec![];
+        flatten(doc, dom.children(), &mut children);
+        for child in &children {
+            self.sync(doc, *child, Some(id), &style, env, live)?;
+        }
+        self.nodes.get_mut(&id).unwrap().style = style;
+        if self.nodes[&id].children != children {
+            let keys = children
+                .iter()
+                .map(|c| self.nodes[c].key)
+                .collect::<Vec<_>>();
+            self.tree.set_children(key, &keys).unwrap();
+            self.nodes.get_mut(&id).unwrap().children = children;
+        }
+        Ok(())
+    }
+
+    fn place(&mut self) {
+        let mut placed = std::mem::take(&mut self.placed);
+        placed.clear();
+        if let Some(root) = self.root {
+            self.place_node(
+                root,
+                [0.; 2],
+                [0.; 2],
+                Rect::new(0., 0., self.viewport[0], self.viewport[1]),
+                &mut placed,
+            );
+        }
+        self.placed = placed;
+    }
+    fn place_node(
+        &self,
+        id: NodeId,
+        origin: [f32; 2],
+        containing: [f32; 2],
+        clip: Rect,
+        out: &mut Vec<Placed>,
+    ) {
+        let node = &self.nodes[&id];
+        let style = self.tree.style(node.key).unwrap();
+        if style.display == tf::Display::None {
+            return;
+        }
+        let l = self.tree.layout(node.key).unwrap();
+        let base = if style.position == tf::Position::Absolute {
+            containing
+        } else {
+            origin
+        };
+        let rect = Rect::new(
+            base[0] + l.location.x,
+            base[1] + l.location.y,
+            l.size.width,
+            l.size.height,
+        );
+        out.push(Placed { id, rect, clip });
+        let mut inside = clip;
+        if style.overflow.x != Overflow::Visible {
+            inside = inside.intersect(Rect::new(
+                rect.x + l.border.left,
+                clip.y,
+                (rect.width - l.border.left - l.border.right).max(0.),
+                clip.height,
+            ));
+        }
+        if style.overflow.y != Overflow::Visible {
+            inside = inside.intersect(Rect::new(
+                clip.x,
+                rect.y + l.border.top,
+                clip.width,
+                (rect.height - l.border.top - l.border.bottom).max(0.),
+            ));
+        }
+        let next = [rect.x - node.offset[0], rect.y - node.offset[1]];
+        let containing = if style.position != tf::Position::Static {
+            next
+        } else {
+            [
+                containing[0] - node.offset[0],
+                containing[1] - node.offset[1],
+            ]
+        };
+        let mut children = node.children.clone();
+        children.sort_by_key(|c| {
+            self.nodes[c]
+                .style
+                .get(&P::ZIndex)
+                .and_then(Value::number)
+                .unwrap_or(0.) as i32
+        });
+        for c in children {
+            self.place_node(c, next, containing, inside, out);
+        }
+    }
+
+    pub fn hit_test(&self, point: [f32; 2]) -> Option<NodeId> {
+        self.placed
+            .iter()
+            .rev()
+            .find(|p| {
+                let r = p.rect.intersect(p.clip);
+                (r.x..r.x + r.width).contains(&point[0])
+                    && (r.y..r.y + r.height).contains(&point[1])
+            })
+            .map(|p| p.id)
+    }
+    fn consume(&mut self, id: NodeId, delta: &mut [f32; 2]) -> bool {
+        let n = self.nodes.get_mut(&id).unwrap();
+        let old = n.offset;
+        for (axis, d) in delta.iter_mut().enumerate() {
+            if d.is_finite() {
+                let next = (old[axis] + *d).clamp(0., n.limit[axis]);
+                *d -= next - old[axis];
+                n.offset[axis] = next;
+            }
+        }
+        old != n.offset
+    }
+    /// Apply a logical-pixel delta, chaining unused movement to outer scroll containers.
+    pub fn scroll_at(&mut self, point: [f32; 2], mut delta: [f32; 2]) -> bool {
+        let mut target = self.hit_test(point);
+        let mut changed = false;
+        while let Some(id) = target {
+            changed |= self.consume(id, &mut delta);
+            target = self.nodes[&id].parent;
+        }
+        if changed {
+            self.place();
+        }
+        changed
+    }
+    pub fn display_list(&self, clear: Color, mode: TextRenderMode) -> DisplayList {
+        let mut commands = vec![];
+        for p in &self.placed {
+            if p.clip.is_empty() {
+                continue;
+            }
+            let node = &self.nodes[&p.id];
+            let style = &node.style;
+            let rect = p.rect;
+            let start = commands.len();
+            commands.push(PaintCommand::PushClip(p.clip));
+            if let Some(color) = style.get(&P::BackgroundColor).and_then(Value::color) {
+                commands.push(PaintCommand::FillRect(rect, color));
+            }
+            let b = self.tree.layout(node.key).unwrap().border;
+            if b.top > 0. {
+                let c = style
+                    .get(&P::BorderColor)
+                    .and_then(Value::color)
+                    .unwrap_or(style.color());
+                for r in [
+                    Rect::new(rect.x, rect.y, rect.width, b.top),
+                    Rect::new(
+                        rect.x,
+                        rect.y + rect.height - b.bottom,
+                        rect.width,
+                        b.bottom,
+                    ),
+                    Rect::new(
+                        rect.x,
+                        rect.y + b.top,
+                        b.left,
+                        (rect.height - b.top - b.bottom).max(0.),
+                    ),
+                    Rect::new(
+                        rect.x + rect.width - b.right,
+                        rect.y + b.top,
+                        b.right,
+                        (rect.height - b.top - b.bottom).max(0.),
+                    ),
+                ] {
+                    commands.push(PaintCommand::FillRect(r, c));
+                }
+            }
+            match self.tree.get_node_context(node.key) {
+                Some(Leaf::Text(text)) => text.paint(
+                    rect,
+                    style.word(P::TextAlign),
+                    style.color(),
+                    mode,
+                    &mut commands,
+                ),
+                Some(Leaf::Image(image)) => {
+                    let pad = self.tree.layout(node.key).unwrap().padding;
+                    let area = Rect::new(
+                        rect.x + b.left + pad.left,
+                        rect.y + b.top + pad.top,
+                        (rect.width - b.left - b.right - pad.left - pad.right).max(0.),
+                        (rect.height - b.top - b.bottom - pad.top - pad.bottom).max(0.),
+                    );
+                    commands.push(PaintCommand::DrawImage(area, image.clone()));
+                }
+                None => {}
+            }
+            if commands.len() == start + 1 {
+                commands.pop();
+            } else {
+                commands.push(PaintCommand::PopClip);
+            }
+        }
+        DisplayList { clear, commands }
+    }
+}
+fn flatten(doc: &Document, ids: &[NodeId], out: &mut Vec<NodeId>) {
+    for &id in ids {
+        let n = doc.node(id).unwrap();
+        if n.is_fragment() {
+            flatten(doc, n.children(), out);
+        } else {
+            out.push(id);
+        }
+    }
+}

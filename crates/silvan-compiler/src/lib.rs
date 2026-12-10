@@ -2,5 +2,7 @@
 //!
 //! This library can also be selected explicitly for runtime asset loading.
 
+mod css;
 mod html;
+pub use css::compile_css;
 pub use html::{Html, SlotExpression};

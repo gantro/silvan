@@ -9,5 +9,6 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+cssparser.workspace = true
 slotmap.workspace = true
 kurbo.workspace = true

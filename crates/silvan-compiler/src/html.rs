@@ -15,6 +15,7 @@ pub struct Html {
     pub strings: Vec<String>,
     pub nodes: Vec<TemplateNode>,
     pub attributes: Vec<TemplateAttribute>,
+    pub inline_styles: Vec<(usize, Vec<silvan_schema::css::Declaration>)>,
     pub slots: Vec<TemplateSlot>,
     pub expressions: Vec<SlotExpression>,
 }
@@ -161,7 +162,14 @@ impl Builder {
             } else {
                 let name = self.intern(key);
                 if input.peek(LitStr) {
-                    let value = self.intern(input.parse::<LitStr>()?.value());
+                    let literal = input.parse::<LitStr>()?;
+                    let value = literal.value();
+                    if self.html.strings[name] == "style" {
+                        let declarations = silvan_schema::css::inline_style(&value)
+                            .map_err(|e| syn::Error::new(literal.span(), e))?;
+                        self.html.inline_styles.push((node, declarations));
+                    }
+                    let value = self.intern(value);
                     self.html.attributes.push(TemplateAttribute { name, value });
                 } else if input.peek(syn::token::Brace) {
                     self.slot(

@@ -7,7 +7,14 @@ pub struct DomTemplate {
     pub strings: &'static [&'static str],
     pub nodes: &'static [TemplateNode],
     pub attributes: &'static [TemplateAttribute],
+    pub inline_styles: &'static [InlineStyle],
     pub slots: &'static [TemplateSlot],
+}
+
+#[derive(Debug)]
+pub struct InlineStyle {
+    pub node: usize,
+    pub declarations: fn() -> &'static [crate::css::Declaration],
 }
 
 #[derive(Debug)]

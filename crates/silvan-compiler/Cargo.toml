@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+cssparser.workspace = true
+selectors.workspace = true
+precomputed-hash.workspace = true
 syn.workspace = true
 silvan-schema.workspace = true
 silvan-vector.workspace = true
