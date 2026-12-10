@@ -1,5 +1,7 @@
 //! Portable stylesheet instructions shared by host compilation and the retained runtime.
 use crate::Color;
+pub use crate::canvas::ColorStop;
+mod paint;
 use cssparser::{Delimiter, ParseError, Parser, ParserInput, Token};
 
 #[derive(Clone, Debug, Default)]
@@ -52,6 +54,12 @@ pub struct Declaration {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
+    Image(String),
+    Gradient { radians: f32, stops: Vec<ColorStop> },
+    Translate(Box<[Value; 2]>),
+    Scale([f32; 2]),
+    Rotate(f32),
+    Angle(f32),
     Quoted(String),
     Comma,
     Word(String),
@@ -118,6 +126,9 @@ pub enum Property {
     Color,
     Background,
     BackgroundColor,
+    BackgroundImage,
+    Transform,
+    BorderRadius,
     Opacity,
     Transition,
     FontSize,
@@ -185,6 +196,9 @@ impl Property {
             "color" => Self::Color,
             "opacity" => Self::Opacity,
             "transition" => Self::Transition,
+            "background-image" => Self::BackgroundImage,
+            "border-radius" => Self::BorderRadius,
+            "transform" => Self::Transform,
             "background" => Self::Background,
             "background-color" => Self::BackgroundColor,
             "font-size" => Self::FontSize,
@@ -246,7 +260,7 @@ impl Property {
             Gap => vec![RowGap, ColumnGap],
             Overflow => vec![OverflowX, OverflowY],
             Flex => vec![FlexGrow, FlexShrink, FlexBasis],
-            Background => vec![BackgroundColor],
+            Background => vec![BackgroundColor, BackgroundImage],
             Border => vec![BorderWidth, BorderStyle, BorderColor],
             other => vec![other.clone()],
         }
@@ -265,7 +279,16 @@ impl Property {
             }
             PaddingTop | PaddingRight | PaddingBottom | PaddingLeft | RowGap | ColumnGap
             | FontSize => v.length(false),
-            BorderWidth => v.length(false) && !matches!(v, Value::Length(_, Unit::Percent)),
+            BackgroundImage => {
+                one_of("none") || matches!(v, Value::Image(_) | Value::Gradient { .. })
+            }
+            Transform => {
+                one_of("none")
+                    || matches!(v,Value::List(xs) if !xs.is_empty() && xs.iter().all(|v| matches!(v,Value::Translate(_) | Value::Rotate(_) | Value::Scale(_))))
+            }
+            BorderRadius | BorderWidth => {
+                v.length(false) && !matches!(v, Value::Length(_, Unit::Percent))
+            }
             Display => one_of("block inline flex grid none"),
             Position => one_of("relative absolute"),
             BoxSizing => one_of("content-box border-box"),
@@ -332,6 +355,14 @@ impl Property {
                         names.push(Value::Word(name));
                     }
                     vec![Value::List(names)]
+                }
+                Background => match values {
+                    [v] if v.color().is_some() => vec![v.clone(), Value::Word("none".into())],
+                    [v] => vec![Value::Color(crate::Color([0; 4])), v.clone()],
+                    _ => return None,
+                },
+                Transform if !matches!(values,[v] if v.word()==Some("none")) => {
+                    vec![Value::List(values.to_vec())]
                 }
                 Transition if values.len() > 1 => vec![Value::List(values.to_vec())],
                 Margin | Padding | Inset => match values {
@@ -401,6 +432,13 @@ impl Property {
 }
 
 type CssError<'i> = ParseError<'i, String>;
+/// Named, transparent or hexadecimal sRGB paint shared by CSS and SVG.
+pub fn parse_color(s: &str) -> Option<Color> {
+    match s.strip_prefix('#') {
+        Some(s) => hex(s),
+        None => Value::Word(s.to_ascii_lowercase()).color(),
+    }
+}
 fn hex(s: &str) -> Option<Color> {
     let (r, g, b, a) = cssparser::color::parse_hash_color(s.as_bytes()).ok()?;
     Some(Color([r, g, b, (a * 255.).round() as u8]))
@@ -414,6 +452,25 @@ fn values<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Value>, CssError<'i>> {
             Token::Delim('!') => {
                 p.reset(&state);
                 break;
+            }
+            Token::UnquotedUrl(s) => Value::Image(s.to_string()),
+            Token::Function(f) if f.eq_ignore_ascii_case("url") => {
+                p.parse_nested_block(|p| Ok(Value::Image(p.expect_string_cloned()?.to_string())))?
+            }
+            Token::Function(f) if !f.eq_ignore_ascii_case("var") => p.parse_nested_block(|p| {
+                let args = values(p)?;
+                paint::function(&f.to_ascii_lowercase(), &args)
+                    .ok_or_else(|| p.new_custom_error(format!("unsupported {f}() arguments")))
+            })?,
+            Token::Dimension { value, unit, .. }
+                if value.is_finite()
+                    && matches!(unit.to_ascii_lowercase().as_str(), "deg" | "turn" | "rad") =>
+            {
+                Value::Angle(match unit.to_ascii_lowercase().as_str() {
+                    "deg" => value.to_radians(),
+                    "turn" => value * std::f32::consts::TAU,
+                    _ => value,
+                })
             }
             Token::QuotedString(s) => Value::Quoted(s.to_string()),
             Token::Comma => Value::Comma,

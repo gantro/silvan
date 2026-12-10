@@ -184,8 +184,11 @@ impl InputView<'_> {
         Ok(true)
     }
     fn drag_control(&mut self, id: NodeId, point: [f32; 2], extend: bool) {
+        let Some(point) = self.layout.local_point(id, point) else {
+            return;
+        };
         if self.widget(id) == Widget::Range
-            && let Some(r) = self.layout.bounds(id)
+            && let Some(r) = self.layout.local_bounds(id)
         {
             let (min, max, _, _) = self.range(id);
             let ratio = ((point[0] - r.x - 8.) / (r.width - 16.).max(1.)).clamp(0., 1.);

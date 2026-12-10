@@ -148,6 +148,15 @@ impl InputView<'_> {
             focus,
         }
     }
+    fn document_children(&self, id: NodeId, children: &mut Vec<NodeId>) {
+        for &c in self.document.node(id).unwrap().children() {
+            if self.document.node(c).unwrap().is_fragment() {
+                self.document_children(c, children)
+            } else {
+                children.push(c)
+            }
+        }
+    }
     fn access_nodes(&self, id: NodeId, scale: f64, out: &mut Vec<(Aid, Node)>) -> Vec<Aid> {
         let Some(dom) = self.document.node(id) else {
             return vec![];
@@ -218,6 +227,7 @@ impl InputView<'_> {
         let mut children = vec![];
         match kind {
             Widget::Text | Widget::Multiline => {
+                n.set_clips_children();
                 let e = &self.editors[&id];
                 n.set_value(e.value());
                 if let Some(p) = dom.attribute("placeholder") {
@@ -304,14 +314,31 @@ impl InputView<'_> {
                             } else {
                                 accesskit::TextDirection::LeftToRight
                             });
-                            text.set_bounds(bounds(
-                                Rect::new(min, first.y, (max - min).max(1.), first.height),
-                                scale,
-                            ));
+                            let local = Rect::new(min, first.y, (max - min).max(1.), first.height)
+                                .intersect(v.text_clip);
+                            let (world, clipped) = self.layout.text_frame(id, local).unwrap();
+                            let [a, b, c, d, e, f] = world.as_coeffs();
+                            text.set_bounds(bounds(clipped, scale));
+                            if world != kurbo::Affine::IDENTITY {
+                                text.set_transform(accesskit::Affine::new([
+                                    a,
+                                    b,
+                                    c,
+                                    d,
+                                    e * scale,
+                                    f * scale,
+                                ]));
+                            }
                             text.set_character_positions(
                                 p[..p.len() - 1]
                                     .iter()
-                                    .map(|r| if rtl { max - r.x } else { r.x - min })
+                                    .map(|r| {
+                                        if rtl {
+                                            clipped.x + clipped.width - r.x
+                                        } else {
+                                            r.x - clipped.x
+                                        }
+                                    })
                                     .map(|x| x * scale as f32)
                                     .collect::<Vec<_>>(),
                             );
@@ -387,7 +414,10 @@ impl InputView<'_> {
                 }
             }
             Widget::Other => {
-                for &c in dom.children() {
+                let mut descendants = vec![];
+                self.document_children(id, &mut descendants);
+                descendants.sort_by_key(|&c| self.layout.z_index(c));
+                for c in descendants {
                     children.extend(self.access_nodes(c, scale, out));
                 }
             }

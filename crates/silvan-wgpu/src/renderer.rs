@@ -7,7 +7,7 @@ use silvan_schema::{Color, DisplayList, PaintCommand, Rect};
 use wgpu::util::{BufferInitDescriptor, DeviceExt, TextureDataOrder};
 
 use crate::{ExternalTextures, RenderError};
-use silvan_schema::canvas::{ExternalTextureId, LinearGradient};
+use silvan_schema::canvas::ExternalTextureId;
 mod prepare;
 
 pub(crate) const SRGB: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -98,7 +98,7 @@ pub(crate) struct Renderer {
     format: wgpu::TextureFormat,
     full_layer: wgpu::RenderPipeline,
     premultiplied: wgpu::RenderPipeline,
-    gradients: lru::LruCache<LinearGradient, wgpu::BindGroup>,
+    gradients: lru::LruCache<Vec<(u32, [u8; 4])>, wgpu::BindGroup>,
     external: HashMap<ExternalTextureId, (crate::TextureAlpha, wgpu::BindGroup)>,
     layer_size: [u32; 2],
     layers: Vec<LayerTarget>,

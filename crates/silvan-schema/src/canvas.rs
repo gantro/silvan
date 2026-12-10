@@ -34,6 +34,17 @@ impl LinearGradient {
         if !len.is_finite() || !projection.iter().all(|p| p.is_finite()) {
             return Err("gradient endpoints must be distinct and finite");
         }
+        Self::from_projection(projection, stops)
+    }
+
+    /// Construct a local-space gradient from its affine parameter t = ax + by + c.
+    pub fn from_projection(
+        projection: [f32; 3],
+        stops: Vec<ColorStop>,
+    ) -> Result<Self, &'static str> {
+        if !projection.iter().all(|v| v.is_finite()) {
+            return Err("nonfinite gradient projection");
+        }
         if stops.len() < 2
             || stops.iter().any(|s| !(0.0..=1.0).contains(&s.offset))
             || stops.windows(2).any(|s| s[0].offset > s[1].offset)
@@ -78,6 +89,7 @@ impl From<LinearGradient> for Paint {
 #[derive(Clone, Debug)]
 pub enum ClipShape {
     Rect(Rect),
+    Rounded(Rect, f32),
     Path(Outline),
 }
 #[derive(Clone, Debug)]

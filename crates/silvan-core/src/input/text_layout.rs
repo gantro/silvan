@@ -93,7 +93,11 @@ impl InputView<'_> {
             (r.width - 14.).max(0.),
             (r.height - 6.).max(0.),
         );
-        let mut v = Visual::default();
+        let mut v = Visual {
+            #[cfg(feature = "accessibility")]
+            text_clip: clip,
+            ..Default::default()
+        };
         let mut glyphs = vec![];
         let mut y = clip.y;
         for (index, (start, para)) in shaped.paragraphs.iter().enumerate() {
@@ -246,9 +250,7 @@ impl InputView<'_> {
             if caret.is_some() {
                 v.commands.push(PaintCommand::FillRect(cursor, color));
             }
-            let area = cursor
-                .intersect(clip)
-                .intersect(self.layout.visible_bounds(id).unwrap_or_default());
+            let area = self.layout.visible_rect(id, cursor.intersect(clip));
             if !area.is_empty() {
                 v.caret = Some(area);
             }

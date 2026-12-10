@@ -42,6 +42,8 @@ Extend milestone 1’s SVG asset in `silvan-compiler` and `silvan-vector` to pat
 
 **Acceptance.** A gallery instances one icon at two sizes and colors without re-encoding it. An overlapping, rotated control inside a clipped scroller receives input only in its visible geometry. Pointer, IME and accessibility coordinates track it after a scale change. Offscreen pixel tests cover rounded edges, gradient stops, nested opacity, fill rules and inverse hit tests. A transform-only edit reuses layout. Unsupported SVG constructs produce compile-time diagnostics.
 
+**Implementation.** The trail-marker gallery uses one prepared asset at two sizes and exposes a rotated editor in a rounded scroller. GPU readback checks layer reuse, gradients, fill rules, registered images, rounded edges and nested opacity. The input fixture compares painted pixels with pointer hits and checks caret and accessibility geometry at two scale factors. [Gallery](../examples/README.md#vector-gallery) · [Acceptance tests](../tests/vector_boxes.rs) · [Asset diagnostics](../tests/test_compiled_assets.py)
+
 ### 4. Ship a two-window editing workflow
 
 Extend the `silvan` builder from milestone 1 to create, address and close two input windows on one `silvan-winit` event loop. Keep focus, accessibility adapters, modal scope and surface state per window. Share immutable assets and GPU resources on compatible surfaces. Provide a message handle for sending background results to the UI thread. Three additions deferred in v0.1.0 make this workflow easier to build and use.

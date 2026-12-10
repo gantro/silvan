@@ -11,7 +11,7 @@ pub mod template;
 #[doc(hidden)]
 pub use kurbo::{PathEl, Point};
 mod text;
-pub use text::{FaceId, FillRule, GlyphRun, Outline, PositionedGlyph, TextRenderMode};
+pub use text::{FaceId, FillRule, GlyphRun, IconLayer, Outline, PositionedGlyph, TextRenderMode};
 
 /// A document-scoped arena key. Removing a node invalidates its generation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -119,6 +119,13 @@ pub enum PaintCommand {
     /// Map the path's coordinate box to the destination rectangle.
     FillPath(Rect, Outline, Color),
     FillRect(Rect, Color),
+    /// Fill the border box outside its rounded inner edge. The enclosing rounded clip supplies the outer edge.
+    RoundedBorder {
+        rect: Rect,
+        radius: f32,
+        width: f32,
+        color: Color,
+    },
     DrawImage(Rect, Arc<Image>),
     PaintRect(Rect, canvas::Paint),
     PaintPath(Outline, canvas::Paint),

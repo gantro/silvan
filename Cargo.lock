@@ -2444,9 +2444,9 @@ name = "silvan-core"
 version = "0.1.0"
 dependencies = [
  "accesskit",
+ "kurbo",
  "silvan-schema",
  "silvan-text",
- "silvan-vector",
  "slotmap",
  "taffy",
 ]

@@ -38,7 +38,7 @@ pub mod __private {
     };
     pub use silvan_schema::css;
     pub use silvan_schema::template::*;
-    pub use silvan_schema::{PathEl, Point};
+    pub use silvan_schema::{IconLayer, PathEl, Point, canvas};
 }
 
 /// Compile a literal stylesheet on the build host.
@@ -110,7 +110,7 @@ macro_rules! html_file {
     };
 }
 
-/// Compile a monochrome SVG string literal to a shared outline with prepared Slug bands.
+/// Compile SVG shapes, strokes and paints to a shared icon with host-prepared Slug bands.
 #[cfg(all(feature = "macros", feature = "svg"))]
 #[macro_export]
 macro_rules! svg { ($source:literal) => { $crate::__private::expand_svg!([$crate] $source) }; }

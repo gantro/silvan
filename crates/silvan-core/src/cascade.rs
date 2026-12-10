@@ -196,6 +196,9 @@ fn absolute(v: &Value, em: f32, rem: f32, viewport: [f32; 2]) -> Value {
             Unit::Vh => Value::Length(n * viewport[1] / 100., Unit::Px),
             _ => v.clone(),
         },
+        Value::Translate(pair) => Value::Translate(Box::new(
+            pair.each_ref().map(|v| absolute(v, em, rem, viewport)),
+        )),
         Value::List(xs) => Value::List(xs.iter().map(|v| absolute(v, em, rem, viewport)).collect()),
         _ => v.clone(),
     }

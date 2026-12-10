@@ -23,6 +23,11 @@ impl Canvas {
         self.commands
             .push(PaintCommand::PaintPath(path.clone(), paint.into()));
     }
+    /// Instance a compiled icon in a destination rectangle. Its currentColor follows the tint.
+    pub fn icon(&mut self, rect: Rect, icon: &Outline, color: Color) {
+        self.commands
+            .push(PaintCommand::FillPath(rect, icon.clone(), color));
+    }
     pub fn image(&mut self, rect: Rect, image: Arc<Image>) {
         self.commands.push(PaintCommand::DrawImage(rect, image));
     }

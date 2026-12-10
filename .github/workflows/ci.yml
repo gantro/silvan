@@ -56,7 +56,7 @@ jobs:
         if: runner.os != 'Linux'
         run: |
           cargo run --locked -p silvan-winit --example desktop_probe -- ${{ matrix.backend }}
-          cargo test --locked -p silvan --all-features --test gpu_pixels --test text_pixels --test canvas --test multilingual
+          cargo test --locked -p silvan --all-features --test gpu_pixels --test text_pixels --test canvas --test multilingual --test vector_boxes
           cargo run --locked -p silvan --example canvas_gallery -- --smoke
       - name: Verify Linux shared surfaces and OpenGL pixels
         if: runner.os == 'Linux'
@@ -66,7 +66,7 @@ jobs:
         run: |
           xvfb-run -a cargo run --locked -p silvan-winit --example desktop_probe -- vulkan
           WGPU_BACKEND=gl xvfb-run -a cargo run --locked -p silvan-winit --example desktop_probe -- gl
-          WGPU_BACKEND=gl xvfb-run -a cargo test --locked -p silvan --all-features --test gpu_pixels --test text_pixels --test canvas --test multilingual
+          WGPU_BACKEND=gl xvfb-run -a cargo test --locked -p silvan --all-features --test gpu_pixels --test text_pixels --test canvas --test multilingual --test vector_boxes
       - name: Verify offscreen pixels and window presentation
         if: runner.os == 'Linux'
         env:
@@ -79,6 +79,7 @@ jobs:
           xvfb-run -a cargo run --locked -p silvan --example text_comparison -- --once
           xvfb-run -a cargo run --locked -p silvan --example counter -- --smoke
           cargo test --locked -p silvan --no-default-features --features macros,headless,raster-text --test css_layout
+          xvfb-run -a cargo run --locked -p silvan --example vector_gallery -- --once
           xvfb-run -a cargo run --locked -p silvan --example gallery -- --smoke
           cargo test --locked -p silvan --no-default-features --features macros,accessibility,headless,raster-text --test input
           xvfb-run -a cargo run --locked -p silvan --example input_gallery -- --smoke

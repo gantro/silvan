@@ -3,6 +3,12 @@ use crate::{
     TextRenderMode, View,
 };
 
+use std::{collections::HashMap, sync::Arc};
+enum Asset {
+    Icon(crate::Outline),
+    Image(Arc<crate::Image>),
+}
+
 /// Configure one retained document and its initial window in logical pixels.
 #[must_use]
 pub struct App<'a> {
@@ -12,6 +18,7 @@ pub struct App<'a> {
     font: Option<FontRegistry>,
     mode: TextRenderMode,
     sheets: Vec<&'a Stylesheet>,
+    assets: HashMap<String, Asset>,
 }
 
 impl Default for App<'_> {
@@ -27,6 +34,7 @@ impl Default for App<'_> {
                 TextRenderMode::Raster
             },
             sheets: Vec::new(),
+            assets: HashMap::new(),
         }
     }
 }
@@ -67,6 +75,18 @@ impl<'a> App<'a> {
         self
     }
 
+    /// Register a prepared SVG for intrinsic img layout and currentColor painting.
+    pub fn icon(mut self, key: impl Into<String>, icon: crate::Outline) -> Self {
+        self.assets.insert(key.into(), Asset::Icon(icon));
+        self
+    }
+
+    /// Register RGBA pixels for img elements and CSS background-image URLs.
+    pub fn image(mut self, key: impl Into<String>, image: Arc<crate::Image>) -> Self {
+        self.assets.insert(key.into(), Asset::Image(image));
+        self
+    }
+
     /// Append an author stylesheet in cascade order.
     pub fn stylesheet(mut self, sheet: &'a Stylesheet) -> Self {
         self.sheets.push(sheet);
@@ -85,7 +105,13 @@ impl<'a> App<'a> {
         let defaults = [crate::control_stylesheet()];
         #[cfg(not(feature = "macros"))]
         let defaults = [];
-        let layout = LayoutTree::new(Cascade::new(&defaults, &self.sheets), font);
+        let mut layout = LayoutTree::new(Cascade::new(&defaults, &self.sheets), font);
+        for (key, asset) in self.assets {
+            match asset {
+                Asset::Icon(icon) => layout.set_icon(&key, Some(icon)),
+                Asset::Image(image) => layout.set_image(&key, Some(image)),
+            }
+        }
         let mut document = Document::new();
         let id = document.mount(root());
         Ok(InputView::new(

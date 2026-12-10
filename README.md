@@ -9,6 +9,8 @@ cargo run --locked -p silvan --example input_gallery
 cargo run --locked -p silvan --example canvas_gallery
 ```
 
+The [vector gallery](examples/README.md#vector-gallery) shows measured SVG assets, CSS backgrounds and transformed controls.
+
 The [counter and file-backed component guide](examples/README.md#counter) shows how to mount a document with `App`, bind Rust signals to external HTML, and compile SVG icons.
 
 The default features enable Winit, both glyph providers, SVG, canvas and accessibility. For a window-independent renderer, use `default-features = false` and enable `headless` plus the drawing features your application uses.

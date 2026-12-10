@@ -13,10 +13,19 @@ pub enum FillRule {
 
 #[derive(Debug)]
 struct PathData {
+    layers: Box<[IconLayer]>,
     curves: BezPath,
     bounds: Rect,
     rule: FillRule,
     bands: Option<&'static [[f32; 4]]>,
+}
+
+/// One host-prepared SVG fill or expanded stroke, in viewBox coordinates.
+#[derive(Clone, Debug)]
+pub struct IconLayer {
+    pub outline: Outline,
+    /// An absent paint takes the instance's current color.
+    pub paint: Option<crate::canvas::Paint>,
 }
 
 /// Immutable path identity. Clones share geometry, its coordinate box and its fill rule.
@@ -33,6 +42,7 @@ impl Outline {
             bounds,
             rule,
             bands: None,
+            layers: Box::default(),
         })))
     }
     /// Construct geometry validated and encoded by the host compiler.
@@ -49,7 +59,22 @@ impl Outline {
             bounds,
             rule,
             bands: Some(bands),
+            layers: Box::default(),
         }))
+    }
+
+    #[doc(hidden)]
+    pub fn from_layers(bounds: Rect, layers: Vec<IconLayer>) -> Self {
+        Self(Arc::new(PathData {
+            curves: BezPath::new(),
+            rule: FillRule::NonZero,
+            bounds,
+            layers: layers.into(),
+            bands: None,
+        }))
+    }
+    pub fn layers(&self) -> &[IconLayer] {
+        &self.0.layers
     }
 
     /// Host-encoded Slug geometry, when this outline came from a compiled asset.

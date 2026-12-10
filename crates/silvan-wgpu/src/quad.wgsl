@@ -32,8 +32,17 @@ fn position(local:vec2<f32>,i:Instance)->vec4<f32>{
     return Quad(vec4(uv*vec2(2.,-2.)+vec2(-1.,1.),0.,1.),uv,i.color,uv,i.gradient);
 }
 
+// Signed distance from a sample to a circular-cornered rectangle in local pixels.
+fn rounded_coverage(q:Quad)->f32 {
+    let delta=abs(q.uv)-q.gradient.xy+q.gradient.z;
+    let d=length(max(delta,vec2(0.)))+min(max(delta.x,delta.y),0.)-q.gradient.z;
+    return clamp(0.5-d/max(fwidth(d),0.0001),0.,1.);
+}
+
 // Stops and layer texels both hold premultiplied linear-light colors.
 fn paint(q:Quad)->vec4<f32>{
+    if q.gradient.w==3.{return textureLoad(brush_texture,vec2<i32>(q.position.xy),0)*rounded_coverage(q);}
+    if q.gradient.w==4.{return vec4(q.color.rgb*q.color.a,q.color.a)*(1.-rounded_coverage(q));}
     if q.gradient.w==2.{return textureLoad(brush_texture,vec2<i32>(q.position.xy),0)*q.color.a;}
     if q.gradient.w==1.{
         let t=dot(q.local,q.gradient.xy)+q.gradient.z;

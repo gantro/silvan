@@ -7,6 +7,29 @@ fn variant(v: impl std::fmt::Debug) -> Ident {
 }
 fn value(v: &Value) -> TokenStream {
     match v {
+        Value::Image(s) => quote!(Value::Image(#s.into())),
+        Value::Angle(n) => {
+            let bits = n.to_bits();
+            quote!(Value::Angle(f32::from_bits(#bits)))
+        }
+        Value::Rotate(n) => {
+            let bits = n.to_bits();
+            quote!(Value::Rotate(f32::from_bits(#bits)))
+        }
+        Value::Scale(s) => quote!(Value::Scale([#(#s),*])),
+        Value::Translate(pair) => {
+            let p = pair.iter().map(value);
+            quote!(Value::Translate(Box::new([#(#p),*])))
+        }
+        Value::Gradient { radians, stops } => {
+            let stops = stops.iter().map(|s| {
+                let offset = s.offset;
+                let rgba = s.color.0;
+                quote!(ColorStop{offset:#offset,color:Rgba([#(#rgba),*])})
+            });
+            let bits = radians.to_bits();
+            quote!(Value::Gradient{radians:f32::from_bits(#bits),stops:vec![#(#stops),*]})
+        }
         Value::Quoted(s) => quote!(Value::Quoted(#s.into())),
         Value::Comma => quote!(Value::Comma),
         Value::Word(s) => quote!(Value::Word(#s.into())),

@@ -11,9 +11,10 @@
 | Dimensions | Width, height, min/max, `content-box` and `border-box` sizing. Lengths support px, %, em, rem, vw, vh and unitless zero. Relative font and viewport units resolve during style computation. Box percentages resolve during layout. |
 | Spacing and positioning | Margin, padding and inset accept one to four values, with physical side longhands. Margin and inset also accept auto and negative offsets. Relative and absolute positioning, plus row/column gap and the one- or two-value gap shorthand. |
 | Box layout | Block, inline text, flex, grid and none. Flex supports direction, wrap, grow, shrink, basis, `flex`, align-items, align-self and justify-content. Grid supports explicit row and column tracks using lengths, percentages, auto and fr. |
-| Measurement and text | Application font families in CSS fallback order, weight 1–1000 or normal/bold, normal/italic/oblique style, font size and line height. Text and inline spans share Unicode line breaks and bidirectional visual runs. Normal whitespace collapses across span boundaries. Start/end alignment follows paragraph direction. A single line supports `white-space: nowrap; overflow: hidden; text-overflow: ellipsis`. Registered images retain intrinsic dimensions and aspect ratios. |
-| Paint | Text color, solid background/background-color, uniform border width, solid/none border style, border color and the border shorthand. Colors accept CSS names, transparent and three-, four-, six- or eight-digit hex. Integer z-index orders siblings. |
-| Overflow | Visible, hidden, auto and scroll on either axis or via overflow. Painted clips and hit testing use the same translated boxes. Wheel deltas chain at scroll limits. Offsets survive restyling and resize and clamp when content shrinks. |
+| Measurement and text | Application font families in CSS fallback order, weight 1–1000 or normal/bold, normal/italic/oblique style, font size and line height. Text and inline spans share Unicode line breaks and bidirectional visual runs. Normal whitespace collapses across span boundaries. Start/end alignment follows paragraph direction. A single line supports `white-space: nowrap; overflow: hidden; text-overflow: ellipsis`. Registered images and prepared SVG icons retain intrinsic dimensions and aspect ratios. An icon uses its viewBox size. |
+| Paint | Text color and solid background color. A single background image accepts a registered URL stretched over the border box or a linear gradient. Gradients take an angle or a cardinal direction and at least two colors with optional percentage stops. The background shorthand accepts one color or image. Borders support uniform width, solid/none style, color, shorthand and a single circular corner radius in length units. Colors accept CSS names, transparent and three-, four-, six- or eight-digit hex. Integer z-index orders siblings. |
+| Overflow | Visible, hidden, auto and scroll on either axis or via overflow. Paint, inverse pointer hit testing, IME placement and accessible bounds share transformed scroll clips and rounded corners. Wheel deltas chain at scroll limits. Offsets survive restyling and resize and clamp when content shrinks. |
+| Transforms | Ordered 2D translate, rotate and scale functions about the center of the border box. Translate accepts lengths and percentages of the box. Scale accepts one or two numbers. Angles accept deg, rad and turn. Axis-specific translate and scale functions are supported. Transform edits reuse box layout. |
 | Viewport rules | Min/max width/height in px with inclusive bounds, nested media rules and `and` conditions. |
 
 The [integration fixtures](../tests/css_layout.rs) exercise cascade resolution, layout, measurement, gallery interaction and scrolling. With the `headless` feature, they also check rendered pixels at a scroll clip. Compiler tests cover strict diagnostics.
@@ -24,7 +25,7 @@ A `canvas` element uses its width and height attributes for intrinsic measuremen
 
 ## V1 target
 
-The broader V1 acceptance scope comes from §5 of the [architecture specification](../silvan_technical_architecture.docx). CSS gradient backgrounds, transform declarations, shadows and additional transition properties remain V1 targets.
+The broader V1 acceptance scope comes from §5 of the [architecture specification](../silvan_technical_architecture.docx). Shadows and additional transition properties remain V1 targets.
 
 | Area | V1 target | Deferred |
 | --- | --- | --- |

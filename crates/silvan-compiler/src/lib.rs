@@ -7,4 +7,5 @@ mod html;
 pub use css::compile_css;
 pub use html::{Html, SlotExpression, compile_html_file};
 
-pub use silvan_vector::prepare_svg as compile_svg;
+/// Compile SVG layers and encode their Slug bands on the build host.
+pub use silvan_vector::{PreparedSvg, prepare_svg as compile_svg};

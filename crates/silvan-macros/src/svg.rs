@@ -1,7 +1,7 @@
 use crate::asset::{Asset, Input};
 use proc_macro2::TokenStream;
 use quote::quote;
-use silvan_schema::{FillRule, PathEl, Point, Rect};
+use silvan_schema::{FillRule, Outline, PathEl, Point, Rect, canvas::Paint};
 
 pub fn expand(tokens: proc_macro::TokenStream, file: bool) -> syn::Result<TokenStream> {
     let Input { facade, literal } = syn::parse(tokens)?;
@@ -10,9 +10,58 @@ pub fn expand(tokens: proc_macro::TokenStream, file: bool) -> syn::Result<TokenS
         label,
         dependency,
     } = Asset::load(&literal, file)?;
-    let (path, bands) = silvan_compiler::compile_svg(&source)
+    let icon = silvan_compiler::compile_svg(&source)
         .map_err(|e| syn::Error::new(literal.span(), format!("{label}{e}")))?;
     let api = quote!(#facade::__private);
+    let asset = match icon.layers.as_slice() {
+        [(layer, bands)] if layer.paint.is_none() => outline(&facade, &api, &layer.outline, bands),
+        _ => {
+            let Rect {
+                x,
+                y,
+                width,
+                height,
+            } = icon.bounds;
+            let layers=icon.layers.iter().map(|(layer,bands)|{
+                let path=outline(&facade,&api,&layer.outline,bands);
+                let paint=match &layer.paint {
+                    None=>quote!(None),
+                    Some(Paint::Solid(color))=>{
+                        let rgba=color.0;
+                        quote!(Some(#api::canvas::Paint::Solid(#facade::Color([#(#rgba),*]))))
+                    }
+                    Some(Paint::Linear(gradient))=>{
+                        let projection=gradient.projection();
+                        let stops=gradient.stops().iter().map(|stop|{
+                            let rgba=stop.color.0;
+                            let offset=stop.offset;
+                            quote!(#api::canvas::ColorStop { offset: #offset, color: #facade::Color([#(#rgba),*]) })
+                        });
+                        quote!(Some(#api::canvas::Paint::Linear(
+                            #api::canvas::LinearGradient::from_projection([#(#projection),*], vec![#(#stops),*])
+                                .expect("compiled SVG gradient")
+                        )))
+                    }
+                };
+                quote!(#api::IconLayer {outline: #path, paint: #paint})
+            });
+            quote!(#facade::Outline::from_layers(#facade::Rect::new(#x,#y,#width,#height), vec![#(#layers),*]))
+        }
+    };
+    Ok(quote!({
+        #dependency
+        #[allow(clippy::approx_constant)] // Numeric literals reproduce host-prepared curves.
+        static ICON: ::std::sync::LazyLock<#facade::Outline> = ::std::sync::LazyLock::new(|| #asset);
+        (*ICON).clone()
+    }))
+}
+
+fn outline(
+    facade: &impl quote::ToTokens,
+    api: &TokenStream,
+    path: &Outline,
+    bands: &[[f32; 4]],
+) -> TokenStream {
     let point = |Point { x, y }| quote!(#api::Point::new(#x, #y));
     let elements = path.curves().iter().map(|el| match el {
         PathEl::MoveTo(p) => {
@@ -44,11 +93,5 @@ pub fn expand(tokens: proc_macro::TokenStream, file: bool) -> syn::Result<TokenS
         FillRule::EvenOdd => quote!(#facade::FillRule::EvenOdd),
     };
     let bands = bands.iter().map(|band| quote!([#(#band),*]));
-    Ok(quote!({
-        #dependency
-        static ICON: ::std::sync::LazyLock<#facade::Outline> = ::std::sync::LazyLock::new(||
-            #facade::Outline::from_compiled(&[#(#elements),*], #facade::Rect::new(#x,#y,#width,#height), #rule, &[#(#bands),*])
-        );
-        (*ICON).clone()
-    }))
+    quote!(#facade::Outline::from_compiled(&[#(#elements),*], #facade::Rect::new(#x,#y,#width,#height), #rule, &[#(#bands),*]))
 }

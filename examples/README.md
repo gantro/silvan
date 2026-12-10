@@ -1,5 +1,15 @@
 # Application examples
 
+## Vector gallery
+
+The trail markers share one compiled SVG at its intrinsic size and twice that size. Each marker inherits its own CSS color. The trail-name field sits at an angle inside a rounded, scrollable map backed by a registered image. Edit the name or scroll the map to exercise pointer and caret placement. [Component](vector_gallery/component.rs) · [SVG](vector_gallery/marker.svg) · [CSS](vector_gallery/gallery.css)
+
+```sh
+cargo run --locked -p silvan --example vector_gallery
+```
+
+Append `-- --once` to exit after presentation. Register icons with `App::icon` or `LayoutTree::set_icon` and reference the key in an `img` source. Register RGBA images with `App::image` or `LayoutTree::set_image` to use them in `background-image: url(key)`.
+
 ## Canvas gallery
 
 Activate **Open rosette** to animate sixteen instances of one Bézier path. The other two prints show a procedural external WGPU texture and overlapping shapes composited in an opacity layer. The layout adapts when the window narrows.
@@ -59,7 +69,7 @@ html_file!("counter.html",
 
 Both HTML forms produce a shared immutable template and bind the component's Rust state on each mount. Inline `html!` additionally accepts Rust `if` and keyed `for` child expressions.
 
-`svg!(r#"<svg viewBox="0 0 8 8"><path d="M0 0H8V8Z"/></svg>"#)` and `svg_file!("icon.svg")` produce an `Outline` for `PaintCommand::FillPath` with the `macros` and `svg` features. Use one filled path, a positive viewBox and an optional `nonzero` or `evenodd` fill rule. The draw command supplies the color. The build host prepares both the path and its Slug bands. Repeated calls at the same macro site share the outline.
+`svg!(r#"<svg viewBox="0 0 8 8"><path d="M0 0H8V8Z"/></svg>"#)` and `svg_file!("icon.svg")` produce an `Outline` for `PaintCommand::FillPath` with the `macros` and `svg` features. Supply a positive viewBox. Paths, rectangles, circles, ellipses, lines and polygons may appear inside groups. Groups inherit fill, stroke and color, and compose translate, scale, rotate and matrix transforms. Fills support nonzero and even-odd rules. Paints accept `none`, `currentColor`, named or hex colors and local linear gradients defined in `defs`. The default fill takes the instance color. Gradients support ordered solid-color stops, stop opacity and object-box or user-space coordinates. Strokes support width, cap and join. The host expands strokes and encodes each layer. Calls at the same macro site share those outlines and bands. Use `Canvas::icon` to instance the same asset in a canvas drawing. Unsupported elements and attributes produce located diagnostics.
 
 All three file macros resolve paths relative to the invoking Rust file. Cargo tracks the asset itself, including changes that leave the Rust source untouched. To run the downstream acceptance fixture on a machine with a display, GPU adapter and a second installed Rust target, run the command below with that target's triple.
 
@@ -91,7 +101,7 @@ To save the comparison as a PNG on a machine with a graphics adapter, run the he
 cargo run --locked -p silvan --no-default-features --features headless,raster-text,slug,svg --example text_comparison -- --png comparison.png
 ```
 
-`Font::shape` accepts one horizontal run at a logical font size. Reuse its `Arc<GlyphRun>` in `DrawGlyphRun` commands and supply a baseline, color and explicit provider. Raster uses unhinted coverage at physical size and quarter-pixel phase. Slug reuses normalized curves across sizes. The icon loader accepts a single filled SVG path with a viewBox, caller-supplied color, and nonzero or even-odd fill.
+`Font::shape` accepts one horizontal run at a logical font size. Reuse its `Arc<GlyphRun>` in `DrawGlyphRun` commands and supply a baseline, color and explicit provider. Raster uses unhinted coverage at physical size and quarter-pixel phase. Slug reuses normalized curves across sizes. The example supplies its own color for the icon's filled path. The [vector gallery](#vector-gallery) uses the layered SVG subset.
 
 ## GPU foundation
 

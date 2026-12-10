@@ -67,6 +67,8 @@ struct ClipboardWrite {
 }
 #[derive(Default)]
 struct Visual {
+    #[cfg(feature = "accessibility")]
+    text_clip: Rect,
     commands: Vec<PaintCommand>,
     stops: Vec<(usize, Rect)>,
     segments: Vec<text_layout::Segment>,
@@ -354,7 +356,7 @@ impl<'a> InputView<'a> {
                     return false;
                 }
                 let offset = self.layout.scroll_offset(*id).unwrap_or_default()[1];
-                let height = self.layout.bounds(*id).map_or(0., |r| r.height);
+                let height = self.layout.local_bounds(*id).map_or(0., |r| r.height);
                 rows_changed |= list.place(offset, height);
                 true
             });

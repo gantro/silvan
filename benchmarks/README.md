@@ -39,3 +39,7 @@ Silvan retains at most four raster atlas pages totaling 4 MiB and 512 Slug geome
 | Idle submissions across two windows | 0 | 0 |
 
 The [repeat run](results/windows-dx12.json) passed all checks and recorded 98 measurements. An [earlier run](results/windows-dx12-initial.json) took 1,087 ms to first paint against the same 1,000 ms ceiling. Startup varied between launches. The repeat measured 383 ms inside device creation, pipeline initialization and first scene preparation. See the [release guide](../docs/release.md) for the native backend and source-package checks.
+
+### v0.2.0 milestone 3 rendering checks
+
+On 10 December 2026 the [vector and box fixtures](../tests/vector_boxes.rs) passed on Windows with a Ryzen 5 5600X and GeForce RTX 4060 using both Vulkan and DX12. A fresh renderer uploaded six host-encoded SVG layers for the 40-pixel marker. The 80-pixel marker hit the cache for all six layers. Re-preparing and reading the scene at 1× and 2× kept the upload count at six. Both backends passed the gradient, rounded border, image, opacity and transformed control probes at both scales.

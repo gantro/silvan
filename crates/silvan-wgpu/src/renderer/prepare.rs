@@ -172,7 +172,13 @@ impl Renderer {
             Paint::Linear(g) => g,
             Paint::Solid(c) => return Ok(Brush::solid(*c)),
         };
-        let binding = if let Some(b) = self.gradients.get(g) {
+        // The texture contains stops only. Resizing a CSS box changes the instance projection.
+        let key: Vec<_> = g
+            .stops()
+            .iter()
+            .map(|s| (s.offset.to_bits(), s.color.0))
+            .collect();
+        let binding = if let Some(b) = self.gradients.get(&key) {
             b.clone()
         } else {
             let width = u32::try_from(g.stops().len())?;
@@ -203,7 +209,7 @@ impl Renderer {
                 &self.texture_layout,
                 &texture.create_view(&Default::default()),
             );
-            self.gradients.put(g.clone(), binding.clone());
+            self.gradients.put(key, binding.clone());
             binding
         };
         let [x, y, z] = g.projection();
@@ -224,17 +230,54 @@ impl Renderer {
             Err("path painting requires the slug feature".into())
         }
     }
+    fn paint_path(
+        &mut self,
+        plan: &mut Plan,
+        ctx: Context,
+        dest: Rect,
+        path: &Outline,
+        instance: &Paint,
+    ) -> Result<(), RenderError> {
+        if dest.is_empty() {
+            return Ok(());
+        }
+        if path.layers().is_empty() {
+            let brush = self.brush(instance)?;
+            return plan.emit(ctx, dest, self.path_sample(path)?, &brush);
+        }
+        let b = path.bounds();
+        let map = Affine::translate((f64::from(dest.x), f64::from(dest.y)))
+            * Affine::scale_non_uniform(
+                f64::from(dest.width) / f64::from(b.width),
+                f64::from(dest.height) / f64::from(b.height),
+            )
+            * Affine::translate((-f64::from(b.x), -f64::from(b.y)));
+        let local = Context {
+            transform: ctx.transform * map,
+            ..ctx
+        };
+        for layer in path.layers() {
+            let brush = self.brush(layer.paint.as_ref().unwrap_or(instance))?;
+            plan.emit(local, b, self.path_sample(&layer.outline)?, &brush)?;
+        }
+        Ok(())
+    }
     fn white_sample(&self) -> Sample {
         Sample::new(Kind::Image, self.white.clone())
+    }
+    fn centered_sample(&self, r: Rect) -> Sample {
+        let mut sample = self.white_sample();
+        sample.uv = [-r.width * 0.5, -r.height * 0.5, r.width, r.height];
+        sample
     }
     fn begin_clip(&self, ctx: Context, shape: &ClipShape, plan: &mut Plan) -> (Context, bool) {
         let [a, b, c, d, _, _] = ctx.transform.as_coeffs();
         let rect = match shape {
-            ClipShape::Rect(r) => *r,
+            ClipShape::Rect(r) | ClipShape::Rounded(r, _) => *r,
             ClipShape::Path(path) => path.bounds(),
         };
         let mask =
-            matches!(shape, ClipShape::Path(_)) || !((b == 0. && c == 0.) || (a == 0. && d == 0.));
+            !matches!(shape, ClipShape::Rect(_)) || !((b == 0. && c == 0.) || (a == 0. && d == 0.));
         if mask {
             plan.begin_layer();
         }
@@ -259,6 +302,7 @@ impl Renderer {
                 Sample::new(Kind::FullLayer, self.white.clone()),
             ),
             Some(ClipShape::Rect(r)) => (*r, self.white_sample()),
+            Some(ClipShape::Rounded(r, _)) => (*r, self.centered_sample(*r)),
             Some(ClipShape::Path(p)) => (p.bounds(), self.path_sample(p)?),
         };
         plan.emit(
@@ -267,7 +311,12 @@ impl Renderer {
             sample,
             &Brush {
                 color: [1., 1., 1., opacity],
-                gradient: [0., 0., 0., 2.],
+                gradient: match mask {
+                    Some(ClipShape::Rounded(r, radius)) => {
+                        [r.width * 0.5, r.height * 0.5, *radius, 3.]
+                    }
+                    _ => [0., 0., 0., 2.],
+                },
                 binding: BrushBinding::Layer(level),
             },
         )
@@ -335,16 +384,30 @@ impl Renderer {
                 PaintCommand::FillRect(rect, c) => {
                     plan.emit(ctx, *rect, self.white_sample(), &Brush::solid(*c))?
                 }
+                PaintCommand::RoundedBorder {
+                    rect,
+                    radius,
+                    width,
+                    color,
+                } => {
+                    let mut brush = Brush::solid(*color);
+                    brush.gradient = [
+                        rect.width * 0.5 - width,
+                        rect.height * 0.5 - width,
+                        (radius - width).max(0.),
+                        4.,
+                    ];
+                    plan.emit(ctx, *rect, self.centered_sample(*rect), &brush)?;
+                }
                 PaintCommand::PaintRect(rect, paint) => {
                     let brush = self.brush(paint)?;
                     plan.emit(ctx, *rect, self.white_sample(), &brush)?;
                 }
-                PaintCommand::FillPath(rect, p, c) => {
-                    plan.emit(ctx, *rect, self.path_sample(p)?, &Brush::solid(*c))?
+                PaintCommand::FillPath(rect, path, color) => {
+                    self.paint_path(plan, ctx, *rect, path, &Paint::Solid(*color))?;
                 }
                 PaintCommand::PaintPath(path, paint) => {
-                    let brush = self.brush(paint)?;
-                    plan.emit(ctx, path.bounds(), self.path_sample(path)?, &brush)?;
+                    self.paint_path(plan, ctx, path.bounds(), path, paint)?;
                 }
                 PaintCommand::DrawTexture(rect, id) => {
                     let (alpha, b) = self

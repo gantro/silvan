@@ -1,12 +1,19 @@
+mod geometry;
 use crate::{
     Cascade, ComputedStyle, Document, Interaction,
     box_style::box_style,
     cascade::StyleEnv,
     paragraph::{Paragraph, Source, text_style},
 };
+use geometry::{Region, Space};
+use kurbo::Affine;
 use silvan_schema::{
     Color, DisplayList, Image, NodeId, PaintCommand, Rect, TextRenderMode,
     css::{Declaration, Property as P, Value, inline_style},
+};
+use silvan_schema::{
+    Outline,
+    canvas::{CanvasGroup, ClipShape, LinearGradient},
 };
 use silvan_text::FontRegistry;
 use std::collections::{HashMap, HashSet};
@@ -35,11 +42,16 @@ struct Placed {
     subtree_end: usize,
     id: NodeId,
     rect: Rect,
-    clip: Rect,
+    region: Region,
+    space: Space,
+    local: Affine,
+    overflow: Option<Region>,
+    gradient: Option<LinearGradient>,
 }
 enum Leaf {
     Text(Paragraph),
     Image(Arc<Image>),
+    Icon(Outline),
     #[cfg(feature = "canvas")]
     Canvas([f32; 2]),
 }
@@ -51,6 +63,7 @@ impl Leaf {
     ) -> tf::Size<f32> {
         let [w, h] = match self {
             Self::Text(p) => return p.measure(known, available),
+            Self::Icon(icon) => [icon.bounds().width, icon.bounds().height],
             Self::Image(image) => image.size().map(|n| n as f32),
             #[cfg(feature = "canvas")]
             Self::Canvas(size) => *size,
@@ -72,6 +85,7 @@ pub struct LayoutTree<'a> {
     tree: tf::TaffyTree<Leaf>,
     canvas: tf::NodeId,
     images: HashMap<String, Arc<Image>>,
+    icons: HashMap<String, Outline>,
     #[cfg(feature = "canvas")]
     drawings: HashMap<NodeId, Arc<[PaintCommand]>>,
     nodes: HashMap<NodeId, BoxNode>,
@@ -93,6 +107,7 @@ impl<'a> LayoutTree<'a> {
             tree,
             canvas,
             images: HashMap::new(),
+            icons: HashMap::new(),
             #[cfg(feature = "canvas")]
             drawings: HashMap::new(),
             nodes: HashMap::new(),
@@ -107,15 +122,50 @@ impl<'a> LayoutTree<'a> {
     pub fn style(&self, id: NodeId) -> Option<&ComputedStyle> {
         Some(&self.nodes.get(&id)?.style)
     }
-    pub fn bounds(&self, id: NodeId) -> Option<Rect> {
+    pub(crate) fn local_bounds(&self, id: NodeId) -> Option<Rect> {
         union(self.placed.iter().filter(|p| p.id == id).map(|p| p.rect))
+    }
+    pub(crate) fn local_point(&self, id: NodeId, point: [f32; 2]) -> Option<[f32; 2]> {
+        let p = self
+            .placed
+            .iter()
+            .find(|p| p.id == id)?
+            .space
+            .local(point)?;
+        Some([p.x as f32, p.y as f32])
+    }
+    pub(crate) fn visible_rect(&self, id: NodeId, r: Rect) -> Rect {
+        union(
+            self.placed
+                .iter()
+                .filter(|p| p.id == id)
+                .map(|p| p.space.clipped(p.region).visible(Region::new(r, 0.))),
+        )
+        .unwrap_or_default()
+    }
+    #[cfg(feature = "accessibility")]
+    pub(crate) fn text_frame(&self, id: NodeId, r: Rect) -> Option<(Affine, Rect)> {
+        let p = self.placed.iter().find(|p| p.id == id)?;
+        let local = p
+            .space
+            .clipped(p.region)
+            .visible_in(Region::new(r, 0.), p.space.world.inverse());
+        Some((p.space.world, local))
+    }
+    pub fn bounds(&self, id: NodeId) -> Option<Rect> {
+        union(
+            self.placed
+                .iter()
+                .filter(|p| p.id == id)
+                .map(|p| geometry::mapped(p.rect, p.space.world)),
+        )
     }
     pub fn visible_bounds(&self, id: NodeId) -> Option<Rect> {
         union(
             self.placed
                 .iter()
                 .filter(|p| p.id == id)
-                .map(|p| p.rect.intersect(p.clip)),
+                .map(|p| p.space.visible(p.region)),
         )
     }
     pub(crate) fn fonts(&mut self) -> &mut FontRegistry {
@@ -124,7 +174,12 @@ impl<'a> LayoutTree<'a> {
     pub(crate) fn reveal(&mut self, id: NodeId) {
         let mut parent = self.nodes.get(&id).and_then(|n| n.parent);
         while let Some(p) = parent {
-            if let (Some(rect), Some(area)) = (self.bounds(id), self.bounds(p)) {
+            if let Some(container) = self.placed.iter().find(|b| b.id == p)
+                && let Some(rect) = union(self.placed.iter().filter(|b| b.id == id).map(|b| {
+                    geometry::mapped(b.rect, container.space.world.inverse() * b.space.world)
+                }))
+            {
+                let area = container.rect;
                 let delta = |x: f32, w: f32, a: f32, b: f32| {
                     if x < a {
                         x - a
@@ -158,9 +213,20 @@ impl<'a> LayoutTree<'a> {
     /// Bind an img source to an in-memory image. The next update measures its intrinsic dimensions.
     pub fn set_image(&mut self, src: &str, image: Option<Arc<Image>>) {
         if let Some(image) = image {
+            self.icons.remove(src);
             self.images.insert(src.into(), image);
         } else {
             self.images.remove(src);
+        }
+    }
+
+    /// Bind a prepared SVG to an img source. Its viewBox provides intrinsic dimensions.
+    pub fn set_icon(&mut self, src: &str, icon: Option<Outline>) {
+        if let Some(icon) = icon {
+            self.images.remove(src);
+            self.icons.insert(src.into(), icon);
+        } else {
+            self.icons.remove(src);
         }
     }
 
@@ -394,6 +460,14 @@ impl<'a> LayoutTree<'a> {
                         .set_node_context(key, Some(Leaf::Image(image.clone())))
                         .unwrap();
                 }
+            } else if let Some(icon) = dom.attribute("src").and_then(|s| self.icons.get(s)) {
+                let b = icon.bounds();
+                geometry.aspect_ratio = Some(b.width / b.height);
+                if !matches!(self.tree.get_node_context(key),Some(Leaf::Icon(old)) if old==icon) {
+                    self.tree
+                        .set_node_context(key, Some(Leaf::Icon(icon.clone())))
+                        .unwrap();
+                }
             } else if self.tree.get_node_context(key).is_some() {
                 self.tree.set_node_context(key, None).unwrap();
             }
@@ -541,6 +615,12 @@ impl<'a> LayoutTree<'a> {
         Ok(())
     }
 
+    pub(crate) fn z_index(&self, id: NodeId) -> i32 {
+        self.style(id)
+            .and_then(|s| s.get(&P::ZIndex))
+            .and_then(Value::number)
+            .unwrap_or(0.) as i32
+    }
     fn place(&mut self) {
         let mut placed = std::mem::take(&mut self.placed);
         placed.clear();
@@ -551,7 +631,7 @@ impl<'a> LayoutTree<'a> {
                 root,
                 [0.; 2],
                 [0.; 2],
-                Rect::new(0., 0., self.viewport[0], self.viewport[1]),
+                &Space::viewport(Rect::new(0., 0., self.viewport[0], self.viewport[1])),
                 &mut placed,
             );
         }
@@ -564,7 +644,7 @@ impl<'a> LayoutTree<'a> {
                 id,
                 [0.; 2],
                 [0.; 2],
-                Rect::new(0., 0., self.viewport[0], self.viewport[1]),
+                &Space::viewport(Rect::new(0., 0., self.viewport[0], self.viewport[1])),
                 &mut placed,
             );
         }
@@ -575,7 +655,7 @@ impl<'a> LayoutTree<'a> {
         id: NodeId,
         origin: [f32; 2],
         containing: [f32; 2],
-        clip: Rect,
+        parent_space: &Space,
         out: &mut Vec<Placed>,
     ) {
         let node = &self.nodes[&id];
@@ -596,30 +676,56 @@ impl<'a> LayoutTree<'a> {
             l.size.height,
         );
         let index = out.len();
+        let local = geometry::transform(&node.style, rect);
+        let space = parent_space.transformed(local);
+        if !space.world.is_finite() || space.world.determinant() == 0. {
+            return;
+        }
+        let region = Region::for_style(rect, &node.style);
+        let (cx, cy) = (
+            style.overflow.x != Overflow::Visible,
+            style.overflow.y != Overflow::Visible,
+        );
+        let overflow = if cx || cy {
+            // The inverse viewport supplies finite extents along an unclipped axis.
+            let outer = geometry::mapped(space.clip_bounds, space.world.inverse());
+            let inner = Rect::new(
+                if cx { rect.x + l.border.left } else { outer.x },
+                if cy { rect.y + l.border.top } else { outer.y },
+                if cx {
+                    (rect.width - l.border.left - l.border.right).max(0.)
+                } else {
+                    outer.width
+                },
+                if cy {
+                    (rect.height - l.border.top - l.border.bottom).max(0.)
+                } else {
+                    outer.height
+                },
+            );
+            Some(Region::new(
+                inner,
+                if cx && cy {
+                    (region.radius - l.border.top).max(0.)
+                } else {
+                    0.
+                },
+            ))
+        } else {
+            None
+        };
+        let inside = overflow.map_or_else(|| space.clone(), |r| space.clipped(r));
         out.push(Placed {
-            glyph: None,
             id,
             rect,
-            clip,
+            glyph: None,
             subtree_end: 0,
+            local,
+            region,
+            space,
+            overflow,
+            gradient: geometry::gradient(&node.style, rect),
         });
-        let mut inside = clip;
-        if style.overflow.x != Overflow::Visible {
-            inside = inside.intersect(Rect::new(
-                rect.x + l.border.left,
-                clip.y,
-                (rect.width - l.border.left - l.border.right).max(0.),
-                clip.height,
-            ));
-        }
-        if style.overflow.y != Overflow::Visible {
-            inside = inside.intersect(Rect::new(
-                clip.x,
-                rect.y + l.border.top,
-                clip.width,
-                (rect.height - l.border.top - l.border.bottom).max(0.),
-            ));
-        }
         let next = [rect.x - node.offset[0], rect.y - node.offset[1]];
         let containing = if style.position != tf::Position::Static {
             next
@@ -631,20 +737,16 @@ impl<'a> LayoutTree<'a> {
         };
         let mut items = node.items.clone();
         items.sort_by_key(|item| match item {
-            Item::Box(c) => self.nodes[c]
-                .style
-                .get(&P::ZIndex)
-                .and_then(Value::number)
-                .unwrap_or(0.) as i32,
+            Item::Box(c) => self.z_index(*c),
             Item::Flow(_) => 0,
         });
         for item in items {
             match item {
                 Item::Box(c) if self.modal != Some(c) => {
-                    self.place_node(c, next, containing, inside, out)
+                    self.place_node(c, next, containing, &inside, out)
                 }
                 Item::Box(_) => {}
-                Item::Flow(key) => self.place_paragraph(id, key, next, inside, out),
+                Item::Flow(key) => self.place_paragraph(id, key, next, &inside, out),
             }
         }
         out[index].subtree_end = out.len();
@@ -655,7 +757,7 @@ impl<'a> LayoutTree<'a> {
         parent: NodeId,
         key: tf::NodeId,
         origin: [f32; 2],
-        clip: Rect,
+        parent_space: &Space,
         out: &mut Vec<Placed>,
     ) {
         let Some(Leaf::Text(p)) = self.tree.get_node_context(key) else {
@@ -681,11 +783,19 @@ impl<'a> LayoutTree<'a> {
                     up = self.nodes[&a].parent;
                 }
                 let end = out.len() + ancestors.len() + 1;
+                let mut space = parent_space.clone();
                 for a in ancestors.into_iter().rev() {
+                    let style = &self.nodes[&a].style;
+                    let local = geometry::transform(style, rect);
+                    space = space.transformed(local);
                     out.push(Placed {
                         id: a,
                         rect,
-                        clip,
+                        local,
+                        space: space.clone(),
+                        region: Region::for_style(rect, style),
+                        overflow: None,
+                        gradient: geometry::gradient(style, rect),
                         glyph: None,
                         subtree_end: end,
                     });
@@ -693,7 +803,11 @@ impl<'a> LayoutTree<'a> {
                 out.push(Placed {
                     id,
                     rect,
-                    clip,
+                    local: Affine::IDENTITY,
+                    space,
+                    region: Region::new(rect, 0.),
+                    overflow: None,
+                    gradient: None,
                     glyph: (!f.blank).then_some((f.run.clone(), [x, y + f.baseline])),
                     subtree_end: end,
                 });
@@ -706,11 +820,7 @@ impl<'a> LayoutTree<'a> {
         self.placed
             .iter()
             .rev()
-            .find(|p| {
-                let r = p.rect.intersect(p.clip);
-                (r.x..r.x + r.width).contains(&point[0])
-                    && (r.y..r.y + r.height).contains(&point[1])
-            })
+            .find(|p| p.space.hit(p.region, point))
             .map(|p| p.id)
     }
     fn consume(&mut self, id: NodeId, delta: &mut [f32; 2]) -> bool {
@@ -734,7 +844,16 @@ impl<'a> LayoutTree<'a> {
         let mut target = self.nodes.contains_key(&id).then_some(id);
         let mut changed = false;
         while let Some(id) = target {
-            changed |= self.consume(id, &mut delta);
+            if let Some(frame) = self.placed.iter().find(|p| p.id == id) {
+                let linear = frame.space.world.with_translation(kurbo::Vec2::ZERO);
+                let local = linear.inverse() * kurbo::Point::new(delta[0].into(), delta[1].into());
+                let mut remainder = [local.x as f32, local.y as f32];
+                if self.consume(id, &mut remainder) {
+                    changed = true;
+                    let rest = linear * kurbo::Point::new(remainder[0].into(), remainder[1].into());
+                    delta = [rest.x as f32, rest.y as f32];
+                }
+            }
             if self.modal == Some(id) {
                 break;
             }
@@ -754,11 +873,16 @@ impl<'a> LayoutTree<'a> {
         mode: TextRenderMode,
         mut paint: impl FnMut(NodeId, Rect, &mut Vec<PaintCommand>),
     ) -> DisplayList {
-        let mut commands = vec![];
+        let mut commands = vec![PaintCommand::PushClip(Rect::new(
+            0.,
+            0.,
+            self.viewport[0],
+            self.viewport[1],
+        ))];
         let mut layers = vec![];
         for (index, p) in self.placed.iter().enumerate() {
             close_layers(index, &mut layers, &mut commands);
-            if p.clip.is_empty() {
+            if p.space.clip_bounds.is_empty() {
                 continue;
             }
             let node = &self.nodes[&p.id];
@@ -773,42 +897,70 @@ impl<'a> LayoutTree<'a> {
             let opacity = node.style.opacity();
             #[cfg(any(feature = "animations", feature = "canvas"))]
             let opacity = self.timeline.opacity(p.id, opacity);
+            if p.local != Affine::IDENTITY {
+                layers.push((
+                    p.subtree_end,
+                    commands.len(),
+                    CanvasGroup::Transform(p.local),
+                ));
+            }
             if opacity < 1. {
-                layers.push((p.subtree_end, commands.len(), opacity));
+                layers.push((
+                    p.subtree_end,
+                    commands.len(),
+                    CanvasGroup::Layer { opacity },
+                ));
             }
             let start = commands.len();
-            commands.push(PaintCommand::PushClip(p.clip));
             if let Some(color) = style.get(&P::BackgroundColor).and_then(Value::color) {
                 commands.push(PaintCommand::FillRect(rect, color));
             }
             let b = self.tree.layout(node.key).unwrap().border;
+            match (style.get(&P::BackgroundImage), &p.gradient) {
+                (_, Some(g)) => commands.push(PaintCommand::PaintRect(rect, g.clone().into())),
+                (Some(Value::Image(key)), _) => {
+                    if let Some(image) = self.images.get(key) {
+                        commands.push(PaintCommand::DrawImage(rect, image.clone()))
+                    }
+                }
+                _ => {}
+            }
             if b.top > 0. {
                 let c = style
                     .get(&P::BorderColor)
                     .and_then(Value::color)
                     .unwrap_or(style.color());
-                for r in [
-                    Rect::new(rect.x, rect.y, rect.width, b.top),
-                    Rect::new(
-                        rect.x,
-                        rect.y + rect.height - b.bottom,
-                        rect.width,
-                        b.bottom,
-                    ),
-                    Rect::new(
-                        rect.x,
-                        rect.y + b.top,
-                        b.left,
-                        (rect.height - b.top - b.bottom).max(0.),
-                    ),
-                    Rect::new(
-                        rect.x + rect.width - b.right,
-                        rect.y + b.top,
-                        b.right,
-                        (rect.height - b.top - b.bottom).max(0.),
-                    ),
-                ] {
-                    commands.push(PaintCommand::FillRect(r, c));
+                if p.region.radius > 0. {
+                    commands.push(PaintCommand::RoundedBorder {
+                        rect,
+                        radius: p.region.radius,
+                        width: b.top,
+                        color: c,
+                    });
+                } else {
+                    for r in [
+                        Rect::new(rect.x, rect.y, rect.width, b.top),
+                        Rect::new(
+                            rect.x,
+                            rect.y + rect.height - b.bottom,
+                            rect.width,
+                            b.bottom,
+                        ),
+                        Rect::new(
+                            rect.x,
+                            rect.y + b.top,
+                            b.left,
+                            (rect.height - b.top - b.bottom).max(0.),
+                        ),
+                        Rect::new(
+                            rect.x + rect.width - b.right,
+                            rect.y + b.top,
+                            b.right,
+                            (rect.height - b.top - b.bottom).max(0.),
+                        ),
+                    ] {
+                        commands.push(PaintCommand::FillRect(r, c));
+                    }
                 }
             }
             let content = || {
@@ -822,6 +974,11 @@ impl<'a> LayoutTree<'a> {
             };
             match self.tree.get_node_context(node.key) {
                 Some(Leaf::Text(_)) => unreachable!("paragraphs use anonymous layout boxes"),
+                Some(Leaf::Icon(icon)) => commands.push(PaintCommand::FillPath(
+                    content(),
+                    icon.clone(),
+                    style.color(),
+                )),
                 Some(Leaf::Image(image)) => {
                     commands.push(PaintCommand::DrawImage(content(), image.clone()))
                 }
@@ -854,31 +1011,44 @@ impl<'a> LayoutTree<'a> {
                 });
             }
             paint(p.id, rect, &mut commands);
-            if commands.len() == start + 1 {
-                commands.pop();
-            } else {
-                commands.push(PaintCommand::PopClip);
+            if p.region.radius > 0. && p.overflow == Some(p.region) {
+                // Composite a shared outer edge once when both the box and its children paint it.
+                layers.push((p.subtree_end, start, CanvasGroup::Clip(p.region.clip())));
+                continue;
+            }
+            if p.region.radius > 0. {
+                wrap_group(start, CanvasGroup::Clip(p.region.clip()), &mut commands);
+            }
+            if let Some(r) = p.overflow {
+                layers.push((p.subtree_end, commands.len(), CanvasGroup::Clip(r.clip())));
             }
         }
         close_layers(self.placed.len(), &mut layers, &mut commands);
+        commands.push(PaintCommand::PopClip);
         DisplayList { clear, commands }
     }
 }
 // Placed boxes form preorder ranges; isolate the entire subtree, including its descendants.
 fn close_layers(
     index: usize,
-    layers: &mut Vec<(usize, usize, f32)>,
+    layers: &mut Vec<(usize, usize, CanvasGroup)>,
     commands: &mut Vec<PaintCommand>,
 ) {
     while layers.last().is_some_and(|&(end, _, _)| end <= index) {
-        let (_, start, opacity) = layers.pop().unwrap();
-        let group = commands.split_off(start);
-        if !group.is_empty() {
-            commands.push(PaintCommand::Group(
-                silvan_schema::canvas::CanvasGroup::Layer { opacity },
-                group.into(),
-            ));
-        }
+        let (_, start, group) = layers.pop().unwrap();
+        wrap_group(start, group, commands);
+    }
+}
+fn wrap_group(start: usize, group: CanvasGroup, commands: &mut Vec<PaintCommand>) {
+    if commands.len() == start {
+        return;
+    }
+    if let CanvasGroup::Clip(ClipShape::Rect(r)) = group {
+        commands.insert(start, PaintCommand::PushClip(r));
+        commands.push(PaintCommand::PopClip);
+    } else {
+        let children = commands.split_off(start);
+        commands.push(PaintCommand::Group(group, children.into()));
     }
 }
 fn flatten(doc: &Document, ids: &[NodeId], out: &mut Vec<NodeId>) {

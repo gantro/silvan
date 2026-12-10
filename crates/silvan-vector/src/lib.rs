@@ -8,4 +8,4 @@ pub use slug::encode_slug;
 #[cfg(feature = "svg")]
 mod svg;
 #[cfg(feature = "svg")]
-pub use svg::{prepare_svg, svg_icon};
+pub use svg::{PreparedSvg, prepare_svg, svg_icon};

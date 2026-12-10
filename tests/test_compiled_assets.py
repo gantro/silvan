@@ -65,7 +65,8 @@ def verify(target=None, pixels=False, present=False):
         for name, old, bad, pattern in [
             ("view.html", "</button>", "</aside>", r"view\.html:3:\d+:"),
             ("view.html", "{value}", "{unknown}", r"view\.html:2:\d+: unknown template binding"),
-            ("icon.svg", 'fill-rule="evenodd"', 'stroke="red"', r"icon\.svg:2:\d+: unsupported path attribute"),
+            ("icon.svg", "<path ", "<mask ", r"icon\.svg:2:\d+: unsupported SVG element mask"),
+            ("icon.svg", 'fill-rule="evenodd"', 'filter="url(#blur)"', r"icon\.svg:2:\d+: unsupported path attribute"),
             ("style.css", "width", "/* first line */\nunknown-width", r"style\.css:2:\d+"),
         ]:
             edit(name, old, bad)

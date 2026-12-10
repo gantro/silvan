@@ -52,7 +52,7 @@ impl InputView<'_> {
             if kind == Widget::Other {
                 continue;
             }
-            let Some(r) = self.layout.bounds(id) else {
+            let Some(r) = self.layout.local_bounds(id) else {
                 continue;
             };
             let style = self.layout.style(id).unwrap();

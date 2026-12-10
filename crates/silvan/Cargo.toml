@@ -123,3 +123,13 @@ required-features = ["desktop", "macros", "raster-text", "slug"]
 name = "multilingual"
 path = "../../tests/multilingual.rs"
 required-features = ["macros", "headless", "accessibility", "raster-text", "slug"]
+
+[[example]]
+name = "vector_gallery"
+path = "../../examples/vector_gallery/main.rs"
+required-features = ["desktop", "macros", "svg", "raster-text"]
+
+[[test]]
+name = "vector_boxes"
+path = "../../tests/vector_boxes.rs"
+required-features = ["macros", "svg", "headless", "accessibility"]

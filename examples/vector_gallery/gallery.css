@@ -1,0 +1,12 @@
+main { padding: 24px; color: #213e40; }
+h1 { margin: 0 0 12px; }
+#sizes { display: flex; align-items: center; gap: 24px; height: 102px; padding: 10px 20px;
+  border-radius: 14px; background: linear-gradient(to right, #d6e9e3, #ede6c8 65%, #eac8a4); }
+#small { color: #196a69; }
+#large { width: 80px; color: #994728; }
+label { display: block; margin: 14px 0 5px; }
+#map { height: 92px; overflow: auto; border-radius: 12px; background-image: url(chart); }
+#paper { position: relative; width: 125%; height: 130px; }
+#trail { position: absolute; left: 54%; top: 26px; width: 210px; height: 38px; z-index: 2;
+  background: #fffdf1; border: 2px solid #527875; border-radius: 9px;
+  transform: translate(4px, 0) rotate(-8deg) scale(1.04); }
