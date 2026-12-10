@@ -11,6 +11,8 @@ cargo run --locked -p silvan --example canvas_gallery
 
 The default features enable Winit, both glyph providers, SVG, canvas and accessibility. For a window-independent renderer, use `default-features = false` and enable `headless` plus the drawing features your application uses.
 
+The [HTML and CSS standards comparison](docs/web-standards-support.md) lists supported elements, selectors and properties and explains where Silvan differs from the web standards.
+
 See the [examples](https://github.com/gantro/silvan/tree/main/examples), [CSS support](https://github.com/gantro/silvan/blob/main/docs/css-support.md), [release guide](https://github.com/gantro/silvan/blob/main/docs/release.md) and [performance measurements](https://github.com/gantro/silvan/tree/main/benchmarks).
 
 Silvan code and original artwork are MIT-licensed. The examples embed Inter under the SIL Open Font License 1.1. The source distribution includes the font's copyright and full license in `assets/fonts/Inter-LICENSE`.
