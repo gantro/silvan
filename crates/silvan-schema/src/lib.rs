@@ -8,6 +8,8 @@ use std::sync::Arc;
 pub mod canvas;
 pub mod css;
 pub mod template;
+#[doc(hidden)]
+pub use kurbo::{PathEl, Point};
 mod text;
 pub use text::{FillRule, GlyphRun, Outline, PositionedGlyph, TextRenderMode};
 

@@ -1,75 +1,44 @@
 mod component;
-mod screen;
+use component::{PAPER, app, counter};
+use silvan::{InputEvent, Pointer, PointerPhase, WindowAction};
 
-use screen::{SIZE, Screen};
-use silvan::{
-    SceneEvent, WindowAction,
-    event::{ElementState, MouseButton, WindowEvent},
-    run_window_with_scale,
-};
-
-fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let mut args = std::env::args_os().skip(1);
-    let arg = args.next();
-    let smoke = arg.as_deref() == Some(std::ffi::OsStr::new("--smoke"));
-    let once = arg.as_deref() == Some(std::ffi::OsStr::new("--once"));
-    if (arg.is_some() && !smoke && !once) || args.next().is_some() {
+fn main() -> silvan::Result<()> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let app = app()?;
+    if args.is_empty() {
+        return app.run(counter);
+    }
+    if args == ["--once"] {
+        return app.run_with(counter, |_| Ok(WindowAction::Close));
+    }
+    if args != ["--smoke"] {
         return Err("usage: counter [--once | --smoke]".into());
     }
-    let mut screen = Screen::new()?;
+
     let mut clicked = false;
-    let mut error = None;
-    let mut cursor = None::<[f64; 2]>;
-    run_window_with_scale(
-        "Silvan · Counter",
-        SIZE,
-        screen.scene.clone(),
-        |event, scale| {
-            let changed = match event {
-                SceneEvent::Window(WindowEvent::CursorMoved { position, .. }) => {
-                    cursor = Some([position.x, position.y]);
-                    Ok(false)
-                }
-                SceneEvent::Window(
-                    WindowEvent::CursorLeft { .. } | WindowEvent::Focused(false),
-                ) => {
-                    cursor = None;
-                    screen.cancel_press();
-                    Ok(false)
-                }
-                SceneEvent::Window(WindowEvent::MouseInput {
-                    state,
-                    button: MouseButton::Left,
-                    ..
-                }) => screen.pointer_button(
-                    *state == ElementState::Pressed,
-                    cursor.map(|[x, y]| [x / scale, y / scale]),
-                ),
-                SceneEvent::Presented if smoke && !clicked => {
-                    assert_eq!(screen.displayed(), "0");
-                    let point = Some([100., 200.]);
-                    screen.pointer_button(true, point).expect("press");
-                    let changed = screen.pointer_button(false, point);
-                    assert_eq!(changed, Ok(true));
-                    clicked = true;
-                    changed
-                }
-                SceneEvent::Presented if smoke => {
-                    assert_eq!(screen.displayed(), "1");
-                    return WindowAction::Close;
-                }
-                SceneEvent::Presented if once => return WindowAction::Close,
-                _ => Ok(false),
-            };
-            match changed {
-                Ok(true) => WindowAction::Replace(screen.scene.clone()),
-                Ok(false) => WindowAction::Keep,
-                Err(message) => {
-                    error = Some(message);
-                    WindowAction::Close
-                }
-            }
-        },
-    )?;
-    error.map_or(Ok(()), |message| Err(message.into()))
+    app.run_with(counter, move |view| {
+        let value = view.document.find_id(view.root, "value").unwrap();
+        let text = view.document.node(value).unwrap().children()[0];
+        let expected = if clicked { "1" } else { "0" };
+        if view.document.node(text).unwrap().text() != Some(expected) {
+            return Err(format!("expected counter to display {expected}"));
+        }
+        if clicked {
+            return Ok(WindowAction::Close);
+        }
+        let button = view.document.find_id(view.root, "increment").unwrap();
+        let rect = view
+            .layout
+            .bounds(button)
+            .ok_or("button has no layout box")?;
+        for phase in [PointerPhase::Down, PointerPhase::Up] {
+            view.handle(InputEvent::Pointer {
+                pointer: Pointer::Mouse,
+                phase,
+                position: [rect.x + rect.width / 2., rect.y + rect.height / 2.],
+            })?;
+        }
+        clicked = true;
+        Ok(WindowAction::Replace(view.scene(PAPER)))
+    })
 }

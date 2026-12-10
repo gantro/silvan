@@ -2432,6 +2432,7 @@ version = "0.1.0"
 dependencies = [
  "cssparser",
  "precomputed-hash",
+ "roxmltree",
  "selectors",
  "silvan-schema",
  "silvan-vector",

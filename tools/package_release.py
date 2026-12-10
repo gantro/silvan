@@ -15,7 +15,7 @@ from verify_assets import ROOT, verify
 
 SOURCE_DIRS = ("assets", "benchmarks", "crates", "docs", "examples", "tests", "tools")
 SOURCE_FILES = ("Cargo.toml", "Cargo.lock", "LICENSE", "README.md", ".gitattributes")
-EXTENSIONS = {".rs", ".toml", ".wgsl", ".css", ".svg", ".ttf", ".py", ".ps1", ".md", ".json"}
+EXTENSIONS = {".rs", ".toml", ".wgsl", ".html", ".css", ".svg", ".ttf", ".py", ".ps1", ".md", ".json"}
 
 
 def cargo(args, cwd, offline):
@@ -82,6 +82,7 @@ def package(offline):
             z.extractall(work)
         verify(work / prefix)
         cargo(["check", "--workspace", "--all-targets", "--all-features", "--locked", "--target-dir", str(target)], work / prefix, offline)
+        cargo(["build", "-p", "silvan", "--example", "counter", "--locked", "--target-dir", str(target)], work / prefix, offline)
         verify_crates(archives, work / "crates-check", target, offline)
         sums = work / "SHA256SUMS"
         files = [*archives, source]

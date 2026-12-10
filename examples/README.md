@@ -32,7 +32,7 @@ The [gallery stylesheet](gallery/gallery.css) compiles with `css_file!`. The cas
 
 ## Counter
 
-Open the counter and click **Increment**. The inline `html!` template mounts once. Its click handler updates a signal, and the text slot supplies the new number to the renderer. The example uses fixed logical coordinates for its layout and hit testing.
+Open the counter and click **Increment**. The app builder mounts the template, applies its stylesheet and connects native input to the retained document. Each mount owns its count signal. The button's layout box supplies the hit region. [Component](counter/component.rs) · [HTML](counter/counter.html) · [CSS](counter/counter.css)
 
 ```sh
 cargo run --locked -p silvan --example counter
@@ -42,6 +42,29 @@ Append `-- --smoke` to present the counter, simulate one button click and exit a
 
 ```sh
 cargo test --locked -p silvan --no-default-features --features macros --test counter
+```
+
+### Authoring file-backed components
+
+Import `silvan::prelude::*`. Configure the window with `App::new().title(...).size(width, height)`, supply a face with `.font(font)`, append author stylesheets with `.stylesheet(sheet)`, and pass a component function to `.run(component)`. Sizes use logical pixels. The builder includes the control stylesheet when the `macros` feature is enabled. Use `.mount(component)` to get the same styled input view for a custom host or headless test.
+
+`html_file!` reads a UTF-8, single-root template with XML quoting and nesting rules. Close empty elements with `/>`. Write literal text directly and use XML escapes such as `&amp;`. Whitespace-only text nodes are ignored. A whole text node or quoted attribute value can contain a named slot, such as `{value}`. Use `on-click="{increment}"` for a click handler and the same `on-` spelling for other supported events. Pass Rust expressions by name at the invocation. A closure used for text or an attribute runs when its signal dependencies change.
+
+```rust
+html_file!("counter.html",
+    value = move || displayed.get(),
+    increment = move |_| count.update(|n| *n += 1),
+)
+```
+
+Both HTML forms produce a shared immutable template and bind the component's Rust state on each mount. Inline `html!` additionally accepts Rust `if` and keyed `for` child expressions.
+
+`svg!(r#"<svg viewBox="0 0 8 8"><path d="M0 0H8V8Z"/></svg>"#)` and `svg_file!("icon.svg")` produce an `Outline` for `PaintCommand::FillPath` with the `macros` and `svg` features. Use one filled path, a positive viewBox and an optional `nonzero` or `evenodd` fill rule. The draw command supplies the color. The build host prepares both the path and its Slug bands. Repeated calls at the same macro site share the outline.
+
+All three file macros resolve paths relative to the invoking Rust file. Cargo tracks the asset itself, including changes that leave the Rust source untouched. To run the downstream acceptance fixture on a machine with a display, GPU adapter and a second installed Rust target, run the command below with that target's triple.
+
+```sh
+python tests/test_compiled_assets.py --pixels --present --target i686-pc-windows-msvc
 ```
 
 ## Text and SVG

@@ -1,26 +1,7 @@
+use crate::asset::{Asset, Input};
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::quote;
 use silvan_schema::css::*;
-use std::path::PathBuf;
-use syn::{
-    LitStr, Path, bracketed,
-    parse::{Parse, ParseStream},
-};
-
-struct Input {
-    facade: Path,
-    literal: LitStr,
-}
-impl Parse for Input {
-    fn parse(input: ParseStream) -> syn::Result<Self> {
-        let path;
-        bracketed!(path in input);
-        Ok(Self {
-            facade: path.parse()?,
-            literal: input.parse()?,
-        })
-    }
-}
 fn variant(v: impl std::fmt::Debug) -> Ident {
     Ident::new(&format!("{v:?}"), Span::call_site())
 }
@@ -102,27 +83,11 @@ fn rule(rule: &Rule) -> TokenStream {
 }
 pub fn expand(tokens: proc_macro::TokenStream, file: bool) -> syn::Result<TokenStream> {
     let Input { facade, literal } = syn::parse(tokens)?;
-    let mut source = literal.value();
-    let mut dependency = TokenStream::new();
-    let mut label = String::new();
-    if file {
-        let caller = literal.span().unwrap().local_file().ok_or_else(|| {
-            syn::Error::new(
-                literal.span(),
-                "expected a stylesheet path at a source file call site",
-            )
-        })?;
-        let path = caller
-            .parent()
-            .unwrap_or(std::path::Path::new("."))
-            .join(PathBuf::from(&source));
-        label = format!("{}: ", path.display());
-        source = std::fs::read_to_string(&path)
-            .map_err(|e| syn::Error::new(literal.span(), format!("{label}{e}")))?;
-        dependency = quote!(
-            const _: &str = ::core::include_str!(#literal);
-        );
-    }
+    let Asset {
+        source,
+        dependency,
+        label,
+    } = Asset::load(&literal, file)?;
     let sheet = silvan_compiler::compile_css(&source)
         .map_err(|e| syn::Error::new(literal.span(), format!("{label}{e}")))?;
     let rules = sheet.rules.iter().map(rule);

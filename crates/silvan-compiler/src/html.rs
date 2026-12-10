@@ -34,6 +34,32 @@ struct Builder {
     strings: HashMap<String, usize>,
 }
 
+mod file;
+pub use file::compile_html_file;
+
+fn supported_event(key: &str) -> bool {
+    matches!(
+        key,
+        "on:click"
+            | "on:input"
+            | "on:beforeinput"
+            | "on:change"
+            | "on:focus"
+            | "on:blur"
+            | "on:keydown"
+            | "on:keyup"
+            | "on:pointerdown"
+            | "on:pointerup"
+            | "on:pointermove"
+            | "on:pointercancel"
+            | "on:cancel"
+            | "on:close"
+            | "on:compositionstart"
+            | "on:compositionupdate"
+            | "on:compositionend"
+    )
+}
+
 impl Parse for Html {
     fn parse(input: ParseStream) -> Result<Self> {
         let mut builder = Builder::default();
@@ -93,6 +119,54 @@ impl Builder {
         self.html.expressions.push(expr);
     }
 
+    fn event_slot(
+        &mut self,
+        node: usize,
+        key: &str,
+        expr: Expr,
+    ) -> std::result::Result<(), String> {
+        if !supported_event(key) {
+            return Err(format!("unsupported event binding `{key}`"));
+        }
+        if key == "on:click" {
+            self.slot(node, SlotKind::Click, SlotExpression::Click(expr));
+        } else {
+            let event = self.intern(key[3..].to_owned());
+            self.slot(node, SlotKind::Event(event), SlotExpression::Event(expr));
+        }
+        Ok(())
+    }
+
+    fn literal_attribute(
+        &mut self,
+        node: usize,
+        name: usize,
+        value: String,
+    ) -> std::result::Result<(), String> {
+        if self.html.strings[name] == "style" {
+            self.html
+                .inline_styles
+                .push((node, silvan_schema::css::inline_style(&value)?));
+        }
+        let value = self.intern(value);
+        self.html.attributes.push(TemplateAttribute { name, value });
+        Ok(())
+    }
+
+    fn text_slot(&mut self, parent: usize, expr: Expr) -> usize {
+        let node = self.node(TemplateKind::BoundText, Some(parent));
+        self.slot(node, SlotKind::Text, SlotExpression::Value(expr));
+        node
+    }
+
+    fn link_child(&mut self, parent: usize, previous: &mut Option<usize>, child: usize) {
+        if let Some(prev) = previous.replace(child) {
+            self.html.nodes[prev].next_sibling = Some(child);
+        } else {
+            self.html.nodes[parent].first_child = Some(child);
+        }
+    }
+
     fn children_slot(&mut self, input: ParseStream, parent: usize) -> Result<usize> {
         let node = self.node(TemplateKind::Fragment, Some(parent));
         if input.peek(Token![if]) {
@@ -140,31 +214,6 @@ impl Builder {
                 input.parse::<Token![:]>()?;
                 key.push(':');
                 key.push_str(&name(input)?);
-                if !matches!(
-                    key.as_str(),
-                    "on:click"
-                        | "on:input"
-                        | "on:beforeinput"
-                        | "on:change"
-                        | "on:focus"
-                        | "on:blur"
-                        | "on:keydown"
-                        | "on:keyup"
-                        | "on:pointerdown"
-                        | "on:pointerup"
-                        | "on:pointermove"
-                        | "on:pointercancel"
-                        | "on:cancel"
-                        | "on:close"
-                        | "on:compositionstart"
-                        | "on:compositionupdate"
-                        | "on:compositionend"
-                ) {
-                    return Err(syn::Error::new(
-                        span,
-                        format!("unsupported event binding `{key}`"),
-                    ));
-                }
             }
             if !seen.insert(key.clone()) {
                 return Err(syn::Error::new(
@@ -173,31 +222,15 @@ impl Builder {
                 ));
             }
             input.parse::<Token![=]>()?;
-            if event && key != "on:click" {
-                let name = self.intern(key[3..].to_owned());
-                self.slot(
-                    node,
-                    SlotKind::Event(name),
-                    SlotExpression::Event(expression(input)?),
-                );
-            } else if event {
-                self.slot(
-                    node,
-                    SlotKind::Click,
-                    SlotExpression::Click(expression(input)?),
-                );
+            if event {
+                self.event_slot(node, &key, expression(input)?)
+                    .map_err(|e| syn::Error::new(span, e))?;
             } else {
                 let name = self.intern(key);
                 if input.peek(LitStr) {
                     let literal = input.parse::<LitStr>()?;
-                    let value = literal.value();
-                    if self.html.strings[name] == "style" {
-                        let declarations = silvan_schema::css::inline_style(&value)
-                            .map_err(|e| syn::Error::new(literal.span(), e))?;
-                        self.html.inline_styles.push((node, declarations));
-                    }
-                    let value = self.intern(value);
-                    self.html.attributes.push(TemplateAttribute { name, value });
+                    self.literal_attribute(node, name, literal.value())
+                        .map_err(|e| syn::Error::new(literal.span(), e))?;
                 } else if input.peek(syn::token::Brace) {
                     self.slot(
                         node,
@@ -231,25 +264,14 @@ impl Builder {
                 let text = self.intern(input.parse::<LitStr>()?.value());
                 self.node(TemplateKind::Literal(text), Some(node))
             } else if input.peek(syn::token::Brace) {
-                let child = self.node(TemplateKind::BoundText, Some(node));
-                self.slot(
-                    child,
-                    SlotKind::Text,
-                    SlotExpression::Value(expression(input)?),
-                );
-                child
+                self.text_slot(node, expression(input)?)
             } else if input.peek(Token![if]) || input.peek(Token![for]) {
                 self.children_slot(input, node)?
             } else {
                 return Err(input
                     .error("expected an element, quoted text, a braced text binding, if, or for"));
             };
-            if let Some(prev) = previous {
-                self.html.nodes[prev].next_sibling = Some(child);
-            } else {
-                self.html.nodes[node].first_child = Some(child);
-            }
-            previous = Some(child);
+            self.link_child(node, &mut previous, child);
         }
         input.parse::<Token![<]>()?;
         input.parse::<Token![/]>()?;

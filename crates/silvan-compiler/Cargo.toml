@@ -14,7 +14,8 @@ selectors.workspace = true
 precomputed-hash.workspace = true
 syn.workspace = true
 silvan-schema.workspace = true
-silvan-vector.workspace = true
+silvan-vector = { workspace = true, features = ["svg"] }
+roxmltree.workspace = true
 
 [lints]
 workspace = true

@@ -4,7 +4,10 @@
 //! refers to the application-facing facade.
 
 use proc_macro::TokenStream;
+mod asset;
 mod css;
+mod html_file;
+mod svg;
 
 #[proc_macro]
 pub fn expand_css(input: TokenStream) -> TokenStream {
@@ -64,6 +67,10 @@ fn is_closure(expr: &Expr) -> bool {
 #[proc_macro]
 pub fn expand_html(input: TokenStream) -> TokenStream {
     let Input { facade, html } = parse_macro_input!(input as Input);
+    emit_html(&facade, html).into()
+}
+
+fn emit_html(facade: &Path, html: Html) -> Tokens {
     let api = quote!(#facade::__private);
     let strings = &html.strings;
     let nodes = html.nodes.iter().map(|node| {
@@ -131,5 +138,25 @@ pub fn expand_html(input: TokenStream) -> TokenStream {
             &TEMPLATE
         }, ::std::vec![#(#bindings),*])
     )
-    .into()
+}
+
+#[proc_macro]
+pub fn expand_html_file(input: TokenStream) -> TokenStream {
+    html_file::expand(input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+#[proc_macro]
+pub fn expand_svg(input: TokenStream) -> TokenStream {
+    svg::expand(input, false)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+#[proc_macro]
+pub fn expand_svg_file(input: TokenStream) -> TokenStream {
+    svg::expand(input, true)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
 }

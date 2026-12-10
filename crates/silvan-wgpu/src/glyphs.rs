@@ -124,7 +124,10 @@ impl GlyphResources {
             self.stats.slug_hits += 1;
             return Ok(sample.clone());
         }
-        let mut texels = silvan_vector::encode_slug(outline)?;
+        let mut texels = match outline.slug_bands() {
+            Some(bands) => bands.to_vec(),
+            None => silvan_vector::encode_slug(outline)?,
+        };
         let width = texels.len().min(256);
         let height = texels.len().div_ceil(width);
         if height > self.device.limits().max_texture_dimension_2d as usize {

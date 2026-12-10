@@ -38,6 +38,11 @@ jobs:
       - run: python tests/test_release.py
       - run: python tools/verify_assets.py
       - run: cargo test --locked -p silvan --no-default-features --features macros --test virtual_list
+      - name: Verify downstream compiled assets and the second-target build
+        if: runner.os == 'Windows'
+        run: |
+          rustup target add i686-pc-windows-msvc
+          python tests/test_compiled_assets.py --pixels --present --target i686-pc-windows-msvc
       - name: Verify Windows UI Automation
         if: runner.os == 'Windows'
         shell: powershell

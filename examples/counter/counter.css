@@ -1,0 +1,4 @@
+.counter { padding: 32px; color: #1a3028; }
+.counter h1 { font-size: 24px; }
+#value { display: block; font-size: 64px; }
+#increment { width: 154px; height: 48px; background: #1e5941; color: #f7f7ef; font-size: 19px; }

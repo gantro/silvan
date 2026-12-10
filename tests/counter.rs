@@ -1,7 +1,5 @@
 #[path = "../examples/counter/component.rs"]
 mod component;
-#[path = "../examples/counter/screen.rs"]
-mod screen;
 
 use component::counter;
 use silvan::{ClickEvent, Document, NodeId, html, signal};
@@ -262,26 +260,41 @@ fn a_duplicate_key_is_rejected_before_changing_any_child() {
 #[test]
 fn the_window_hit_region_updates_only_the_number_glyph_run() {
     use silvan::PaintCommand;
+    use silvan::{InputEvent, Pointer, PointerPhase::*};
     use std::sync::Arc;
-    let mut screen = screen::Screen::new().unwrap();
-    let before = screen.scene.clone();
-    let inside = Some([100., 200.]);
-    let outside = Some(screen::SIZE.map(f64::from));
-    assert!(!screen.pointer_button(false, inside).unwrap());
-    assert!(!screen.pointer_button(true, outside).unwrap());
-    assert!(!screen.pointer_button(false, inside).unwrap());
-    assert!(!screen.pointer_button(true, inside).unwrap());
-    assert!(!screen.pointer_button(false, outside).unwrap());
-    assert!(!screen.pointer_button(true, inside).unwrap());
-    screen.cancel_press();
-    assert!(!screen.pointer_button(false, inside).unwrap());
-    assert_eq!(screen.displayed(), "0");
-    assert!(!screen.pointer_button(true, inside).unwrap());
-    assert!(screen.pointer_button(false, inside).unwrap());
-    assert_eq!(screen.displayed(), "1");
+    let mut view = component::app().unwrap().mount(counter).unwrap();
+    let button = view.document.find_id(view.root, "increment").unwrap();
+    let value = view.document.find_id(view.root, "value").unwrap();
+    let text = view.document.node(value).unwrap().children()[0];
+    let rect = view.layout.bounds(button).unwrap();
+    let inside = [rect.x + rect.width / 2., rect.y + rect.height / 2.];
+    let outside = [-1., -1.];
+    let pointer = |phase, position| InputEvent::Pointer {
+        pointer: Pointer::Mouse,
+        phase,
+        position,
+    };
+    for (phase, point) in [
+        (Up, inside),
+        (Down, outside),
+        (Up, inside),
+        (Down, inside),
+        (Up, outside),
+        (Down, inside),
+        (Cancel, inside),
+        (Up, inside),
+    ] {
+        view.handle(pointer(phase, point)).unwrap();
+    }
+    assert_eq!(view.document.node(text).unwrap().text(), Some("0"));
+    let before = view.scene(component::PAPER);
+    view.handle(pointer(Down, inside)).unwrap();
+    view.handle(pointer(Up, inside)).unwrap();
+    assert_eq!(view.document.node(text).unwrap().text(), Some("1"));
+    let after = view.scene(component::PAPER);
     let mut changed = 0;
     let mut reused = 0;
-    for (a, b) in before.commands.iter().zip(&screen.scene.commands) {
+    for (a, b) in before.commands.iter().zip(&after.commands) {
         if let (
             PaintCommand::DrawGlyphRun { run: old, .. },
             PaintCommand::DrawGlyphRun { run: new, .. },

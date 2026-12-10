@@ -2,6 +2,20 @@
 //!
 //! Use the same display list with a desktop window or a headless renderer.
 
+mod app;
+pub use app::App;
+/// Error result returned by desktop applications.
+pub type Result<T, E = Box<dyn std::error::Error + Send + Sync>> = std::result::Result<T, E>;
+
+/// Common imports for building a retained application.
+pub mod prelude {
+    pub use crate::{App, Color, Document, Font, Signal, TextRenderMode, View, signal};
+    #[cfg(feature = "macros")]
+    pub use crate::{css, css_file, html, html_file};
+    #[cfg(all(feature = "macros", feature = "svg"))]
+    pub use crate::{svg, svg_file};
+}
+
 #[cfg(feature = "macros")]
 mod virtual_list;
 pub use silvan_core::{RowWindow, VirtualList};
@@ -17,9 +31,12 @@ pub use silvan_core::{
 #[doc(hidden)]
 pub mod __private {
     pub use silvan_core::{Binding, View};
-    pub use silvan_macros::{expand_css, expand_css_file, expand_html};
+    pub use silvan_macros::{
+        expand_css, expand_css_file, expand_html, expand_html_file, expand_svg, expand_svg_file,
+    };
     pub use silvan_schema::css;
     pub use silvan_schema::template::*;
+    pub use silvan_schema::{PathEl, Point};
 }
 
 /// Compile a literal stylesheet on the build host.
@@ -81,6 +98,25 @@ pub use silvan_core::accesskit;
 macro_rules! html {
     ($($markup:tt)*) => { $crate::__private::expand_html!([$crate] $($markup)*) };
 }
+
+/// Compile a source-relative HTML file with named Rust slot expressions.
+#[cfg(feature = "macros")]
+#[macro_export]
+macro_rules! html_file {
+    ($path:literal $(, $name:ident = $binding:expr)* $(,)?) => {
+        $crate::__private::expand_html_file!([$crate] $path $(, $name = $binding)*)
+    };
+}
+
+/// Compile a monochrome SVG string literal to a shared outline with prepared Slug bands.
+#[cfg(all(feature = "macros", feature = "svg"))]
+#[macro_export]
+macro_rules! svg { ($source:literal) => { $crate::__private::expand_svg!([$crate] $source) }; }
+
+/// Compile an SVG file relative to the invoking Rust source and track it in Cargo.
+#[cfg(all(feature = "macros", feature = "svg"))]
+#[macro_export]
+macro_rules! svg_file { ($path:literal) => { $crate::__private::expand_svg_file!([$crate] $path) }; }
 
 pub use silvan_schema::{Color, DisplayList, Image, PaintCommand, Rect};
 pub use silvan_schema::{FillRule, GlyphRun, Outline, PositionedGlyph, TextRenderMode};

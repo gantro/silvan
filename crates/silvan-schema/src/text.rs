@@ -16,6 +16,7 @@ struct PathData {
     curves: BezPath,
     bounds: Rect,
     rule: FillRule,
+    bands: Option<&'static [[f32; 4]]>,
 }
 
 /// Immutable path identity. Clones share geometry, its coordinate box and its fill rule.
@@ -31,7 +32,29 @@ impl Outline {
             curves,
             bounds,
             rule,
+            bands: None,
         })))
+    }
+    /// Construct geometry validated and encoded by the host compiler.
+    #[doc(hidden)]
+    pub fn from_compiled(
+        elements: &[kurbo::PathEl],
+        bounds: Rect,
+        rule: FillRule,
+        bands: &'static [[f32; 4]],
+    ) -> Self {
+        assert!(!bands.is_empty(), "compiled paths require a Slug header");
+        Self(Arc::new(PathData {
+            curves: BezPath::from_vec(elements.to_vec()),
+            bounds,
+            rule,
+            bands: Some(bands),
+        }))
+    }
+
+    /// Host-encoded Slug geometry, when this outline came from a compiled asset.
+    pub fn slug_bands(&self) -> Option<&'static [[f32; 4]]> {
+        self.0.bands
     }
     pub fn curves(&self) -> &BezPath {
         &self.0.curves

@@ -24,7 +24,9 @@ The baseline is v0.1.0 at revision `d6d68a0`, reviewed 10 December 2026. Section
 
 Add the builder and prelude to `silvan` and port the counter to them. The macros delegate parsing to `silvan-compiler` and vector preparation to `silvan-vector`, with portable asset data in `silvan-schema`. Give external HTML a documented binding syntax and compile it to the same immutable template as inline HTML. Start the SVG macros with today’s monochrome subset. Emit reusable path and band data on the build host and preserve source locations for diagnostics.
 
-**Acceptance.** A downstream crate imports only `silvan`, mounts two instances of one template with independent signals, and renders an icon on screen and offscreen. Editing only an external HTML, CSS or SVG file triggers the corresponding Cargo rebuild. A malformed file produces a path and location. A build for a second target keeps the compiler off the default runtime dependency graph. Build the example from the packaged source kit as well. Its current file list accepts `.css` and `.svg` and needs an entry for `.html`. [Source packager](../tools/package_release.py)
+**Acceptance.** A downstream crate imports only `silvan`, mounts two instances of one template with independent signals, and renders an icon on screen and offscreen. Editing only an external HTML, CSS or SVG file triggers the corresponding Cargo rebuild. A malformed file produces a path and location. A build for a second target keeps the compiler off the default runtime dependency graph. Build the example from the packaged source kit as well. The source kit includes the external HTML, CSS and SVG assets. [Source packager](../tools/package_release.py)
+
+**Implementation.** The counter uses the public builder and file bindings. The downstream fixture exercises independent mounts, window presentation, offscreen pixels, single-asset rebuilds, located diagnostics and the second-target dependency graph. [Counter and binding syntax](../examples/README.md#counter) · [Downstream acceptance test](../tests/test_compiled_assets.py)
 
 ### 2. Lay out and edit a multilingual paragraph
 
