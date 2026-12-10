@@ -2,3 +2,107 @@
 //!
 //! Delegate validation and compilation to `silvan-compiler`. Generated code
 //! refers to the application-facing facade.
+
+use proc_macro::TokenStream;
+use proc_macro2::TokenStream as Tokens;
+use quote::quote;
+use silvan_compiler::{Html, SlotExpression};
+use silvan_schema::template::{SlotKind, TemplateKind};
+use syn::{
+    Expr, Path, Result, bracketed,
+    parse::{Parse, ParseStream},
+    parse_macro_input,
+};
+
+struct Input {
+    facade: Path,
+    html: Html,
+}
+
+impl Parse for Input {
+    fn parse(input: ParseStream) -> Result<Self> {
+        let path;
+        bracketed!(path in input);
+        Ok(Self {
+            facade: path.parse()?,
+            html: input.parse()?,
+        })
+    }
+}
+
+fn index(value: Option<usize>) -> Tokens {
+    match value {
+        Some(i) => quote!(::core::option::Option::Some(#i)),
+        None => quote!(::core::option::Option::None),
+    }
+}
+
+fn is_closure(expr: &Expr) -> bool {
+    match expr {
+        Expr::Closure(_) => true,
+        Expr::Paren(paren) => is_closure(&paren.expr),
+        Expr::Group(group) => is_closure(&group.expr),
+        _ => false,
+    }
+}
+
+/// Invoked by the facade's html! wrapper, which supplies its hygienic crate path.
+#[proc_macro]
+pub fn expand_html(input: TokenStream) -> TokenStream {
+    let Input { facade, html } = parse_macro_input!(input as Input);
+    let api = quote!(#facade::__private);
+    let strings = &html.strings;
+    let nodes = html.nodes.iter().map(|node| {
+        let kind = match node.kind {
+            TemplateKind::Element(i) => quote!(#api::TemplateKind::Element(#i)),
+            TemplateKind::Literal(i) => quote!(#api::TemplateKind::Literal(#i)),
+            TemplateKind::BoundText => quote!(#api::TemplateKind::BoundText),
+            TemplateKind::Fragment => quote!(#api::TemplateKind::Fragment),
+        };
+        let parent = index(node.parent);
+        let first_child = index(node.first_child);
+        let next_sibling = index(node.next_sibling);
+        let start = node.attributes.start;
+        let end = node.attributes.end;
+        quote!(#api::TemplateNode { kind: #kind, parent: #parent, first_child: #first_child,
+                next_sibling: #next_sibling, attributes: #start..#end })
+    });
+    let attributes = html.attributes.iter().map(|attr| {
+        let (name, value) = (attr.name, attr.value);
+        quote!(#api::TemplateAttribute { name: #name, value: #value })
+    });
+    let slots = html.slots.iter().map(|slot| {
+        let node = slot.node;
+        let kind = match slot.kind {
+            SlotKind::Text => quote!(#api::SlotKind::Text),
+            SlotKind::Attribute(i) => quote!(#api::SlotKind::Attribute(#i)),
+            SlotKind::Click => quote!(#api::SlotKind::Click),
+            SlotKind::Conditional => quote!(#api::SlotKind::Conditional),
+            SlotKind::Keyed => quote!(#api::SlotKind::Keyed),
+        };
+        quote!(#api::TemplateSlot { node: #node, kind: #kind })
+    });
+    let bindings = html.expressions.into_iter().map(|binding| match binding {
+        SlotExpression::Click(expr) => quote!(#api::Binding::click(#expr)),
+        SlotExpression::Value(expr) if is_closure(&expr) => quote!(#api::Binding::value(#expr)),
+        SlotExpression::Value(expr) => quote!(#api::Binding::Value(::std::boxed::Box::new(
+            move || ::std::string::ToString::to_string(&(#expr))
+        ))),
+        SlotExpression::Conditional { condition, body } => {
+            quote!(#api::Binding::conditional(move || #condition, move || #body))
+        }
+        SlotExpression::Keyed { key, keys, body } => {
+            quote!(#api::Binding::keyed(move || #keys, move |#key| #body))
+        }
+    });
+    quote!(
+        #api::View::from_template({
+            static TEMPLATE: #api::DomTemplate = #api::DomTemplate {
+                strings: &[#(#strings),*], nodes: &[#(#nodes),*],
+                attributes: &[#(#attributes),*], slots: &[#(#slots),*],
+            };
+            &TEMPLATE
+        }, ::std::vec![#(#bindings),*])
+    )
+    .into()
+}

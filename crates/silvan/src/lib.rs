@@ -2,6 +2,53 @@
 //!
 //! Use the same display list with a desktop window or a headless renderer.
 
+pub use silvan_core::{ClickEvent, Document, Node, NodeId, Signal, View, signal};
+
+#[cfg(feature = "macros")]
+#[doc(hidden)]
+pub mod __private {
+    pub use silvan_core::{Binding, View};
+    pub use silvan_macros::expand_html;
+    pub use silvan_schema::template::*;
+}
+
+/// Compile one element tree into a shared template with per-instance bindings.
+/// Use quoted strings for literals, braces for reactive values and `on:click` for callbacks.
+///
+/// ```
+/// use silvan::{Document, html, signal};
+/// let count = signal(0);
+/// let label = count.clone();
+/// let mut doc = Document::new();
+/// let button = doc.mount(html! {
+///     <button on:click={move |_| count.update(|n| *n += 1)}>{move || label.get()}</button>
+/// });
+/// let text = doc.node(button).unwrap().children()[0];
+/// assert_eq!(doc.click(button), [text]);
+/// assert_eq!(doc.node(text).unwrap().text(), Some("1"));
+/// ```
+///
+/// In child position, `if condition { view }` mounts a child while the condition is true.
+/// `for key in keys { view }` retains a child per unique key. The body returns a `View` and
+/// runs only when a new child is needed. Both forms own a stable fragment in the document.
+///
+/// ```
+/// use silvan::{html, signal};
+/// let visible = signal(true);
+/// let rows = signal(vec![1, 2]);
+/// let view = html! {
+///     <section>
+///         if visible.get() { html! { <h1>"Rows"</h1> } }
+///         for id in rows.get() { html! { <p>{id}</p> } }
+///     </section>
+/// };
+/// ```
+#[cfg(feature = "macros")]
+#[macro_export]
+macro_rules! html {
+    ($($markup:tt)*) => { $crate::__private::expand_html!([$crate] $($markup)*) };
+}
+
 pub use silvan_schema::{Color, DisplayList, Image, PaintCommand, Rect};
 pub use silvan_schema::{FillRule, GlyphRun, Outline, PositionedGlyph, TextRenderMode};
 pub use silvan_text::Font;
@@ -12,4 +59,4 @@ pub use silvan_wgpu::GlyphCacheStats;
 #[cfg(feature = "headless")]
 pub use silvan_wgpu::OffscreenRenderer;
 #[cfg(feature = "desktop")]
-pub use silvan_winit::{SceneEvent, WindowAction, event, run_window};
+pub use silvan_winit::{SceneEvent, WindowAction, event, run_window, run_window_with_scale};

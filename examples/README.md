@@ -1,5 +1,19 @@
 # Application examples
 
+## Counter
+
+Open the counter and click **Increment**. The inline `html!` template mounts once. Its click handler updates a signal, and the text slot supplies the new number to the renderer. The example uses fixed logical coordinates for its layout and hit testing.
+
+```sh
+cargo run --locked -p silvan --example counter
+```
+
+Append `-- --smoke` to present the counter, simulate one button click and exit after presenting the update. The integration tests also exercise the component without a window or GPU.
+
+```sh
+cargo test --locked -p silvan --no-default-features --features macros --test counter
+```
+
 ## Text and SVG
 
 Open the raster and Slug comparison. Both columns paint the same Inter glyph runs at matching baselines. The leaf icon uses the Slug shader.
@@ -38,7 +52,6 @@ Build these examples against the `silvan` facade as their milestones land.
 
 | Example | Behavior to demonstrate |
 | --- | --- |
-| `counter` | Compile a template, update a signal on click and repaint the bound text. |
 | `gallery` | Exercise supported CSS, layout and native controls. |
 | `canvas` | Reuse paths, apply transforms and draw into the retained scene. |
 | `multi_window` | Share resources while tracking input, surfaces and redraws per window. |

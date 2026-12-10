@@ -3,9 +3,30 @@
 //! Keep IDs, geometry, typed CSS, templates and ordered paint data independent
 //! of document instances, native windows and graphics devices.
 
+use slotmap::DefaultKey;
 use std::sync::Arc;
+pub mod template;
 mod text;
 pub use text::{FillRule, GlyphRun, Outline, PositionedGlyph, TextRenderMode};
+
+/// A document-scoped arena key. Removing a node invalidates its generation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct NodeId {
+    document: u64,
+    key: DefaultKey,
+}
+
+impl NodeId {
+    #[doc(hidden)]
+    pub fn from_key(document: u64, key: DefaultKey) -> Self {
+        Self { document, key }
+    }
+
+    #[doc(hidden)]
+    pub fn key_for(self, document: u64) -> Option<DefaultKey> {
+        (self.document == document).then_some(self.key)
+    }
+}
 
 /// An axis-aligned rectangle in logical pixels, relative to the top left.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

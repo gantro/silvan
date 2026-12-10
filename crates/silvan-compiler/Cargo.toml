@@ -6,6 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+syn.workspace = true
 silvan-schema.workspace = true
 silvan-vector.workspace = true
 

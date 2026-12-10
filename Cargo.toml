@@ -18,6 +18,10 @@ edition = "2024"
 rust-version = "1.95"
 
 [workspace.dependencies]
+proc-macro2 = "1.0.107"
+quote = "1.0.47"
+syn = { version = "2.0.119", features = ["full"] }
+slotmap = "1.1.1"
 harfrust = "0.16.2"
 kurbo = "0.13.1"
 lru = "0.16.4"

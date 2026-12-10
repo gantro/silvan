@@ -60,3 +60,13 @@ required-features = ["raster-text", "slug", "svg"]
 name = "text_pixels"
 path = "../../tests/text_pixels.rs"
 required-features = ["headless", "raster-text", "slug", "svg"]
+
+[[example]]
+name = "counter"
+path = "../../examples/counter/main.rs"
+required-features = ["desktop", "macros", "raster-text"]
+
+[[test]]
+name = "counter"
+path = "../../tests/counter.rs"
+required-features = ["macros"]

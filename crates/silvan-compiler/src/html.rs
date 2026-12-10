@@ -1,0 +1,283 @@
+use std::collections::{HashMap, HashSet};
+
+use silvan_schema::template::{
+    SlotKind, TemplateAttribute, TemplateKind, TemplateNode, TemplateSlot,
+};
+use syn::{
+    Block, Expr, ExprBlock, Ident, LitStr, Pat, Result, Stmt, Token,
+    ext::IdentExt,
+    parse::{Parse, ParseStream},
+};
+
+/// Owned host-side form of a static template, with one Rust expression per slot.
+#[derive(Default)]
+pub struct Html {
+    pub strings: Vec<String>,
+    pub nodes: Vec<TemplateNode>,
+    pub attributes: Vec<TemplateAttribute>,
+    pub slots: Vec<TemplateSlot>,
+    pub expressions: Vec<SlotExpression>,
+}
+
+pub enum SlotExpression {
+    Value(Expr),
+    Click(Expr),
+    Conditional { condition: Expr, body: Block },
+    Keyed { key: Pat, keys: Expr, body: Block },
+}
+
+#[derive(Default)]
+struct Builder {
+    html: Html,
+    strings: HashMap<String, usize>,
+}
+
+impl Parse for Html {
+    fn parse(input: ParseStream) -> Result<Self> {
+        let mut builder = Builder::default();
+        builder.element(input, None)?;
+        if !input.is_empty() {
+            return Err(input.error("html! expects one root element"));
+        }
+        Ok(builder.html)
+    }
+}
+
+fn name(input: ParseStream) -> Result<String> {
+    let mut name = input.call(Ident::parse_any)?.to_string();
+    while input.peek(Token![-]) {
+        input.parse::<Token![-]>()?;
+        name.push('-');
+        name.push_str(&input.call(Ident::parse_any)?.to_string());
+    }
+    Ok(name)
+}
+
+fn expression(input: ParseStream) -> Result<Expr> {
+    let block: Block = input.parse()?;
+    if let [Stmt::Expr(expr, None)] = block.stmts.as_slice() {
+        return Ok(expr.clone());
+    }
+    Ok(Expr::Block(ExprBlock {
+        attrs: Vec::new(),
+        label: None,
+        block,
+    }))
+}
+
+impl Builder {
+    fn intern(&mut self, value: String) -> usize {
+        *self.strings.entry(value.clone()).or_insert_with(|| {
+            let id = self.html.strings.len();
+            self.html.strings.push(value);
+            id
+        })
+    }
+
+    fn node(&mut self, kind: TemplateKind, parent: Option<usize>) -> usize {
+        let index = self.html.nodes.len();
+        self.html.nodes.push(TemplateNode {
+            kind,
+            parent,
+            first_child: None,
+            next_sibling: None,
+            attributes: 0..0,
+        });
+        index
+    }
+
+    fn slot(&mut self, node: usize, kind: SlotKind, expr: SlotExpression) {
+        self.html.slots.push(TemplateSlot { node, kind });
+        self.html.expressions.push(expr);
+    }
+
+    fn children_slot(&mut self, input: ParseStream, parent: usize) -> Result<usize> {
+        let node = self.node(TemplateKind::Fragment, Some(parent));
+        if input.peek(Token![if]) {
+            input.parse::<Token![if]>()?;
+            let condition = input.call(Expr::parse_without_eager_brace)?;
+            self.slot(
+                node,
+                SlotKind::Conditional,
+                SlotExpression::Conditional {
+                    condition,
+                    body: input.parse()?,
+                },
+            );
+        } else {
+            input.parse::<Token![for]>()?;
+            let key = input.call(Pat::parse_single)?;
+            input.parse::<Token![in]>()?;
+            let keys = input.call(Expr::parse_without_eager_brace)?;
+            self.slot(
+                node,
+                SlotKind::Keyed,
+                SlotExpression::Keyed {
+                    key,
+                    keys,
+                    body: input.parse()?,
+                },
+            );
+        }
+        Ok(node)
+    }
+
+    fn element(&mut self, input: ParseStream, parent: Option<usize>) -> Result<usize> {
+        input.parse::<Token![<]>()?;
+        let opening = input.span();
+        let tag = name(input)?;
+        let tag_id = self.intern(tag.clone());
+        let node = self.node(TemplateKind::Element(tag_id), parent);
+        let start = self.html.attributes.len();
+        let mut seen = HashSet::new();
+        while !input.peek(Token![>]) && !input.peek(Token![/]) {
+            let span = input.span();
+            let mut key = name(input)?;
+            let event = input.peek(Token![:]);
+            if event {
+                input.parse::<Token![:]>()?;
+                key.push(':');
+                key.push_str(&name(input)?);
+                if key != "on:click" {
+                    return Err(syn::Error::new(
+                        span,
+                        format!("unsupported event binding `{key}`"),
+                    ));
+                }
+            }
+            if !seen.insert(key.clone()) {
+                return Err(syn::Error::new(
+                    span,
+                    format!("duplicate attribute `{key}`"),
+                ));
+            }
+            input.parse::<Token![=]>()?;
+            if event {
+                self.slot(
+                    node,
+                    SlotKind::Click,
+                    SlotExpression::Click(expression(input)?),
+                );
+            } else {
+                let name = self.intern(key);
+                if input.peek(LitStr) {
+                    let value = self.intern(input.parse::<LitStr>()?.value());
+                    self.html.attributes.push(TemplateAttribute { name, value });
+                } else if input.peek(syn::token::Brace) {
+                    self.slot(
+                        node,
+                        SlotKind::Attribute(name),
+                        SlotExpression::Value(expression(input)?),
+                    );
+                } else {
+                    return Err(
+                        input.error("expected a quoted attribute or a braced Rust expression")
+                    );
+                }
+            }
+        }
+        self.html.nodes[node].attributes = start..self.html.attributes.len();
+        if input.peek(Token![/]) {
+            input.parse::<Token![/]>()?;
+            input.parse::<Token![>]>()?;
+            return Ok(node);
+        }
+        input.parse::<Token![>]>()?;
+        let mut previous: Option<usize> = None;
+        while !(input.peek(Token![<]) && input.peek2(Token![/])) {
+            let child = if input.is_empty() {
+                return Err(syn::Error::new(
+                    opening,
+                    format!("missing closing tag </{tag}>"),
+                ));
+            } else if input.peek(Token![<]) {
+                self.element(input, Some(node))?
+            } else if input.peek(LitStr) {
+                let text = self.intern(input.parse::<LitStr>()?.value());
+                self.node(TemplateKind::Literal(text), Some(node))
+            } else if input.peek(syn::token::Brace) {
+                let child = self.node(TemplateKind::BoundText, Some(node));
+                self.slot(
+                    child,
+                    SlotKind::Text,
+                    SlotExpression::Value(expression(input)?),
+                );
+                child
+            } else if input.peek(Token![if]) || input.peek(Token![for]) {
+                self.children_slot(input, node)?
+            } else {
+                return Err(input
+                    .error("expected an element, quoted text, a braced text binding, if, or for"));
+            };
+            if let Some(prev) = previous {
+                self.html.nodes[prev].next_sibling = Some(child);
+            } else {
+                self.html.nodes[node].first_child = Some(child);
+            }
+            previous = Some(child);
+        }
+        input.parse::<Token![<]>()?;
+        input.parse::<Token![/]>()?;
+        let closing = input.span();
+        let end = name(input)?;
+        if end != tag {
+            return Err(syn::Error::new(
+                closing,
+                format!("expected </{tag}>, found </{end}>"),
+            ));
+        }
+        input.parse::<Token![>]>()?;
+        Ok(node)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compiles_preorder_links_strings_attributes_and_typed_slots() {
+        let html = syn::parse_str::<Html>(
+            r#"<div class="counter">
+                <span>{move || count.get()}</span>
+                <button title={label} on:click={handler}>"Increment"</button>
+                <span/>
+            </div>"#,
+        )
+        .unwrap();
+        assert_eq!(html.nodes.len(), 6);
+        assert_eq!(html.nodes[0].first_child, Some(1));
+        assert_eq!(html.nodes[1].next_sibling, Some(3));
+        assert_eq!(html.nodes[3].next_sibling, Some(5));
+        assert_eq!(html.nodes[2].parent, Some(1));
+        assert_eq!(html.nodes[0].attributes, 0..1);
+        assert_eq!(
+            html.strings.iter().filter(|s| s.as_str() == "span").count(),
+            1
+        );
+        assert_eq!(html.slots[0].kind, SlotKind::Text);
+        assert!(matches!(html.slots[1].kind, SlotKind::Attribute(_)));
+        assert_eq!(html.slots[2].kind, SlotKind::Click);
+    }
+
+    #[test]
+    fn rejects_invalid_markup_at_compile_time() {
+        for (source, message) in [
+            ("<div><b/></span>", "expected </div>"),
+            ("<div>", "missing closing tag"),
+            ("<p>hello</p>", "quoted text"),
+            (r#"<x a="1" a="2"/>"#, "duplicate attribute"),
+            ("<x on:wheel={handler}/>", "unsupported event"),
+            ("<x/><y/>", "one root"),
+        ] {
+            assert!(
+                syn::parse_str::<Html>(source)
+                    .err()
+                    .unwrap()
+                    .to_string()
+                    .contains(message),
+                "{source}"
+            );
+        }
+    }
+}

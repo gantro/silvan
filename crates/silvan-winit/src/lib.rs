@@ -32,7 +32,17 @@ pub fn run_window(
     title: &str,
     logical_size: [u32; 2],
     scene: DisplayList,
-    update: impl FnMut(SceneEvent<'_>) -> WindowAction,
+    mut update: impl FnMut(SceneEvent<'_>) -> WindowAction,
+) -> Result<(), RenderError> {
+    run_window_with_scale(title, logical_size, scene, |event, _| update(event))
+}
+
+/// Supply the current window scale with every event for logical-pixel hit testing.
+pub fn run_window_with_scale(
+    title: &str,
+    logical_size: [u32; 2],
+    scene: DisplayList,
+    update: impl FnMut(SceneEvent<'_>, f64) -> WindowAction,
 ) -> Result<(), RenderError> {
     let events = EventLoop::new()?;
     let mut app = App {
@@ -64,9 +74,14 @@ struct App<'a, F> {
     error: Option<RenderError>,
 }
 
-impl<F: FnMut(SceneEvent<'_>) -> WindowAction> App<'_, F> {
+impl<F: FnMut(SceneEvent<'_>, f64) -> WindowAction> App<'_, F> {
     fn dispatch(&mut self, events: &ActiveEventLoop, event: SceneEvent<'_>) -> bool {
-        match (self.update)(event) {
+        let scale = self
+            .window
+            .as_ref()
+            .expect("event for an active window")
+            .scale_factor();
+        match (self.update)(event, scale) {
             WindowAction::Keep => {}
             WindowAction::Replace(scene) => {
                 self.scene = scene;
@@ -117,7 +132,7 @@ impl<F: FnMut(SceneEvent<'_>) -> WindowAction> App<'_, F> {
     }
 }
 
-impl<F: FnMut(SceneEvent<'_>) -> WindowAction> ApplicationHandler for App<'_, F> {
+impl<F: FnMut(SceneEvent<'_>, f64) -> WindowAction> ApplicationHandler for App<'_, F> {
     fn resumed(&mut self, events: &ActiveEventLoop) {
         if self.window.is_some() {
             return;

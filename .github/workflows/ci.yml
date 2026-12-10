@@ -20,6 +20,7 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --locked --workspace
+      - run: cargo test --locked -p silvan --no-default-features --features macros --test counter
       - run: cargo check --locked -p silvan --no-default-features
       - run: cargo check --locked -p silvan --no-default-features --features headless
       - run: cargo check --locked -p silvan --no-default-features --features desktop,hot-reload
@@ -36,3 +37,4 @@ jobs:
           cargo test --locked -p silvan --no-default-features --features headless,raster-text,slug,svg --test text_pixels
           xvfb-run -a cargo run --locked -p silvan --example gpu_foundation -- --once
           xvfb-run -a cargo run --locked -p silvan --example text_comparison -- --once
+          xvfb-run -a cargo run --locked -p silvan --example counter -- --smoke

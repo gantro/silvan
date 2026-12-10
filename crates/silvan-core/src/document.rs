@@ -1,0 +1,336 @@
+use crate::reactive::{Effect, Queue, Update, untracked};
+use silvan_schema::{
+    NodeId,
+    template::{DomTemplate, SlotKind, TemplateKind},
+};
+use slotmap::{DefaultKey, SlotMap};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, HashMap, HashSet},
+    hash::Hash,
+    rc::Rc,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+#[derive(Clone, Copy, Debug)]
+pub struct ClickEvent {
+    pub target: NodeId,
+    pub current_target: NodeId,
+}
+
+type Handler = Box<dyn FnMut(ClickEvent)>;
+
+/// Per-instance Rust bindings in the same order as the compiled slot table.
+#[doc(hidden)]
+pub enum Binding {
+    Value(Box<dyn Fn() -> String>),
+    Click(Handler),
+    Children(Update),
+}
+
+impl Binding {
+    pub fn value<V: ToString>(read: impl Fn() -> V + 'static) -> Self {
+        Self::Value(Box::new(move || read().to_string()))
+    }
+
+    pub fn click(handler: impl FnMut(ClickEvent) + 'static) -> Self {
+        Self::Click(Box::new(handler))
+    }
+
+    pub fn conditional(
+        condition: impl Fn() -> bool + 'static,
+        child: impl Fn() -> View + 'static,
+    ) -> Self {
+        Self::keyed(move || condition().then_some(()), move |()| child())
+    }
+
+    pub fn keyed<K, I>(keys: impl Fn() -> I + 'static, child: impl Fn(K) -> View + 'static) -> Self
+    where
+        K: Eq + Hash + Clone + 'static,
+        I: IntoIterator<Item = K>,
+    {
+        let mut mounted = HashMap::<K, NodeId>::new();
+        Self::Children(Box::new(move |doc, fragment| {
+            let keys: Vec<K> = keys().into_iter().collect();
+            let wanted: HashSet<&K> = keys.iter().collect();
+            assert_eq!(wanted.len(), keys.len(), "duplicate key in html! for slot");
+            let mut order = Vec::with_capacity(keys.len());
+            let mut changed = false;
+            for key in &keys {
+                let existing = mounted
+                    .get(key)
+                    .copied()
+                    .filter(|&id| doc.node(id).is_some());
+                let id = existing.unwrap_or_else(|| {
+                    let id = doc.mount(untracked(|| child(key.clone())));
+                    doc.node_mut(id).unwrap().parent = Some(fragment);
+                    doc.node_mut(fragment).unwrap().children.push(id);
+                    mounted.insert(key.clone(), id);
+                    changed = true;
+                    id
+                });
+                order.push(id);
+            }
+            mounted.retain(|key, id| {
+                if wanted.contains(key) {
+                    return true;
+                }
+                if doc.node(*id).is_some() {
+                    doc.remove_subtree(*id);
+                }
+                false
+            });
+            let children = &mut doc.node_mut(fragment).unwrap().children;
+            if *children != order {
+                *children = order;
+                changed = true;
+            }
+            changed
+        }))
+    }
+}
+
+/// A compiled template paired with the bindings for one mount.
+pub struct View {
+    template: &'static DomTemplate,
+    bindings: Vec<Binding>,
+}
+
+impl View {
+    #[doc(hidden)]
+    pub fn from_template(template: &'static DomTemplate, bindings: Vec<Binding>) -> Self {
+        assert_eq!(
+            template.slots.len(),
+            bindings.len(),
+            "template and binding counts differ"
+        );
+        Self { template, bindings }
+    }
+
+    pub fn template(&self) -> &'static DomTemplate {
+        self.template
+    }
+}
+
+enum Content {
+    Element(&'static str),
+    Text(Cow<'static, str>),
+    Fragment,
+}
+
+pub struct Node {
+    content: Content,
+    attributes: BTreeMap<&'static str, Cow<'static, str>>,
+    parent: Option<NodeId>,
+    children: Vec<NodeId>,
+}
+
+impl Node {
+    pub fn tag(&self) -> Option<&'static str> {
+        match self.content {
+            Content::Element(tag) => Some(tag),
+            _ => None,
+        }
+    }
+    pub fn text(&self) -> Option<&str> {
+        match &self.content {
+            Content::Text(s) => Some(s),
+            _ => None,
+        }
+    }
+    pub fn attribute(&self, name: &str) -> Option<&str> {
+        self.attributes.get(name).map(AsRef::as_ref)
+    }
+    pub fn parent(&self) -> Option<NodeId> {
+        self.parent
+    }
+    pub fn children(&self) -> &[NodeId] {
+        &self.children
+    }
+    /// A structural slot owns ordered children and has no visual box of its own.
+    pub fn is_fragment(&self) -> bool {
+        matches!(self.content, Content::Fragment)
+    }
+}
+
+/// A UI-thread arena of mounted nodes with its own queue of invalidated bindings.
+pub struct Document {
+    id: u64,
+    nodes: SlotMap<DefaultKey, Node>,
+    effects: HashMap<NodeId, Vec<Rc<Effect>>>,
+    handlers: HashMap<NodeId, Handler>,
+    pending: Rc<Queue>,
+}
+
+impl Default for Document {
+    fn default() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let id = NEXT
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .expect("document IDs exhausted");
+        Self {
+            id,
+            nodes: SlotMap::new(),
+            effects: HashMap::new(),
+            handlers: HashMap::new(),
+            pending: Rc::default(),
+        }
+    }
+}
+
+impl Document {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn node(&self, id: NodeId) -> Option<&Node> {
+        self.nodes.get(id.key_for(self.id)?)
+    }
+
+    fn node_mut(&mut self, id: NodeId) -> Option<&mut Node> {
+        self.nodes.get_mut(id.key_for(self.id)?)
+    }
+
+    /// Instantiate the compiled preorder table once; subsequent updates address its live IDs.
+    pub fn mount(&mut self, view: View) -> NodeId {
+        let template = view.template;
+        let strings = template.strings;
+        let mut ids = Vec::with_capacity(template.nodes.len());
+        for spec in template.nodes {
+            let content = match spec.kind {
+                TemplateKind::Element(i) => Content::Element(strings[i]),
+                TemplateKind::Literal(i) => Content::Text(Cow::Borrowed(strings[i])),
+                TemplateKind::BoundText => Content::Text(Cow::Borrowed("")),
+                TemplateKind::Fragment => Content::Fragment,
+            };
+            let parent = spec.parent.map(|i| ids[i]);
+            let attributes = template.attributes[spec.attributes.clone()]
+                .iter()
+                .map(|attr| (strings[attr.name], Cow::Borrowed(strings[attr.value])))
+                .collect();
+            let key = self.nodes.insert(Node {
+                content,
+                attributes,
+                parent,
+                children: Vec::new(),
+            });
+            let id = NodeId::from_key(self.id, key);
+            ids.push(id);
+            if let Some(parent) = parent {
+                self.node_mut(parent).unwrap().children.push(id);
+            }
+        }
+        let mut mount = PendingMount {
+            doc: self,
+            root: Some(ids[0]),
+        };
+        for (slot, binding) in template.slots.iter().zip(view.bindings) {
+            let id = ids[slot.node];
+            let update: Update = match (slot.kind, binding) {
+                (SlotKind::Click, Binding::Click(handler)) => {
+                    mount.doc.handlers.insert(id, handler);
+                    continue;
+                }
+                (SlotKind::Text, Binding::Value(read)) => Box::new(move |doc, id| {
+                    let node = doc.node_mut(id).unwrap();
+                    let value = read();
+                    if node.text() == Some(&value) {
+                        return false;
+                    }
+                    node.content = Content::Text(Cow::Owned(value));
+                    true
+                }),
+                (SlotKind::Attribute(i), Binding::Value(read)) => Box::new(move |doc, id| {
+                    let node = doc.node_mut(id).unwrap();
+                    let name = strings[i];
+                    let value = read();
+                    if node.attribute(name) == Some(&value) {
+                        return false;
+                    }
+                    node.attributes.insert(name, Cow::Owned(value));
+                    true
+                }),
+                (SlotKind::Conditional | SlotKind::Keyed, Binding::Children(update)) => update,
+                _ => panic!("binding does not match the compiled slot kind"),
+            };
+            let effect = Effect::new(id, update, &mount.doc.pending);
+            effect.evaluate(mount.doc);
+            mount.doc.effects.entry(id).or_default().push(effect);
+        }
+        mount.root.take().unwrap()
+    }
+
+    /// Drain invalidated slots, returning each changed node once for layout or painting.
+    pub fn flush(&mut self) -> Vec<NodeId> {
+        let mut changed = Vec::new();
+        let mut seen = HashSet::new();
+        loop {
+            let next = self.pending.borrow_mut().pop_front();
+            let Some(next) = next else { break };
+            if let Some(effect) = next.upgrade()
+                && effect.evaluate(self)
+                && seen.insert(effect.node)
+            {
+                changed.push(effect.node);
+            }
+        }
+        changed.retain(|&id| self.node(id).is_some());
+        changed
+    }
+
+    /// Dispatch from the target up through its ancestors, then apply the batch of signal writes.
+    pub fn click(&mut self, target: NodeId) -> Vec<NodeId> {
+        let mut current = Some(target);
+        while let Some(current_target) = current {
+            let Some(node) = self.node(current_target) else {
+                return Vec::new();
+            };
+            current = node.parent;
+            if let Some(handler) = self.handlers.get_mut(&current_target) {
+                handler(ClickEvent {
+                    target,
+                    current_target,
+                });
+            }
+        }
+        self.flush()
+    }
+
+    /// Remove a subtree, dropping its subscriptions and handlers and invalidating every ID.
+    pub fn unmount(&mut self, root: NodeId) -> bool {
+        let Some(node) = self.node(root) else {
+            return false;
+        };
+        if let Some(parent) = node.parent {
+            self.node_mut(parent)
+                .unwrap()
+                .children
+                .retain(|id| *id != root);
+        }
+        self.remove_subtree(root);
+        true
+    }
+
+    fn remove_subtree(&mut self, root: NodeId) {
+        let mut stack = vec![root];
+        while let Some(id) = stack.pop() {
+            self.handlers.remove(&id);
+            self.effects.remove(&id);
+            let node = self.nodes.remove(id.key_for(self.id).unwrap()).unwrap();
+            stack.extend(node.children);
+        }
+    }
+}
+
+// A binding or child factory can panic while mounting. Drop all nodes allocated for this mount.
+struct PendingMount<'a> {
+    doc: &'a mut Document,
+    root: Option<NodeId>,
+}
+impl Drop for PendingMount<'_> {
+    fn drop(&mut self) {
+        if let Some(root) = self.root {
+            self.doc.remove_subtree(root);
+        }
+    }
+}

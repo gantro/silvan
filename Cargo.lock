@@ -1691,6 +1691,7 @@ version = "0.1.0"
 dependencies = [
  "silvan-schema",
  "silvan-vector",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1700,14 +1701,18 @@ dependencies = [
  "silvan-schema",
  "silvan-text",
  "silvan-vector",
+ "slotmap",
 ]
 
 [[package]]
 name = "silvan-macros"
 version = "0.1.0"
 dependencies = [
+ "proc-macro2",
+ "quote",
  "silvan-compiler",
  "silvan-schema",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1715,6 +1720,7 @@ name = "silvan-schema"
 version = "0.1.0"
 dependencies = [
  "kurbo",
+ "slotmap",
 ]
 
 [[package]]
