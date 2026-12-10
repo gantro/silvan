@@ -43,3 +43,9 @@ The [repeat run](results/windows-dx12.json) passed all checks and recorded 98 me
 ### v0.2.0 milestone 3 rendering checks
 
 On 10 December 2026 the [vector and box fixtures](../tests/vector_boxes.rs) passed on Windows with a Ryzen 5 5600X and GeForce RTX 4060 using both Vulkan and DX12. A fresh renderer uploaded six host-encoded SVG layers for the 40-pixel marker. The 80-pixel marker hit the cache for all six layers. Re-preparing and reading the scene at 1× and 2× kept the upload count at six. Both backends passed the gradient, rounded border, image, opacity and transformed control probes at both scales.
+
+### v0.2.0 milestone 4 window checks
+
+On 10 December 2026 the Windows DX12 [editor and preview](../examples/README.md#editor-and-preview) passed both close orders on the GeForce RTX 4060 at 150% display scale. Each debug run started with cold device caches. After initial presentation settled, opening the editor’s modal produced zero additional preview frames. The shared external texture producer ran once on the original device and once on the replacement. Both surfaces presented on the replacement device, and the surviving window accepted input after its peer closed. The [Windows UI Automation check](../tests/window_uia.ps1) edited the draft through the native accessibility API, read the worker’s revision in the preview and changed its type size while the editor was modal.
+
+On the same host, both close orders passed on Ubuntu with Vulkan on X11 under WSLg and on Wayland using an isolated Weston 14 headless compositor. The WSLg Wayland compositor itself intermittently disconnected during these checks. The Linux preference test used a private D-Bus session to check the initial dark preference and subsequent light, unspecified and dark notifications. The example also passed the macOS ARM compile check. Native Metal presentation remains a CI check.

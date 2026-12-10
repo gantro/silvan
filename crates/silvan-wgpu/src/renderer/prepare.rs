@@ -53,6 +53,7 @@ impl Brush {
     }
 }
 struct Plan {
+    scale: f32,
     instances: Vec<Instance>,
     segments: Vec<Segment>,
     depth: usize,
@@ -123,6 +124,7 @@ impl Renderer {
         scale: f32,
     ) -> Result<PreparedScene, RenderError> {
         let mut plan = Plan {
+            scale,
             instances: vec![],
             segments: vec![Segment {
                 level: 0,
@@ -132,15 +134,13 @@ impl Renderer {
             depth: 0,
             raster: false,
         };
-        let mut images = HashMap::new();
+        self.images.retain(|_, (owner, _)| owner.strong_count() > 0);
         self.record(
             &scene.commands,
             Context {
                 transform: Affine::IDENTITY,
                 clip: None,
             },
-            scale,
-            &mut images,
             &mut plan,
         )?;
         let bytes = bytemuck::cast_slice(&plan.instances);
@@ -163,7 +163,7 @@ impl Renderer {
             instances,
             segments: plan.segments,
             depth: plan.depth,
-            scale,
+            scale: plan.scale,
             raster_source: plan.raster.then(|| scene.clone()),
         })
     }
@@ -325,8 +325,6 @@ impl Renderer {
         &mut self,
         commands: &[PaintCommand],
         mut ctx: Context,
-        scale: f32,
-        images: &mut HashMap<*const silvan_schema::Image, wgpu::BindGroup>,
         plan: &mut Plan,
     ) -> Result<(), RenderError> {
         let mut clips = vec![];
@@ -345,15 +343,13 @@ impl Renderer {
                                     transform: t,
                                     ..ctx
                                 },
-                                scale,
-                                images,
                                 plan,
                             )?;
                         }
                     }
                     CanvasGroup::Clip(shape) => {
                         let (child, mask) = self.begin_clip(ctx, shape, plan);
-                        self.record(children, child, scale, images, plan)?;
+                        self.record(children, child, plan)?;
                         if mask {
                             self.composite(plan, ctx, Some(shape), 1.)?;
                         }
@@ -363,7 +359,7 @@ impl Renderer {
                             return Err("layer opacity must be in [0, 1]".into());
                         }
                         plan.begin_layer();
-                        self.record(children, ctx, scale, images, plan)?;
+                        self.record(children, ctx, plan)?;
                         self.composite(plan, ctx, None, *opacity)?;
                     }
                 },
@@ -434,15 +430,22 @@ impl Renderer {
                         continue;
                     }
                     self.validate_size(image.size())?;
-                    let b = images.entry(Arc::as_ptr(image)).or_insert_with(|| {
-                        upload(
-                            &self.device,
-                            &self.queue,
-                            &self.texture_layout,
-                            image.size(),
-                            image.pixels(),
-                        )
-                    });
+                    // The weak handle keeps this address unique for the cache entry's lifetime.
+                    let (_, b) = self
+                        .images
+                        .entry(Arc::as_ptr(image) as usize)
+                        .or_insert_with(|| {
+                            (
+                                Arc::downgrade(image),
+                                upload(
+                                    &self.device,
+                                    &self.queue,
+                                    &self.texture_layout,
+                                    image.size(),
+                                    image.pixels(),
+                                ),
+                            )
+                        });
                     plan.emit(
                         ctx,
                         *rect,
@@ -460,7 +463,7 @@ impl Renderer {
                     let brush = Brush::solid(*color);
                     plan.raster |= *mode == TextRenderMode::Raster;
                     let [a, b, c, d, _, _] = ctx.transform.as_coeffs();
-                    let effective = scale * a.hypot(b).max(c.hypot(d)) as f32;
+                    let effective = plan.scale * a.hypot(b).max(c.hypot(d)) as f32;
                     self.glyphs
                         .prepare_run(run, *baseline, *mode, effective, |rect, sample| {
                             plan.emit(ctx, rect, sample, &brush)

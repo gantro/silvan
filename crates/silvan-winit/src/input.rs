@@ -1,4 +1,4 @@
-use crate::{SceneEvent, WindowAction, run};
+use crate::{InputWindowEvent, InputWindows, WindowAction};
 use silvan_core::{Color, InputEvent, InputView, Modifiers, Pointer, PointerPhase};
 use silvan_wgpu::RenderError;
 use winit::{
@@ -35,36 +35,47 @@ pub fn run_input_window_with_textures<'a>(
     textures: silvan_wgpu::ExternalTextures,
     presented: impl FnMut(&mut InputView<'a>) -> Result<WindowAction, String> + 'a,
 ) -> Result<(), RenderError> {
-    let scene = view.scene(clear);
-    let input = DesktopInput {
-        view,
-        clear,
-        presented: Box::new(presented),
-        cursor: None,
-        modifiers: ModifiersState::empty(),
-        clipboard: None,
-        ime_focus: None,
-    };
-    run(
+    let mut presented = presented;
+    let mut windows = InputWindows::<()>::new()?;
+    windows.set_external_textures(textures);
+    windows.add(
         title,
         size,
-        scene,
-        |_, _| WindowAction::Keep,
-        Some(input),
-        textures,
-    )
+        view,
+        Some(clear),
+        move |event, view, _| match event {
+            InputWindowEvent::Presented => presented(view),
+            _ => Ok(WindowAction::Keep),
+        },
+    );
+    windows.run()
 }
-type Presented<'a> = Box<dyn FnMut(&mut InputView<'a>) -> Result<WindowAction, String> + 'a>;
 pub(super) struct DesktopInput<'a> {
     pub view: InputView<'a>,
-    pub clear: Color,
-    presented: Presented<'a>,
+    clear: Option<Color>,
     cursor: Option<[f64; 2]>,
     modifiers: ModifiersState,
     clipboard: Option<arboard::Clipboard>,
     ime_focus: Option<silvan_core::NodeId>,
 }
-impl DesktopInput<'_> {
+impl<'a> DesktopInput<'a> {
+    pub fn new(view: InputView<'a>, clear: Option<Color>) -> Self {
+        Self {
+            view,
+            clear,
+            cursor: None,
+            modifiers: ModifiersState::empty(),
+            clipboard: None,
+            ime_focus: None,
+        }
+    }
+    pub fn scene(&self) -> silvan_wgpu::DisplayList {
+        self.view
+            .scene(self.clear.unwrap_or(match self.view.layout.theme() {
+                silvan_core::ColorScheme::Light => Color([255; 4]),
+                silvan_core::ColorScheme::Dark => Color([27, 32, 35, 255]),
+            }))
+    }
     fn clipboard(&mut self) -> Option<&mut arboard::Clipboard> {
         if self.clipboard.is_none() {
             self.clipboard = arboard::Clipboard::new().ok();
@@ -91,25 +102,16 @@ impl DesktopInput<'_> {
         }
     }
     pub fn created(&mut self, window: &Window) {
+        self.modifiers = ModifiersState::empty();
+        self.cursor = None;
         self.ime_focus = None;
         self.synchronize(window);
     }
     pub fn dispatch(
         &mut self,
         window: &Window,
-        event: SceneEvent<'_>,
+        event: &WindowEvent,
     ) -> Result<WindowAction, String> {
-        let SceneEvent::Window(event) = event else {
-            let animated = self.view.layout.advance_animations();
-            let mut action = (self.presented)(&mut self.view)?;
-            if animated && matches!(action, WindowAction::Keep) {
-                action = WindowAction::Replace(self.view.scene(self.clear));
-            }
-            if matches!(action, WindowAction::Replace(_)) {
-                self.synchronize(window);
-            }
-            return Ok(action);
-        };
         let scale = window.scale_factor();
         let logical = |p: [f64; 2]| p.map(|n| (n / scale) as f32);
         let event = match event {
@@ -239,8 +241,7 @@ impl DesktopInput<'_> {
                 let written = self.clipboard().is_some_and(|c| c.set_text(text).is_ok());
                 self.view.finish_clipboard_write(written)?;
             }
-            self.synchronize(window);
-            Ok(WindowAction::Replace(self.view.scene(self.clear)))
+            Ok(WindowAction::Replace(self.scene()))
         } else {
             Ok(WindowAction::Keep)
         }

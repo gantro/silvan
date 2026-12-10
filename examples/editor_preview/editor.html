@@ -1,0 +1,17 @@
+<main>
+    <img class="mark" src="leaf" alt=""/>
+    <h1>Field notes</h1>
+    <label for="draft">Draft</label>
+    <textarea id="draft" value="{initial}" on-input="{edit}"/>
+    <p class="hint">Send a revision to update the reading copy.</p>
+    <div class="actions">
+        <button id="publish" on-click="{publish}">Send to preview</button>
+        <button command="show-modal" commandfor="about">About</button>
+    </div>
+    <canvas id="print" width="260" height="54"/>
+    <dialog id="about">
+        <h2>About this draft</h2>
+        <p>You can use the preview while this dialog is open.</p>
+        <button id="dismiss" command="close">Back to draft</button>
+    </dialog>
+</main>

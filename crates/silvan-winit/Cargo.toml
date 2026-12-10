@@ -19,6 +19,9 @@ winit.workspace = true
 silvan-core.workspace = true
 silvan-wgpu.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus.workspace = true
+
 [dev-dependencies]
 silvan-schema.workspace = true
 

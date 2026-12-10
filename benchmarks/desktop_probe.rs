@@ -152,7 +152,7 @@ impl ApplicationHandler for Probe {
                     Ok(FrameStatus::Retry | FrameStatus::Occluded) => {
                         p.frames.retry(Instant::now())
                     }
-                    Ok(FrameStatus::SurfaceLost) => {
+                    Ok(FrameStatus::SurfaceLost | FrameStatus::DeviceLost) => {
                         self.error = Some("surface lost during probe".into());
                         e.exit();
                     }

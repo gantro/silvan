@@ -4,14 +4,23 @@
 
 mod app;
 pub use app::App;
+#[cfg(feature = "desktop")]
+pub use app::Windows;
+#[cfg(feature = "hot-reload")]
+mod hot_reload;
+#[cfg(feature = "hot-reload")]
+pub use hot_reload::StylesheetFile;
 /// Error result returned by desktop applications.
 pub type Result<T, E = Box<dyn std::error::Error + Send + Sync>> = std::result::Result<T, E>;
 
 /// Common imports for building a retained application.
 pub mod prelude {
+    pub use crate::ColorScheme;
     pub use crate::{
         App, Color, Document, Font, FontRegistry, FontStyle, Signal, TextRenderMode, View, signal,
     };
+    #[cfg(feature = "desktop")]
+    pub use crate::{InputWindowEvent, WindowAction, WindowHandle};
     #[cfg(feature = "macros")]
     pub use crate::{css, css_file, html, html_file};
     #[cfg(all(feature = "macros", feature = "svg"))]
@@ -54,8 +63,8 @@ macro_rules! css_file { ($path:literal) => { $crate::__private::expand_css_file!
 #[cfg(feature = "runtime-html")]
 pub use silvan_compiler::compile_css;
 pub use silvan_core::{Cascade, ComputedStyle, Interaction, LayoutTree};
+pub use silvan_schema::css::{ColorScheme, State, Stylesheet};
 pub use silvan_schema::css::{Property, Unit, Value};
-pub use silvan_schema::css::{State, Stylesheet};
 /// Built-in form control sizes, colors and focus indicators, for the default cascade origin.
 #[cfg(feature = "macros")]
 pub fn control_stylesheet() -> &'static Stylesheet {
@@ -142,8 +151,8 @@ pub use silvan_wgpu::GlyphCacheStats;
 pub use silvan_wgpu::OffscreenRenderer;
 #[cfg(feature = "desktop")]
 pub use silvan_winit::{
-    SceneEvent, WindowAction, event, run_input_window, run_input_window_with, run_window,
-    run_window_with_scale,
+    InputWindowEvent, SceneEvent, WindowAction, WindowHandle, event, run_input_window,
+    run_input_window_with, run_window, run_window_with_scale,
 };
 #[cfg(all(feature = "canvas", feature = "desktop"))]
 pub use silvan_winit::{run_input_window_with_textures, run_window_with_textures};

@@ -5,9 +5,30 @@ use silvan_text::{
     paragraph::{ShapedParagraph, Span, TextStyle},
 };
 
-pub(super) const SELECTION: Color = Color([155, 201, 225, 255]);
-pub(super) const MUTED: Color = Color([100, 111, 118, 255]);
-const SURFACE: Color = Color([249, 251, 248, 255]);
+pub(super) struct ControlColors {
+    pub selection: Color,
+    pub muted: Color,
+    surface: Color,
+    ink: Color,
+}
+impl ControlColors {
+    pub fn for_scheme(scheme: crate::ColorScheme) -> Self {
+        match scheme {
+            crate::ColorScheme::Light => Self {
+                selection: Color([155, 201, 225, 255]),
+                muted: Color([100, 111, 118, 255]),
+                surface: Color([249, 251, 248, 255]),
+                ink: Color([27, 45, 54, 255]),
+            },
+            crate::ColorScheme::Dark => Self {
+                selection: Color([39, 87, 110, 255]),
+                muted: Color([161, 170, 174, 255]),
+                surface: Color([38, 45, 49, 255]),
+                ink: Color([237, 242, 244, 255]),
+            },
+        }
+    }
+}
 fn fill(out: &mut Vec<PaintCommand>, r: Rect, color: Color) {
     out.push(PaintCommand::FillRect(r, color));
 }
@@ -45,6 +66,7 @@ fn label(
 }
 impl InputView<'_> {
     pub(super) fn rebuild_visuals(&mut self) -> Result<(), String> {
+        let colors = ControlColors::for_scheme(self.layout.theme());
         self.visuals.clear();
         self.options.clear();
         for id in self.document.subtree(self.root) {
@@ -57,7 +79,7 @@ impl InputView<'_> {
             };
             let style = self.layout.style(id).unwrap();
             let color = if self.attr(id, "disabled").is_some() {
-                MUTED
+                colors.muted
             } else {
                 style.color()
             };
@@ -76,7 +98,7 @@ impl InputView<'_> {
                         metrics.size = s;
                         metrics.line_height = s;
                         out.extend(label(
-                            self.layout.fonts(),
+                            &mut self.layout.fonts(),
                             mark,
                             &metrics,
                             Rect::new(x, y, s, s),
@@ -96,7 +118,7 @@ impl InputView<'_> {
                     } else {
                         0.
                     };
-                    fill(out, Rect::new(x, y - 2., width, 4.), MUTED);
+                    fill(out, Rect::new(x, y - 2., width, 4.), colors.muted);
                     fill(out, Rect::new(x, y - 2., t * width, 4.), color);
                     fill(out, Rect::new(x + t * width - 5., y - 8., 10., 16.), color);
                 }
@@ -117,7 +139,7 @@ impl InputView<'_> {
                     };
                     let label = label.replace(['\r', '\n'], " ");
                     out.extend(self::label(
-                        self.layout.fonts(),
+                        &mut self.layout.fonts(),
                         &label,
                         &metrics,
                         Rect::new(r.x + 8., r.y, r.width - 16., r.height),
@@ -127,7 +149,7 @@ impl InputView<'_> {
                     )?);
                     if kind == Widget::Select {
                         out.extend(self::label(
-                            self.layout.fonts(),
+                            &mut self.layout.fonts(),
                             "▾",
                             &metrics,
                             Rect::new(r.x + r.width - size - 5., r.y, size, r.height),
@@ -172,19 +194,19 @@ impl InputView<'_> {
                     &mut out,
                     area,
                     if Some(opt) == self.highlight {
-                        SELECTION
+                        colors.selection
                     } else {
-                        SURFACE
+                        colors.surface
                     },
                 );
                 let text = self.text_content(opt).replace(['\r', '\n'], " ");
                 let ink = if self.attr(opt, "disabled").is_some() {
-                    MUTED
+                    colors.muted
                 } else {
-                    Color([27, 45, 54, 255])
+                    colors.ink
                 };
                 out.extend(label(
-                    self.layout.fonts(),
+                    &mut self.layout.fonts(),
                     &text,
                     &metrics,
                     Rect::new(area.x + 8., area.y, area.width - 16., area.height),

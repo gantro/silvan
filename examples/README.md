@@ -119,10 +119,25 @@ cargo run --locked -p silvan --no-default-features --features headless --example
 
 For a window smoke test, append `-- --once` to the window command. It exits after presenting the first frame. To check offscreen pixels, run `cargo test --locked -p silvan --no-default-features --features headless --test gpu_pixels`.
 
-## Planned examples
+## Editor and preview
 
-Build these examples against the `silvan` facade as their milestones land.
+Edit the multilingual draft in **Field notes**, then choose **Send to preview**. A worker counts the words and sends the revision to **Reading copy**. Older revisions yield to newer ones. Open **About** in the editor and change the type size in the preview to try independent modal and focus scopes. Closing either window leaves the other running. [Example source](editor_preview/main.rs)
 
-| Example | Behavior to demonstrate |
-| --- | --- |
-| `multi_window` | Share resources while tracking input, surfaces and redraws per window. |
+```sh
+cargo run --locked -p silvan --example editor_preview
+cargo run --locked -p silvan --example editor_preview --features hot-reload -- --watch examples/editor_preview/workspace.css
+```
+
+Call `App::windows::<Message>()` once. Each `windows.open(configure, root, handler)` mounts a separate document, inherits the common app settings and returns a clonable `WindowHandle<Message>`. Configure both windows before calling `windows.run()`. In a worker, `handle.send(value)` queues work for the addressed UI-thread handler. The return value reports whether the message was queued. Closing a window retires its address and discards queued messages for it. After updating signals in a handler, return `WindowAction::Refresh` to refresh that window. Compatible surfaces share the device, font and image caches, and registered external textures. Register producers with `windows.set_external_textures(...)` to rebuild these textures on device recreation.
+
+Read `view.layout.system_theme()` on `InputWindowEvent::Opened` and `ThemeChanged`. It returns an optional OS preference. The effective `theme()` falls back to light. Set a common or per-window preference with `App::theme_override`, or change it at runtime with `handle.set_theme_override(Some(ColorScheme::Dark))`. Pass `None` to follow the system again. CSS can use `@media (prefers-color-scheme: dark)`. On Linux Silvan subscribes to the desktop’s appearance preference through the [XDG Settings portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Settings.html).
+
+With the `hot-reload` feature, `App::watch_stylesheet(path)` loads a final author sheet and watches its contents while the window is open. A valid save replaces that sheet in the mounted document, preserves focus and selection and clamps scroll to the new content bounds. A parse error goes to stderr and the window’s `StylesheetError` callback with its path, line and column. The last valid styles stay active until the next successful save. Windows watching the same path share a compiled sheet.
+
+The native smoke checks open both windows, exercise the controls and worker, recreate their shared device, and close the windows in either order. With hot reload enabled they also verify recovery from an invalid save in a temporary editor stylesheet.
+
+```sh
+cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
+cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke preview-first
+cargo test --locked -p silvan --no-default-features --features macros,hot-reload --test window_styles
+```

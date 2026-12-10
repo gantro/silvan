@@ -139,6 +139,7 @@ fn selectors<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Selector>, Error<'i>> {
                     }
                 }
                 Component::NonTSPseudoClass(Pseudo(state)) => Test::State(*state),
+                Component::Combinator(parser::Combinator::NextSibling) => Test::Adjacent,
                 Component::Combinator(parser::Combinator::Child) => Test::Child,
                 Component::Combinator(parser::Combinator::Descendant) => Test::Descendant,
                 _ => return Err(unsupported()),
@@ -157,6 +158,16 @@ fn media<'i>(p: &mut Parser<'i, '_>) -> Result<Media, Error<'i>> {
     p.parse_nested_block(|p| {
         let name = p.expect_ident_cloned()?;
         p.expect_colon()?;
+        if name.eq_ignore_ascii_case("prefers-color-scheme") {
+            use silvan_schema::css::ColorScheme;
+            return Ok(Media::PrefersColorScheme(
+                match p.expect_ident_cloned()?.to_ascii_lowercase().as_str() {
+                    "light" => ColorScheme::Light,
+                    "dark" => ColorScheme::Dark,
+                    _ => return Err(p.new_custom_error("expected light or dark")),
+                },
+            ));
+        }
         let n = match p.next()? {
             Token::Dimension { value, unit, .. }
                 if unit.eq_ignore_ascii_case("px") && value.is_finite() && *value >= 0. =>
@@ -226,7 +237,7 @@ mod tests {
     #[test]
     fn strict_diagnostics_identify_the_source_line() {
         for css in [
-            "p + p {color:red}",
+            "p ~ p {color:red}",
             "div:has(p) {color:red}",
             "[kind^=x] {color:red}",
             "p {float:left}",

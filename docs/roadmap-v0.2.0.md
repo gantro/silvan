@@ -56,6 +56,8 @@ Extend the `silvan` builder from milestone 1 to create, address and close two in
 
 **Acceptance.** Run the editor and preview together using assets from milestone 1 and text from milestone 2. A worker result reaches the intended window. Closing that window before delivery safely discards the result. A modal in the editor leaves the preview operable. After a one-window change, the other submits zero frames. Closing either window leaves the other usable. Exercise shared-device recreation with a registered external texture and verify that both surfaces present again.
 
+**Implementation.** The [editor and preview example](../examples/README.md#editor-and-preview) uses the public multi-window builder, shared fonts and artwork, an addressed worker result and a registered texture. Its native checks exercise independent redraws, modal input, device recreation and both close orders. The [style fixtures](../tests/window_styles.rs) cover theme changes, sibling matching and live CSS replacement on mounted documents.
+
 ## Follow-up priorities
 
 The four milestones above define the proposed release. Pick up the next items in the order below once their prerequisites are in place.

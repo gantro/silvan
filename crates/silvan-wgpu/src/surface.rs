@@ -13,6 +13,7 @@ pub enum FrameStatus {
     Retry,
     Occluded,
     SurfaceLost,
+    DeviceLost,
 }
 
 /// Per-window GPU state. The platform retains the CPU scene for surface recovery.
@@ -44,6 +45,19 @@ impl SurfaceRenderer {
         let instance = wgpu::Instance::new(
             wgpu::InstanceDescriptor::new_with_display_handle_from_env(Box::new(window.clone())),
         );
+        Self::on_instance(instance, window, scene, textures)
+    }
+
+    /// Use an event-loop display handle so a shared device does not retain its first window.
+    pub fn on_instance<W>(
+        instance: wgpu::Instance,
+        window: Arc<W>,
+        scene: &DisplayList,
+        textures: &crate::ExternalTextures,
+    ) -> Result<Self, RenderError>
+    where
+        W: wgpu::DisplayAndWindowHandle + Debug + Send + Sync + 'static,
+    {
         let surface = instance.create_surface(window)?;
         let adapter = renderer::adapter(&instance, Some(&surface))?;
         let mut config = surface
@@ -78,24 +92,37 @@ impl SurfaceRenderer {
     where
         W: wgpu::DisplayAndWindowHandle + Debug + Send + Sync + 'static,
     {
+        self.try_shared_surface(window, scene)?
+            .ok_or_else(|| "surface is incompatible with the shared device".into())
+    }
+    /// An incompatible surface can select another adapter. Scene errors propagate to the caller.
+    pub fn try_shared_surface<W>(
+        &self,
+        window: Arc<W>,
+        scene: &DisplayList,
+    ) -> Result<Option<Self>, RenderError>
+    where
+        W: wgpu::DisplayAndWindowHandle + Debug + Send + Sync + 'static,
+    {
         let surface = self.instance.create_surface(window)?;
-        let mut config = surface
-            .get_default_config(&self.adapter, 1, 1)
-            .ok_or("shared adapter cannot present to this surface")?;
-        if !surface
-            .get_capabilities(&self.adapter)
-            .formats
-            .contains(&self.config.format)
+        if !self.adapter.is_surface_supported(&surface)
+            || !surface
+                .get_capabilities(&self.adapter)
+                .formats
+                .contains(&self.config.format)
         {
-            return Err("shared renderer format is unsupported on this surface".into());
+            return Ok(None);
         }
+        let Some(mut config) = surface.get_default_config(&self.adapter, 1, 1) else {
+            return Ok(None);
+        };
         config.format = self.config.format;
         let scene = self
             .renderer
             .lock()
             .map_err(|_| "renderer lock poisoned")?
             .prepare(scene, 1.)?;
-        Ok(Self {
+        Ok(Some(Self {
             surface,
             config,
             configured: false,
@@ -103,7 +130,15 @@ impl SurfaceRenderer {
             instance: self.instance.clone(),
             adapter: self.adapter.clone(),
             scene,
-        })
+        }))
+    }
+    /// Wake the native event loop when the shared device needs to be recreated.
+    pub fn on_device_lost(&self, notify: impl Fn() + Send + 'static) -> Result<(), RenderError> {
+        let renderer = self.renderer.lock().map_err(|_| "renderer lock poisoned")?;
+        renderer
+            .device
+            .set_device_lost_callback(move |_, _| notify());
+        Ok(())
     }
     pub fn adapter_info(&self) -> wgpu::AdapterInfo {
         self.adapter.get_info()
@@ -163,9 +198,9 @@ impl SurfaceRenderer {
             None,
         )?;
         let queue = renderer.queue.clone();
-        queue
-            .submit([encoder.finish()])
-            .ok_or("window submission failed")?;
+        if queue.submit([encoder.finish()]).is_none() {
+            return Ok(FrameStatus::DeviceLost);
+        }
         drop(renderer);
         before_present();
         queue.present(frame);

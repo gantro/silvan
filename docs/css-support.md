@@ -6,7 +6,7 @@
 
 | Area | Accepted syntax and behavior |
 | --- | --- |
-| Selectors | Type, universal, class, ID, attribute presence and exact equality, compounds, comma lists, descendant and child combinators. Hover and active include ancestors. Focus matches the focused node. Disabled and checked use attribute presence. Structural template fragments are transparent. |
+| Selectors | Type, universal, class, ID, attribute presence and exact equality, compounds, comma lists, descendant, child and adjacent sibling (`+`) combinators. Adjacency follows element order, skips text and crosses structural template fragments. Hover and active include ancestors. Focus matches the focused node. Disabled and checked use attribute presence. Structural template fragments are transparent. |
 | Cascade | Ordered default and author sheets, inline styles, importance, specificity, source order, inherited text properties, `inherit`, `initial`, `unset`. Custom properties accept the supported value tokens. Nested `var()` fallbacks and cyclic references resolve per element. |
 | Dimensions | Width, height, min/max, `content-box` and `border-box` sizing. Lengths support px, %, em, rem, vw, vh and unitless zero. Relative font and viewport units resolve during style computation. Box percentages resolve during layout. |
 | Spacing and positioning | Margin, padding and inset accept one to four values, with physical side longhands. Margin and inset also accept auto and negative offsets. Relative and absolute positioning, plus row/column gap and the one- or two-value gap shorthand. |
@@ -15,9 +15,9 @@
 | Paint | Text color and solid background color. A single background image accepts a registered URL stretched over the border box or a linear gradient. Gradients take an angle or a cardinal direction and at least two colors with optional percentage stops. The background shorthand accepts one color or image. Borders support uniform width, solid/none style, color, shorthand and a single circular corner radius in length units. Colors accept CSS names, transparent and three-, four-, six- or eight-digit hex. Integer z-index orders siblings. |
 | Overflow | Visible, hidden, auto and scroll on either axis or via overflow. Paint, inverse pointer hit testing, IME placement and accessible bounds share transformed scroll clips and rounded corners. Wheel deltas chain at scroll limits. Offsets survive restyling and resize and clamp when content shrinks. |
 | Transforms | Ordered 2D translate, rotate and scale functions about the center of the border box. Translate accepts lengths and percentages of the box. Scale accepts one or two numbers. Angles accept deg, rad and turn. Axis-specific translate and scale functions are supported. Transform edits reuse box layout. |
-| Viewport rules | Min/max width/height in px with inclusive bounds, nested media rules and `and` conditions. |
+| Media rules | Min/max width/height in px with inclusive bounds, `prefers-color-scheme: light` or `prefers-color-scheme: dark` (one value per condition), nested media rules and `and` conditions. |
 
-The [integration fixtures](../tests/css_layout.rs) exercise cascade resolution, layout, measurement, gallery interaction and scrolling. With the `headless` feature, they also check rendered pixels at a scroll clip. Compiler tests cover strict diagnostics.
+The [integration fixtures](../tests/css_layout.rs) exercise cascade resolution, layout, measurement, gallery interaction and scrolling. With the `headless` feature, they also check rendered pixels at a scroll clip. Compiler tests cover strict diagnostics. The [window style tests](../tests/window_styles.rs) check adjacent matching across keyed edits, independent color schemes and replacement of the final author sheet.
 
 ## Canvas and effects
 
@@ -29,7 +29,7 @@ The broader V1 acceptance scope comes from §5 of the [architecture specificatio
 
 | Area | V1 target | Deferred |
 | --- | --- | --- |
-| Selectors | Type, class, ID, universal, attribute presence/equality, child and descendant combinators, hover, active, focus, disabled and checked states | Sibling combinators, `:has()`, complex functional and structural pseudo-classes |
+| Selectors | Type, class, ID, universal, attribute presence/equality, child and descendant combinators, hover, active, focus, disabled and checked states | General sibling combinator (`~`), `:has()`, complex functional and structural pseudo-classes |
 | Cascade | Default and author rules, inline declarations, specificity, source order, inheritance, `!important`, custom properties and `var()` fallback | Cascade layers, shadow DOM and complex at-rules |
 | Sizing | Width, height, min/max, margin, padding, box sizing and gap. Units include px, %, em, rem, vw and vh, plus auto and unitless values where valid | Math functions, logical properties and advanced intrinsic sizes |
 | Box layout | Block, flex, basic grid with explicit tracks, fr and gaps, `display: none`, relative and absolute positioning with inset offsets | Floats, CSS table layout, sticky/fixed positioning, subgrid and advanced auto-placement |

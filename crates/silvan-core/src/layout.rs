@@ -7,6 +7,7 @@ use crate::{
 };
 use geometry::{Region, Space};
 use kurbo::Affine;
+use silvan_schema::css::ColorScheme;
 use silvan_schema::{
     Color, DisplayList, Image, NodeId, PaintCommand, Rect, TextRenderMode,
     css::{Declaration, Property as P, Value, inline_style},
@@ -18,6 +19,10 @@ use silvan_schema::{
 use silvan_text::FontRegistry;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::{
+    cell::{RefCell, RefMut},
+    rc::Rc,
+};
 use taffy::{prelude as tf, style::Overflow};
 
 struct BoxNode {
@@ -81,7 +86,9 @@ impl Leaf {
 /// A retained projection of a DOM subtree into Taffy boxes and logical-pixel paint geometry.
 pub struct LayoutTree<'a> {
     cascade: Cascade<'a>,
-    fonts: FontRegistry,
+    fonts: Rc<RefCell<FontRegistry>>,
+    system_theme: Option<ColorScheme>,
+    theme_override: Option<ColorScheme>,
     tree: tf::TaffyTree<Leaf>,
     canvas: tf::NodeId,
     images: HashMap<String, Arc<Image>>,
@@ -98,12 +105,18 @@ pub struct LayoutTree<'a> {
 }
 impl<'a> LayoutTree<'a> {
     pub fn new(cascade: Cascade<'a>, font: impl Into<FontRegistry>) -> Self {
+        Self::with_shared_fonts(cascade, Rc::new(RefCell::new(font.into())))
+    }
+    /// Documents on the same UI thread can share font faces and their outline cache.
+    pub fn with_shared_fonts(cascade: Cascade<'a>, fonts: Rc<RefCell<FontRegistry>>) -> Self {
         let mut tree = tf::TaffyTree::new();
         tree.disable_rounding();
         let canvas = tree.new_leaf(tf::Style::default()).unwrap();
         Self {
             cascade,
-            fonts: font.into(),
+            fonts,
+            system_theme: None,
+            theme_override: None,
             tree,
             canvas,
             images: HashMap::new(),
@@ -118,6 +131,23 @@ impl<'a> LayoutTree<'a> {
             #[cfg(any(feature = "animations", feature = "canvas"))]
             timeline: Default::default(),
         }
+    }
+    pub fn system_theme(&self) -> Option<ColorScheme> {
+        self.system_theme
+    }
+    pub fn theme(&self) -> ColorScheme {
+        self.theme_override
+            .or(self.system_theme)
+            .unwrap_or_default()
+    }
+    pub fn set_theme_override(&mut self, theme: Option<ColorScheme>) -> bool {
+        std::mem::replace(&mut self.theme_override, theme) != theme
+    }
+    pub fn set_system_theme(&mut self, theme: Option<ColorScheme>) -> bool {
+        std::mem::replace(&mut self.system_theme, theme) != theme
+    }
+    pub fn set_live_stylesheet(&mut self, sheet: Arc<silvan_schema::css::Stylesheet>) {
+        self.cascade.set_live_stylesheet(sheet)
     }
     pub fn style(&self, id: NodeId) -> Option<&ComputedStyle> {
         Some(&self.nodes.get(&id)?.style)
@@ -168,8 +198,8 @@ impl<'a> LayoutTree<'a> {
                 .map(|p| p.space.visible(p.region)),
         )
     }
-    pub(crate) fn fonts(&mut self) -> &mut FontRegistry {
-        &mut self.fonts
+    pub(crate) fn fonts(&self) -> RefMut<'_, FontRegistry> {
+        self.fonts.borrow_mut()
     }
     pub(crate) fn reveal(&mut self, id: NodeId) {
         let mut parent = self.nodes.get(&id).and_then(|n| n.parent);
@@ -298,6 +328,7 @@ impl<'a> LayoutTree<'a> {
             return Err("layout root is not mounted".into());
         }
         let env = StyleEnv {
+            scheme: self.theme(),
             viewport,
             rem: 16.,
             interaction,
@@ -589,7 +620,8 @@ impl<'a> LayoutTree<'a> {
                 );
             if !matches!(self.tree.get_node_context(key),Some(Leaf::Text(p)) if p.sources==sources && p.nowrap==nowrap && p.ellipsis==ellipsis)
             {
-                let paragraph = Paragraph::shape(&mut self.fonts, sources, nowrap, ellipsis)?;
+                let paragraph =
+                    Paragraph::shape(&mut self.fonts.borrow_mut(), sources, nowrap, ellipsis)?;
                 self.tree
                     .set_node_context(key, Some(Leaf::Text(paragraph)))
                     .unwrap();

@@ -25,4 +25,7 @@ pub use cascade::{Cascade, ComputedStyle, Interaction};
 pub use document::{Binding, ClickEvent, Document, Node, View};
 pub use layout::LayoutTree;
 pub use reactive::{Signal, signal};
-pub use silvan_schema::{Color, NodeId};
+pub use silvan_schema::{
+    Color, NodeId,
+    css::{ColorScheme, Stylesheet},
+};

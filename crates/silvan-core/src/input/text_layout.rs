@@ -52,6 +52,7 @@ impl InputView<'_> {
         multiline: bool,
         color: Color,
     ) -> Result<Visual, String> {
+        let colors = super::paint::ControlColors::for_scheme(self.layout.theme());
         let editor = &self.editors[&id];
         let (shown, caret, marked) = editor.presentation();
         let focused = self.focused() == Some(id);
@@ -83,7 +84,7 @@ impl InputView<'_> {
         {
             self.shaped_editors.insert(
                 id,
-                EditorParagraphs::new(shown, style.clone(), self.layout.fonts())?,
+                EditorParagraphs::new(shown, style.clone(), &mut self.layout.fonts())?,
             );
         }
         let shaped = &self.shaped_editors[&id];
@@ -203,7 +204,7 @@ impl InputView<'_> {
                 if selection.start < b && a < selection.end {
                     v.commands.push(PaintCommand::FillRect(
                         Rect::new(left, p.y, width, p.height),
-                        super::paint::SELECTION,
+                        colors.selection,
                     ));
                 }
                 if marked.as_ref().is_some_and(|m| m.start < b && a < m.end) {
@@ -219,7 +220,7 @@ impl InputView<'_> {
         }
         if let Some(label) = placeholder {
             let para = ShapedParagraph::new(
-                self.layout.fonts(),
+                &mut self.layout.fonts(),
                 &[Span {
                     text: label.lines().next().unwrap_or(""),
                     style: &style,
@@ -228,11 +229,7 @@ impl InputView<'_> {
             )?;
             for line in para.layout(clip.width, false, false) {
                 for f in line.fragments {
-                    glyphs.push((
-                        f.run,
-                        [clip.x + f.x, cursor.y + f.baseline],
-                        super::paint::MUTED,
-                    ));
+                    glyphs.push((f.run, [clip.x + f.x, cursor.y + f.baseline], colors.muted));
                 }
             }
         }

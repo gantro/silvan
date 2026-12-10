@@ -9,6 +9,8 @@ cargo run --locked -p silvan --example input_gallery
 cargo run --locked -p silvan --example canvas_gallery
 ```
 
+The [editor and preview](examples/README.md#editor-and-preview) run on one event loop. Edit a multilingual draft, send a revision to the other window, or change the running stylesheet.
+
 The [vector gallery](examples/README.md#vector-gallery) shows measured SVG assets, CSS backgrounds and transformed controls.
 
 The [counter and file-backed component guide](examples/README.md#counter) shows how to mount a document with `App`, bind Rust signals to external HTML, and compile SVG icons.

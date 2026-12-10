@@ -3,19 +3,24 @@ use crate::{
     TextRenderMode, View,
 };
 
-use std::{collections::HashMap, sync::Arc};
+use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc};
+#[derive(Clone)]
 enum Asset {
     Icon(crate::Outline),
     Image(Arc<crate::Image>),
 }
 
-/// Configure one retained document and its initial window in logical pixels.
+/// Configure a retained document or the shared defaults for a group of native windows.
 #[must_use]
+#[derive(Clone)]
 pub struct App<'a> {
     title: String,
     size: [u32; 2],
-    clear: Color,
-    font: Option<FontRegistry>,
+    clear: Option<Color>,
+    theme: Option<crate::ColorScheme>,
+    #[cfg(feature = "hot-reload")]
+    watch: Option<std::path::PathBuf>,
+    font: Option<Rc<RefCell<FontRegistry>>>,
     mode: TextRenderMode,
     sheets: Vec<&'a Stylesheet>,
     assets: HashMap<String, Asset>,
@@ -26,7 +31,10 @@ impl Default for App<'_> {
         Self {
             title: "Silvan".into(),
             size: [800, 600],
-            clear: Color([255; 4]),
+            clear: None,
+            theme: None,
+            #[cfg(feature = "hot-reload")]
+            watch: None,
             font: None,
             mode: if cfg!(all(feature = "slug", not(feature = "raster-text"))) {
                 TextRenderMode::Slug
@@ -55,7 +63,7 @@ impl<'a> App<'a> {
     }
 
     pub fn clear_color(mut self, color: Color) -> Self {
-        self.clear = color;
+        self.clear = Some(color);
         self
     }
 
@@ -66,10 +74,21 @@ impl<'a> App<'a> {
 
     /// Supply named application faces in fallback order.
     pub fn font_registry(mut self, fonts: FontRegistry) -> Self {
-        self.font = Some(fonts);
+        self.font = Some(Rc::new(RefCell::new(fonts)));
         self
     }
 
+    /// Follow the system preference with None, or fix the document's color scheme.
+    pub fn theme_override(mut self, theme: Option<crate::ColorScheme>) -> Self {
+        self.theme = theme;
+        self
+    }
+    /// Load a final author sheet from disk and follow edits while a native window is open.
+    #[cfg(feature = "hot-reload")]
+    pub fn watch_stylesheet(mut self, path: impl Into<std::path::PathBuf>) -> Self {
+        self.watch = Some(path.into());
+        self
+    }
     pub fn text_mode(mut self, mode: TextRenderMode) -> Self {
         self.mode = mode;
         self
@@ -95,6 +114,21 @@ impl<'a> App<'a> {
 
     /// Mount the root once and compute its initial layout without opening a window.
     pub fn mount(self, root: impl FnOnce() -> View) -> crate::Result<InputView<'a>> {
+        #[cfg(feature = "hot-reload")]
+        let sheet = self
+            .watch
+            .as_ref()
+            .map(|path| crate::StylesheetFile::new(path).poll().unwrap())
+            .transpose()?;
+        #[cfg(not(feature = "hot-reload"))]
+        let sheet = None;
+        self.mount_with_sheet(root, sheet)
+    }
+    fn mount_with_sheet(
+        self,
+        root: impl FnOnce() -> View,
+        sheet: Option<Arc<Stylesheet>>,
+    ) -> crate::Result<InputView<'a>> {
         if self.size.contains(&0) {
             return Err("app size must be positive".into());
         }
@@ -105,7 +139,11 @@ impl<'a> App<'a> {
         let defaults = [crate::control_stylesheet()];
         #[cfg(not(feature = "macros"))]
         let defaults = [];
-        let mut layout = LayoutTree::new(Cascade::new(&defaults, &self.sheets), font);
+        let mut layout = LayoutTree::with_shared_fonts(Cascade::new(&defaults, &self.sheets), font);
+        layout.set_theme_override(self.theme);
+        if let Some(sheet) = sheet {
+            layout.set_live_stylesheet(sheet);
+        }
         for (key, asset) in self.assets {
             match asset {
                 Asset::Icon(icon) => layout.set_icon(&key, Some(icon)),
@@ -131,14 +169,90 @@ impl<'a> App<'a> {
     /// Run the document with a callback after every successful presentation.
     #[cfg(feature = "desktop")]
     pub fn run_with(
-        mut self,
+        self,
         root: impl FnOnce() -> View,
-        presented: impl FnMut(&mut InputView<'a>) -> std::result::Result<crate::WindowAction, String>
+        mut presented: impl FnMut(
+            &mut InputView<'a>,
+        ) -> std::result::Result<crate::WindowAction, String>
         + 'a,
     ) -> crate::Result<()> {
-        let title = std::mem::take(&mut self.title);
-        let size = self.size;
-        let clear = self.clear;
-        crate::run_input_window_with(&title, size, self.mount(root)?, clear, presented)
+        let mut windows = self.windows::<()>()?;
+        windows.open(
+            |app| app,
+            root,
+            move |event, view, _| match event {
+                crate::InputWindowEvent::Presented => presented(view),
+                _ => Ok(crate::WindowAction::Keep),
+            },
+        )?;
+        windows.run()
+    }
+
+    /// Start one event loop. Each window inherits these settings and shares the registered assets.
+    #[cfg(feature = "desktop")]
+    pub fn windows<M: Send + 'static>(self) -> crate::Result<Windows<'a, M>> {
+        Ok(Windows {
+            defaults: self,
+            native: silvan_winit::InputWindows::new()?,
+            #[cfg(feature = "hot-reload")]
+            watches: Default::default(),
+        })
+    }
+}
+
+/// Configure retained windows before entering the native event loop.
+#[cfg(feature = "desktop")]
+pub struct Windows<'a, M: Send + 'static> {
+    defaults: App<'a>,
+    native: silvan_winit::InputWindows<'a, M>,
+    #[cfg(feature = "hot-reload")]
+    watches: crate::hot_reload::Watches<M>,
+}
+#[cfg(feature = "desktop")]
+impl<'a, M: Send + 'static> Windows<'a, M> {
+    /// Mount an independent document and return its address for callbacks and background workers.
+    pub fn open(
+        &mut self,
+        configure: impl FnOnce(App<'a>) -> App<'a>,
+        root: impl FnOnce() -> View,
+        handler: impl FnMut(
+            crate::InputWindowEvent<M>,
+            &mut InputView<'a>,
+            &crate::WindowHandle<M>,
+        ) -> Result<crate::WindowAction, String>
+        + 'a,
+    ) -> crate::Result<crate::WindowHandle<M>> {
+        let settings = configure(self.defaults.clone());
+        let (title, size, clear) = (settings.title.clone(), settings.size, settings.clear);
+        #[cfg(feature = "hot-reload")]
+        let path = settings.watch.clone();
+        #[cfg(feature = "hot-reload")]
+        let sheet = path.as_ref().and_then(|p| self.watches.initial(p));
+        #[cfg(not(feature = "hot-reload"))]
+        let sheet = None;
+        let handle = self.native.add(
+            &title,
+            size,
+            settings.mount_with_sheet(root, sheet)?,
+            clear,
+            handler,
+        );
+        #[cfg(feature = "hot-reload")]
+        if let Some(path) = path {
+            self.watches.subscribe(&path, handle.clone());
+        }
+        Ok(handle)
+    }
+    #[cfg(feature = "canvas")]
+    pub fn set_external_textures(&mut self, textures: crate::canvas::ExternalTextures) {
+        self.native.set_external_textures(textures);
+    }
+    pub fn run(self) -> crate::Result<()> {
+        #[cfg(feature = "hot-reload")]
+        {
+            self.watches.run(|| self.native.run())
+        }
+        #[cfg(not(feature = "hot-reload"))]
+        self.native.run()
     }
 }

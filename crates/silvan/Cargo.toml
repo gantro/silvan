@@ -133,3 +133,13 @@ required-features = ["desktop", "macros", "svg", "raster-text"]
 name = "vector_boxes"
 path = "../../tests/vector_boxes.rs"
 required-features = ["macros", "svg", "headless", "accessibility"]
+
+[[test]]
+name = "window_styles"
+path = "../../tests/window_styles.rs"
+required-features = ["macros"]
+
+[[example]]
+name = "editor_preview"
+path = "../../examples/editor_preview/main.rs"
+required-features = ["desktop", "macros", "raster-text", "svg", "canvas"]

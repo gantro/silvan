@@ -14,8 +14,15 @@ pub struct Rule {
     pub declarations: Vec<Declaration>,
     pub media: Vec<Media>,
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ColorScheme {
+    #[default]
+    Light,
+    Dark,
+}
 #[derive(Clone, Copy, Debug)]
 pub enum Media {
+    PrefersColorScheme(ColorScheme),
     MinWidth(f32),
     MaxWidth(f32),
     MinHeight(f32),
@@ -37,6 +44,7 @@ pub enum Test {
     State(State),
     Child,
     Descendant,
+    Adjacent,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum State {

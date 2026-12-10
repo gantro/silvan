@@ -71,6 +71,7 @@ fn test(t: &Test) -> TokenStream {
             let s = variant(s);
             quote!(Test::State(State::#s))
         }
+        Test::Adjacent => quote!(Test::Adjacent),
         Test::Child => quote!(Test::Child),
         Test::Descendant => quote!(Test::Descendant),
     }
@@ -89,6 +90,10 @@ pub(super) fn declaration(d: &Declaration) -> TokenStream {
 }
 fn rule(rule: &Rule) -> TokenStream {
     let media = rule.media.iter().map(|m| match m {
+        Media::PrefersColorScheme(c) => {
+            let c = variant(c);
+            quote!(Media::PrefersColorScheme(ColorScheme::#c))
+        }
         Media::MinWidth(n) => quote!(Media::MinWidth(#n)),
         Media::MinHeight(n) => quote!(Media::MinHeight(#n)),
         Media::MaxWidth(n) => quote!(Media::MaxWidth(#n)),

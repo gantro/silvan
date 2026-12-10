@@ -1,6 +1,9 @@
 use crate::{Document, Node};
 use silvan_schema::{Color, NodeId, css::*};
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub struct Interaction {
@@ -25,6 +28,32 @@ fn parent(doc: &Document, id: NodeId) -> Option<NodeId> {
     }
     Some(up)
 }
+fn previous_element(doc: &Document, mut id: NodeId) -> Option<NodeId> {
+    fn last(doc: &Document, id: NodeId) -> Option<NodeId> {
+        let n = doc.node(id)?;
+        if n.is_fragment() {
+            n.children().iter().rev().find_map(|&c| last(doc, c))
+        } else {
+            n.tag().map(|_| id)
+        }
+    }
+    loop {
+        let parent = doc.node(id)?.parent()?;
+        let node = doc.node(parent)?;
+        let index = node.children().iter().position(|&c| c == id)?;
+        if let Some(prev) = node.children()[..index]
+            .iter()
+            .rev()
+            .find_map(|&c| last(doc, c))
+        {
+            return Some(prev);
+        }
+        if !node.is_fragment() {
+            return None;
+        }
+        id = parent;
+    }
+}
 fn matches(doc: &Document, id: NodeId, tests: &[Test], state: Interaction) -> bool {
     let Some(node) = doc.node(id) else {
         return false;
@@ -48,6 +77,10 @@ fn matches(doc: &Document, id: NodeId, tests: &[Test], state: Interaction) -> bo
                 State::Disabled => node.attribute("disabled").is_some(),
                 State::Checked => node.attribute("checked").is_some(),
             },
+            Test::Adjacent => {
+                return previous_element(doc, id)
+                    .is_some_and(|p| matches(doc, p, &tests[i + 1..], state));
+            }
             Test::Child => {
                 return parent(doc, id).is_some_and(|p| matches(doc, p, &tests[i + 1..], state));
             }
@@ -156,6 +189,7 @@ fn variables(raw: &Vars) -> Vars {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ComputedStyle {
+    scheme: ColorScheme,
     values: HashMap<Property, Value>,
     custom: Vars,
 }
@@ -175,7 +209,10 @@ impl ComputedStyle {
     pub fn color(&self) -> Color {
         self.get(&Property::Color)
             .and_then(Value::color)
-            .unwrap_or(Color([0, 0, 0, 255]))
+            .unwrap_or(match self.scheme {
+                ColorScheme::Dark => Color([231, 236, 239, 255]),
+                ColorScheme::Light => Color([0, 0, 0, 255]),
+            })
     }
     pub(crate) fn word(&self, p: Property) -> Option<&str> {
         self.get(&p).and_then(Value::word)
@@ -217,53 +254,88 @@ fn inherited(p: &Property) -> bool {
     )
 }
 #[derive(Clone, Copy)]
-struct Entry<'a> {
-    sel: &'a Selector,
-    rule: &'a Rule,
+struct Entry {
+    sheet: usize,
+    rule: usize,
+    selector: usize,
     author: bool,
+}
+enum Sheet<'a> {
+    Static(&'a Stylesheet),
+    Live(Arc<Stylesheet>),
+}
+impl Sheet<'_> {
+    fn rules(&self) -> &[Rule] {
+        match self {
+            Self::Static(s) => &s.rules,
+            Self::Live(s) => &s.rules,
+        }
+    }
 }
 #[derive(Default)]
 pub struct Cascade<'a> {
-    entries: Vec<Entry<'a>>,
+    sheets: Vec<Sheet<'a>>,
+    defaults: usize,
+    entries: Vec<Entry>,
     generic: Vec<usize>,
-    ids: HashMap<&'a str, Vec<usize>>,
-    classes: HashMap<&'a str, Vec<usize>>,
-    tags: HashMap<&'a str, Vec<usize>>,
+    ids: HashMap<String, Vec<usize>>,
+    classes: HashMap<String, Vec<usize>>,
+    tags: HashMap<String, Vec<usize>>,
 }
 impl<'a> Cascade<'a> {
     pub fn new(defaults: &[&'a Stylesheet], authors: &[&'a Stylesheet]) -> Self {
-        let mut c = Self::default();
-        for (sheets, author) in [(defaults, false), (authors, true)] {
-            for sheet in sheets {
-                for rule in &sheet.rules {
-                    for sel in &rule.selectors {
-                        let i = c.entries.len();
-                        c.entries.push(Entry { sel, rule, author });
-                        let mut bucket = None;
-                        for part in &sel.parts {
-                            match part {
-                                Test::Id(s) => {
-                                    bucket = Some(c.ids.entry(s).or_default());
-                                    break;
-                                }
-                                Test::Class(s) => {
-                                    bucket = Some(c.classes.entry(s).or_default());
-                                    break;
-                                }
-                                Test::Tag(s) => {
-                                    bucket = Some(c.tags.entry(s).or_default());
-                                    break;
-                                }
-                                Test::Child | Test::Descendant => break,
-                                _ => {}
-                            }
-                        }
-                        bucket.unwrap_or(&mut c.generic).push(i);
+        let mut c = Self {
+            defaults: defaults.len(),
+            sheets: defaults
+                .iter()
+                .chain(authors)
+                .map(|s| Sheet::Static(s))
+                .collect(),
+            ..Default::default()
+        };
+        c.index();
+        c
+    }
+    /// Replace the final author sheet. Static rules retain their original cascade order.
+    pub fn set_live_stylesheet(&mut self, sheet: Arc<Stylesheet>) {
+        if matches!(self.sheets.last(), Some(Sheet::Live(_))) {
+            self.sheets.pop();
+        }
+        self.sheets.push(Sheet::Live(sheet));
+        self.index();
+    }
+    fn index(&mut self) {
+        self.entries.clear();
+        self.generic.clear();
+        self.ids.clear();
+        self.classes.clear();
+        self.tags.clear();
+        for (sheet, s) in self.sheets.iter().enumerate() {
+            for (rule, r) in s.rules().iter().enumerate() {
+                for (selector, sel) in r.selectors.iter().enumerate() {
+                    let i = self.entries.len();
+                    self.entries.push(Entry {
+                        sheet,
+                        rule,
+                        selector,
+                        author: sheet >= self.defaults,
+                    });
+                    let mut bucket = None;
+                    for part in &sel.parts {
+                        let (map, key) = match part {
+                            Test::Id(s) => (&mut self.ids, s),
+                            Test::Tag(s) => (&mut self.tags, s),
+                            Test::Class(s) => (&mut self.classes, s),
+                            Test::Child | Test::Descendant | Test::Adjacent => break,
+                            _ => continue,
+                        };
+                        bucket = Some(map.entry(key.clone()).or_default());
+                        break;
                     }
+                    bucket.unwrap_or(&mut self.generic).push(i);
                 }
             }
         }
-        c
     }
     fn candidates(&self, node: &Node) -> Vec<usize> {
         let mut ids = self.generic.clone();
@@ -298,13 +370,18 @@ impl<'a> Cascade<'a> {
             viewport,
             rem,
             interaction,
+            scheme,
         } = env;
         let node = doc.node(id).unwrap();
         let mut matched = Vec::new();
         if node.tag().is_some() {
             for index in self.candidates(node) {
-                let Entry { sel, rule, author } = self.entries[index];
+                let entry = self.entries[index];
+                let author = entry.author;
+                let rule = &self.sheets[entry.sheet].rules()[entry.rule];
+                let sel = &rule.selectors[entry.selector];
                 if rule.media.iter().all(|m| match *m {
+                    Media::PrefersColorScheme(s) => scheme == s,
                     Media::MinWidth(n) => viewport[0] >= n,
                     Media::MaxWidth(n) => viewport[0] <= n,
                     Media::MinHeight(n) => viewport[1] >= n,
@@ -410,7 +487,11 @@ impl<'a> Cascade<'a> {
                 *v = Value::Length(*n * font_size, Unit::Px);
             }
         }
-        ComputedStyle { values, custom }
+        ComputedStyle {
+            values,
+            custom,
+            scheme,
+        }
     }
 }
 #[derive(Clone, Copy)]
@@ -418,4 +499,5 @@ pub(crate) struct StyleEnv {
     pub viewport: [f32; 2],
     pub rem: f32,
     pub interaction: Interaction,
+    pub scheme: ColorScheme,
 }
