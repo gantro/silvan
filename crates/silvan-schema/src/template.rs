@@ -51,6 +51,7 @@ pub enum SlotKind {
     Text,
     Attribute(usize),
     Click,
+    Event(usize),
     Conditional,
     Keyed,
 }

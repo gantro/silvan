@@ -2,7 +2,14 @@
 //!
 //! Schedule frames for windows with pending work and keep surface state per window.
 
+mod input;
 mod scheduler;
+use input::DesktopInput;
+pub use input::{run_input_window, run_input_window_with};
+#[cfg(feature = "accessibility")]
+type UserEvent = accesskit_winit::Event;
+#[cfg(not(feature = "accessibility"))]
+type UserEvent = ();
 
 use scheduler::{FrameScheduler, Wake};
 use silvan_wgpu::{DisplayList, FrameStatus, RenderError, SurfaceRenderer};
@@ -44,9 +51,23 @@ pub fn run_window_with_scale(
     scene: DisplayList,
     update: impl FnMut(SceneEvent<'_>, f64) -> WindowAction,
 ) -> Result<(), RenderError> {
-    let events = EventLoop::new()?;
+    run(title, logical_size, scene, update, None)
+}
+fn run(
+    title: &str,
+    logical_size: [u32; 2],
+    scene: DisplayList,
+    update: impl FnMut(SceneEvent<'_>, f64) -> WindowAction,
+    input: Option<DesktopInput<'_>>,
+) -> Result<(), RenderError> {
+    let events = EventLoop::<UserEvent>::with_user_event().build()?;
     let mut app = App {
-        title,
+        title: title.to_owned(),
+        input,
+        #[cfg(feature = "accessibility")]
+        proxy: events.create_proxy(),
+        #[cfg(feature = "accessibility")]
+        adapter: None,
         logical_size,
         scene,
         update,
@@ -62,7 +83,12 @@ pub fn run_window_with_scale(
 }
 
 struct App<'a, F> {
-    title: &'a str,
+    title: String,
+    input: Option<DesktopInput<'a>>,
+    #[cfg(feature = "accessibility")]
+    proxy: winit::event_loop::EventLoopProxy<UserEvent>,
+    #[cfg(feature = "accessibility")]
+    adapter: Option<accesskit_winit::Adapter>,
     logical_size: [u32; 2],
     scene: DisplayList,
     update: F,
@@ -76,12 +102,32 @@ struct App<'a, F> {
 
 impl<F: FnMut(SceneEvent<'_>, f64) -> WindowAction> App<'_, F> {
     fn dispatch(&mut self, events: &ActiveEventLoop, event: SceneEvent<'_>) -> bool {
-        let scale = self
-            .window
-            .as_ref()
-            .expect("event for an active window")
-            .scale_factor();
-        match (self.update)(event, scale) {
+        let window = self.window.as_ref().expect("event for an active window");
+        let action = if let Some(input) = &mut self.input {
+            match input.dispatch(window, event) {
+                Ok(action) => {
+                    #[cfg(feature = "accessibility")]
+                    if matches!(action, WindowAction::Replace(_))
+                        && let Some(adapter) = &mut self.adapter
+                    {
+                        adapter.update_if_active(|| {
+                            input.view.accessibility_tree(window.scale_factor())
+                        });
+                    }
+                    action
+                }
+                Err(e) => {
+                    self.error = Some(e.into());
+                    WindowAction::Close
+                }
+            }
+        } else {
+            (self.update)(event, window.scale_factor())
+        };
+        self.apply(events, action)
+    }
+    fn apply(&mut self, events: &ActiveEventLoop, action: WindowAction) -> bool {
+        match action {
             WindowAction::Keep => {}
             WindowAction::Replace(scene) => {
                 self.scene = scene;
@@ -132,16 +178,59 @@ impl<F: FnMut(SceneEvent<'_>, f64) -> WindowAction> App<'_, F> {
     }
 }
 
-impl<F: FnMut(SceneEvent<'_>, f64) -> WindowAction> ApplicationHandler for App<'_, F> {
+impl<F: FnMut(SceneEvent<'_>, f64) -> WindowAction> ApplicationHandler<UserEvent> for App<'_, F> {
+    #[cfg(feature = "accessibility")]
+    fn user_event(&mut self, events: &ActiveEventLoop, event: UserEvent) {
+        let (Some(window), Some(input), Some(adapter)) =
+            (&self.window, &mut self.input, &mut self.adapter)
+        else {
+            return;
+        };
+        if window.id() != event.window_id {
+            return;
+        }
+        let action = match event.window_event {
+            accesskit_winit::WindowEvent::AccessibilityDeactivated => return,
+            accesskit_winit::WindowEvent::InitialTreeRequested => WindowAction::Keep,
+            accesskit_winit::WindowEvent::ActionRequested(request) => {
+                match input.view.accessibility_action(&request) {
+                    Ok(true) => {
+                        input.synchronize(window);
+                        WindowAction::Replace(input.view.scene(input.clear))
+                    }
+                    Ok(false) => return,
+                    Err(e) => {
+                        self.error = Some(e.into());
+                        WindowAction::Close
+                    }
+                }
+            }
+        };
+        adapter.update_if_active(|| input.view.accessibility_tree(window.scale_factor()));
+        self.apply(events, action);
+    }
     fn resumed(&mut self, events: &ActiveEventLoop) {
         if self.window.is_some() {
             return;
         }
         let attrs = Window::default_attributes()
-            .with_title(self.title)
+            .with_title(&self.title)
+            .with_visible(self.input.is_none())
             .with_inner_size(LogicalSize::new(self.logical_size[0], self.logical_size[1]));
         match events.create_window(attrs) {
             Ok(window) => {
+                if let Some(input) = &mut self.input {
+                    #[cfg(feature = "accessibility")]
+                    {
+                        self.adapter = Some(accesskit_winit::Adapter::with_event_loop_proxy(
+                            events,
+                            &window,
+                            self.proxy.clone(),
+                        ));
+                    }
+                    input.created(&window);
+                    window.set_visible(true);
+                }
                 self.window = Some(Arc::new(window));
                 self.occluded = false;
                 self.frames.invalidate();
@@ -155,6 +244,10 @@ impl<F: FnMut(SceneEvent<'_>, f64) -> WindowAction> ApplicationHandler for App<'
 
     fn suspended(&mut self, _: &ActiveEventLoop) {
         self.gpu = None;
+        #[cfg(feature = "accessibility")]
+        {
+            self.adapter = None;
+        }
         self.window = None;
         self.frames = FrameScheduler::default();
     }
@@ -162,6 +255,10 @@ impl<F: FnMut(SceneEvent<'_>, f64) -> WindowAction> ApplicationHandler for App<'
     fn window_event(&mut self, events: &ActiveEventLoop, id: WindowId, event: event::WindowEvent) {
         if self.window.as_ref().is_none_or(|window| window.id() != id) {
             return;
+        }
+        #[cfg(feature = "accessibility")]
+        if let Some(adapter) = &mut self.adapter {
+            adapter.process_event(self.window.as_ref().unwrap(), &event);
         }
         if !self.dispatch(events, SceneEvent::Window(&event)) {
             return;

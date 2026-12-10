@@ -22,10 +22,17 @@ jobs:
       - run: cargo test --locked --workspace
       - run: cargo test --locked -p silvan --no-default-features --features macros --test counter
       - run: cargo test --locked -p silvan --no-default-features --features macros --test css_layout
+      - run: cargo test --locked -p silvan --no-default-features --features macros,accessibility --test input
       - run: cargo check --locked -p silvan --no-default-features
       - run: cargo check --locked -p silvan --no-default-features --features headless
       - run: cargo check --locked -p silvan --no-default-features --features desktop,hot-reload
       - run: python tests/test_workspace.py
+      - name: Verify Windows UI Automation
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          cargo build --locked -p silvan --example input_gallery
+          ./tests/input_uia.ps1
       - name: Install software Vulkan and a virtual display
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers xvfb xauth libxkbcommon-x11-0
@@ -41,3 +48,5 @@ jobs:
           xvfb-run -a cargo run --locked -p silvan --example counter -- --smoke
           cargo test --locked -p silvan --no-default-features --features macros,headless,raster-text --test css_layout
           xvfb-run -a cargo run --locked -p silvan --example gallery -- --smoke
+          cargo test --locked -p silvan --no-default-features --features macros,accessibility,headless,raster-text --test input
+          xvfb-run -a cargo run --locked -p silvan --example input_gallery -- --smoke

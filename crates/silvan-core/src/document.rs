@@ -1,3 +1,4 @@
+use crate::events::{DomEvent, EventData, Listener, Phase};
 use crate::reactive::{Effect, Queue, Update, untracked};
 use silvan_schema::{
     NodeId,
@@ -25,6 +26,7 @@ type Handler = Box<dyn FnMut(ClickEvent)>;
 pub enum Binding {
     Value(Box<dyn Fn() -> String>),
     Click(Handler),
+    Event(Box<dyn FnMut(&mut DomEvent)>),
     Children(Update),
 }
 
@@ -35,6 +37,10 @@ impl Binding {
 
     pub fn click(handler: impl FnMut(ClickEvent) + 'static) -> Self {
         Self::Click(Box::new(handler))
+    }
+
+    pub fn event(handler: impl FnMut(&mut DomEvent) + 'static) -> Self {
+        Self::Event(Box::new(handler))
     }
 
     pub fn conditional(
@@ -160,6 +166,7 @@ pub struct Document {
     nodes: SlotMap<DefaultKey, Node>,
     effects: HashMap<NodeId, Vec<Rc<Effect>>>,
     handlers: HashMap<NodeId, Handler>,
+    listeners: HashMap<NodeId, Vec<Listener>>,
     pending: Rc<Queue>,
 }
 
@@ -174,6 +181,7 @@ impl Default for Document {
             nodes: SlotMap::new(),
             effects: HashMap::new(),
             handlers: HashMap::new(),
+            listeners: HashMap::new(),
             pending: Rc::default(),
         }
     }
@@ -237,6 +245,10 @@ impl Document {
                     mount.doc.handlers.insert(id, handler);
                     continue;
                 }
+                (SlotKind::Event(i), Binding::Event(handler)) => {
+                    mount.doc.listen(id, strings[i], false, handler);
+                    continue;
+                }
                 (SlotKind::Text, Binding::Value(read)) => Box::new(move |doc, id| {
                     let node = doc.node_mut(id).unwrap();
                     let value = read();
@@ -286,22 +298,105 @@ impl Document {
 
     /// Dispatch from the target up through its ancestors, then apply the batch of signal writes.
     pub fn click(&mut self, target: NodeId) -> Vec<NodeId> {
-        let mut current = Some(target);
-        while let Some(current_target) = current {
-            let Some(node) = self.node(current_target) else {
-                return Vec::new();
-            };
-            current = node.parent;
-            if let Some(handler) = self.handlers.get_mut(&current_target) {
-                handler(ClickEvent {
-                    target,
-                    current_target,
-                });
-            }
-        }
+        self.dispatch(target, "click", EventData::None);
         self.flush()
     }
 
+    pub fn listen(
+        &mut self,
+        target: NodeId,
+        kind: &'static str,
+        capture: bool,
+        handler: impl FnMut(&mut DomEvent) + 'static,
+    ) -> bool {
+        if self.node(target).is_none() {
+            return false;
+        }
+        self.listeners.entry(target).or_default().push(Listener {
+            kind,
+            capture,
+            handler: Box::new(handler),
+        });
+        true
+    }
+    /// Deliver an event synchronously. Returns whether the target's default action may run.
+    pub fn dispatch(&mut self, target: NodeId, kind: &'static str, data: EventData) -> bool {
+        if self.node(target).is_none() {
+            return false;
+        }
+        let path: Vec<_> =
+            std::iter::successors(Some(target), |&id| self.node(id)?.parent()).collect();
+        let mut event = DomEvent {
+            kind,
+            target,
+            current_target: target,
+            phase: Phase::Target,
+            data,
+            prevented: false,
+            stopped: false,
+        };
+        for (&id, capture) in path
+            .iter()
+            .rev()
+            .map(|id| (id, true))
+            .chain(path.iter().map(|id| (id, false)))
+        {
+            if event.stopped && event.current_target != id {
+                break;
+            }
+            event.current_target = id;
+            event.phase = if id == target {
+                Phase::Target
+            } else if capture {
+                Phase::Capture
+            } else {
+                Phase::Bubble
+            };
+            if let Some(listeners) = self.listeners.get_mut(&id) {
+                for listener in listeners
+                    .iter_mut()
+                    .filter(|l| l.kind == kind && l.capture == capture)
+                {
+                    (listener.handler)(&mut event);
+                }
+            }
+            if !capture
+                && kind == "click"
+                && let Some(handler) = self.handlers.get_mut(&id)
+            {
+                handler(ClickEvent {
+                    target,
+                    current_target: id,
+                });
+            }
+        }
+        !event.prevented
+    }
+    pub(crate) fn set_attr(&mut self, id: NodeId, name: &'static str, value: Option<String>) {
+        if let Some(node) = self.node_mut(id) {
+            if let Some(value) = value {
+                node.attributes.insert(name, Cow::Owned(value));
+            } else {
+                node.attributes.remove(name);
+            }
+        }
+    }
+    pub fn subtree(&self, root: NodeId) -> Vec<NodeId> {
+        let mut result = vec![];
+        let mut stack = vec![root];
+        while let Some(id) = stack.pop() {
+            if let Some(n) = self.node(id) {
+                result.push(id);
+                stack.extend(n.children.iter().rev().copied());
+            }
+        }
+        result
+    }
+    pub fn find_id(&self, root: NodeId, name: &str) -> Option<NodeId> {
+        self.subtree(root)
+            .into_iter()
+            .find(|&id| self.node(id).unwrap().attribute("id") == Some(name))
+    }
     /// Remove a subtree, dropping its subscriptions and handlers and invalidating every ID.
     pub fn unmount(&mut self, root: NodeId) -> bool {
         let Some(node) = self.node(root) else {
@@ -321,6 +416,7 @@ impl Document {
         let mut stack = vec![root];
         while let Some(id) = stack.pop() {
             self.handlers.remove(&id);
+            self.listeners.remove(&id);
             self.effects.remove(&id);
             let node = self.nodes.remove(id.key_for(self.id).unwrap()).unwrap();
             stack.extend(node.children);

@@ -23,6 +23,7 @@ pub struct Html {
 pub enum SlotExpression {
     Value(Expr),
     Click(Expr),
+    Event(Expr),
     Conditional { condition: Expr, body: Block },
     Keyed { key: Pat, keys: Expr, body: Block },
 }
@@ -139,7 +140,26 @@ impl Builder {
                 input.parse::<Token![:]>()?;
                 key.push(':');
                 key.push_str(&name(input)?);
-                if key != "on:click" {
+                if !matches!(
+                    key.as_str(),
+                    "on:click"
+                        | "on:input"
+                        | "on:beforeinput"
+                        | "on:change"
+                        | "on:focus"
+                        | "on:blur"
+                        | "on:keydown"
+                        | "on:keyup"
+                        | "on:pointerdown"
+                        | "on:pointerup"
+                        | "on:pointermove"
+                        | "on:pointercancel"
+                        | "on:cancel"
+                        | "on:close"
+                        | "on:compositionstart"
+                        | "on:compositionupdate"
+                        | "on:compositionend"
+                ) {
                     return Err(syn::Error::new(
                         span,
                         format!("unsupported event binding `{key}`"),
@@ -153,7 +173,14 @@ impl Builder {
                 ));
             }
             input.parse::<Token![=]>()?;
-            if event {
+            if event && key != "on:click" {
+                let name = self.intern(key[3..].to_owned());
+                self.slot(
+                    node,
+                    SlotKind::Event(name),
+                    SlotExpression::Event(expression(input)?),
+                );
+            } else if event {
                 self.slot(
                     node,
                     SlotKind::Click,

@@ -1,0 +1,226 @@
+use crate::{SceneEvent, WindowAction, run};
+use silvan_core::{Color, InputEvent, InputView, Modifiers, Pointer, PointerPhase};
+use silvan_wgpu::RenderError;
+use winit::{
+    dpi::{LogicalPosition, LogicalSize},
+    event::{ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent},
+    keyboard::{Key, ModifiersState, NamedKey},
+    window::Window,
+};
+
+pub fn run_input_window(
+    title: &str,
+    size: [u32; 2],
+    view: InputView<'_>,
+    clear: Color,
+) -> Result<(), RenderError> {
+    run_input_window_with(title, size, view, clear, |_| Ok(WindowAction::Keep))
+}
+/// As above, with a callback after each successful presentation (e.g. a smoke test).
+pub fn run_input_window_with<'a>(
+    title: &str,
+    size: [u32; 2],
+    view: InputView<'a>,
+    clear: Color,
+    presented: impl FnMut(&mut InputView<'a>) -> Result<WindowAction, String> + 'a,
+) -> Result<(), RenderError> {
+    let scene = view.scene(clear);
+    let input = DesktopInput {
+        view,
+        clear,
+        presented: Box::new(presented),
+        cursor: None,
+        modifiers: ModifiersState::empty(),
+        clipboard: None,
+        ime_focus: None,
+    };
+    run(title, size, scene, |_, _| WindowAction::Keep, Some(input))
+}
+type Presented<'a> = Box<dyn FnMut(&mut InputView<'a>) -> Result<WindowAction, String> + 'a>;
+pub(super) struct DesktopInput<'a> {
+    pub view: InputView<'a>,
+    pub clear: Color,
+    presented: Presented<'a>,
+    cursor: Option<[f64; 2]>,
+    modifiers: ModifiersState,
+    clipboard: Option<arboard::Clipboard>,
+    ime_focus: Option<silvan_core::NodeId>,
+}
+impl DesktopInput<'_> {
+    fn clipboard(&mut self) -> Option<&mut arboard::Clipboard> {
+        if self.clipboard.is_none() {
+            self.clipboard = arboard::Clipboard::new().ok();
+        }
+        self.clipboard.as_mut()
+    }
+    pub fn synchronize(&mut self, window: &Window) {
+        let area = self.view.ime_area();
+        let focus = self.view.focused().filter(|_| self.view.accepts_ime());
+        if self.ime_focus != focus {
+            if self.ime_focus.is_some() {
+                window.set_ime_allowed(false);
+            }
+            if focus.is_some() {
+                window.set_ime_allowed(true);
+            }
+            self.ime_focus = focus;
+        }
+        if let Some(r) = area {
+            window.set_ime_cursor_area(
+                LogicalPosition::new(f64::from(r.x), f64::from(r.y)),
+                LogicalSize::new(f64::from(r.width), f64::from(r.height)),
+            );
+        }
+    }
+    pub fn created(&mut self, window: &Window) {
+        self.ime_focus = None;
+        self.synchronize(window);
+    }
+    pub fn dispatch(
+        &mut self,
+        window: &Window,
+        event: SceneEvent<'_>,
+    ) -> Result<WindowAction, String> {
+        let SceneEvent::Window(event) = event else {
+            let action = (self.presented)(&mut self.view)?;
+            if matches!(action, WindowAction::Replace(_)) {
+                self.synchronize(window);
+            }
+            return Ok(action);
+        };
+        let scale = window.scale_factor();
+        let logical = |p: [f64; 2]| p.map(|n| (n / scale) as f32);
+        let event = match event {
+            WindowEvent::Focused(true) => InputEvent::WindowFocus,
+            WindowEvent::Focused(false) => {
+                self.modifiers = ModifiersState::empty();
+                self.cursor = None;
+                InputEvent::WindowBlur
+            }
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                let s = window.inner_size();
+                InputEvent::Resize(logical([s.width.into(), s.height.into()]))
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                self.cursor = Some([position.x, position.y]);
+                InputEvent::Pointer {
+                    pointer: Pointer::Mouse,
+                    phase: PointerPhase::Move,
+                    position: logical([position.x, position.y]),
+                }
+            }
+            WindowEvent::CursorLeft { .. } => {
+                self.cursor = None;
+                InputEvent::Leave
+            }
+            WindowEvent::MouseInput {
+                button: MouseButton::Left,
+                state: ElementState::Released,
+                ..
+            } if self.cursor.is_none() => InputEvent::Pointer {
+                pointer: Pointer::Mouse,
+                phase: PointerPhase::Cancel,
+                position: [0.; 2],
+            },
+            WindowEvent::MouseInput {
+                button: MouseButton::Left,
+                state,
+                ..
+            } => {
+                let Some(p) = self.cursor else {
+                    return Ok(WindowAction::Keep);
+                };
+                InputEvent::Pointer {
+                    pointer: Pointer::Mouse,
+                    phase: if *state == ElementState::Pressed {
+                        PointerPhase::Down
+                    } else {
+                        PointerPhase::Up
+                    },
+                    position: logical(p),
+                }
+            }
+            WindowEvent::Touch(t) => InputEvent::Pointer {
+                pointer: Pointer::Touch(t.id),
+                position: logical([t.location.x, t.location.y]),
+                phase: match t.phase {
+                    TouchPhase::Started => PointerPhase::Down,
+                    TouchPhase::Moved => PointerPhase::Move,
+                    TouchPhase::Ended => PointerPhase::Up,
+                    TouchPhase::Cancelled => PointerPhase::Cancel,
+                },
+            },
+            WindowEvent::MouseWheel { delta, .. } => {
+                let Some(p) = self.cursor else {
+                    return Ok(WindowAction::Keep);
+                };
+                InputEvent::Scroll {
+                    position: logical(p),
+                    delta: match delta {
+                        MouseScrollDelta::LineDelta(x, y) => [-x * 36., -y * 36.],
+                        MouseScrollDelta::PixelDelta(d) => logical([-d.x, -d.y]),
+                    },
+                }
+            }
+            WindowEvent::ModifiersChanged(m) => {
+                self.modifiers = m.state();
+                return Ok(WindowAction::Keep);
+            }
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } => {
+                let key = match &event.logical_key {
+                    Key::Named(NamedKey::Space) => " ".into(),
+                    Key::Named(n) => format!("{n:?}"),
+                    Key::Character(c) => c.to_string(),
+                    _ => return Ok(WindowAction::Keep),
+                };
+                let shortcut = if cfg!(target_os = "macos") {
+                    self.modifiers.super_key()
+                } else {
+                    self.modifiers.control_key() && !self.modifiers.alt_key()
+                };
+                let modifiers = Modifiers {
+                    shortcut,
+                    shift: self.modifiers.shift_key(),
+                    alt: self.modifiers.alt_key(),
+                };
+                let pressed = event.state == ElementState::Pressed;
+                let text = if pressed
+                    && shortcut
+                    && key.eq_ignore_ascii_case("v")
+                    && self.view.accepts_ime()
+                {
+                    self.clipboard().and_then(|c| c.get_text().ok())
+                } else {
+                    event.text.as_ref().map(ToString::to_string)
+                };
+                InputEvent::Key {
+                    key,
+                    pressed,
+                    repeat: event.repeat,
+                    modifiers,
+                    text,
+                }
+            }
+            WindowEvent::Ime(Ime::Commit(text)) => InputEvent::Commit(text.clone()),
+            WindowEvent::Ime(Ime::Preedit(text, cursor)) => {
+                InputEvent::Preedit(text.clone(), *cursor)
+            }
+            WindowEvent::Ime(Ime::Disabled) => InputEvent::CancelIme,
+            _ => return Ok(WindowAction::Keep),
+        };
+        if self.view.handle(event)? {
+            if let Some(text) = self.view.pending_clipboard_text().map(str::to_owned) {
+                let written = self.clipboard().is_some_and(|c| c.set_text(text).is_ok());
+                self.view.finish_clipboard_write(written)?;
+            }
+            self.synchronize(window);
+            Ok(WindowAction::Replace(self.view.scene(self.clear)))
+        } else {
+            Ok(WindowAction::Keep)
+        }
+    }
+}

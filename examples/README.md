@@ -1,5 +1,15 @@
 # Application examples
 
+## Input gallery
+
+Edit a field notebook entry using text, a checkbox, grouped radios, a slider and a select popup. Open **Preview observation** with the mouse, a touch or the keyboard. Escape closes it and returns focus to its opener.
+
+```sh
+cargo run --locked -p silvan --example input_gallery
+```
+
+Append `-- --smoke` for a self-closing edit and dialog presentation check. See the [native controls guide](../docs/input.md) for the event API, supported keys, IME and screen-reader checks.
+
 ## CSS gallery
 
 Run the gallery, click **Reverse order** to change the flex layout, and resize the window to exercise the grid and viewport rules. Scroll inside the sample panel to see remaining wheel movement pass to the page.

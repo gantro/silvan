@@ -1,0 +1,753 @@
+//! Window-independent interaction with the mounted, styled document.
+use crate::{
+    Document, EventData, Interaction, LayoutTree, Modifiers, NodeId, Pointer, PointerPhase,
+};
+use silvan_schema::{Color, DisplayList, PaintCommand, Rect, TextRenderMode};
+use silvan_text::editor::Editor;
+use std::collections::HashMap;
+#[cfg(feature = "accessibility")]
+mod accessibility;
+mod keyboard;
+mod paint;
+mod pointer;
+
+#[derive(Debug, Clone)]
+pub enum InputEvent {
+    Pointer {
+        pointer: Pointer,
+        phase: PointerPhase,
+        position: [f32; 2],
+    },
+    Leave,
+    Scroll {
+        position: [f32; 2],
+        delta: [f32; 2],
+    },
+    /// Logical key name and optional platform-produced text. For shortcut+V, text is the clipboard.
+    Key {
+        key: String,
+        pressed: bool,
+        repeat: bool,
+        modifiers: Modifiers,
+        text: Option<String>,
+    },
+    Commit(String),
+    Preedit(String, Option<(usize, usize)>),
+    CancelIme,
+    WindowFocus,
+    WindowBlur,
+    Resize([f32; 2]),
+}
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum Widget {
+    Button,
+    Text,
+    Multiline,
+    Check,
+    Radio,
+    Range,
+    Select,
+    Other,
+}
+
+#[derive(Clone, Copy)]
+struct Capture {
+    pointer: Pointer,
+    target: NodeId,
+    option: Option<NodeId>,
+    initial_range: Option<f64>,
+    origin: [f32; 2],
+    last: [f32; 2],
+    panning: bool,
+}
+struct ClipboardWrite {
+    text: String,
+    cut: Option<(NodeId, std::ops::Range<usize>)>,
+}
+#[derive(Default)]
+struct Visual {
+    commands: Vec<PaintCommand>,
+    stops: Vec<(usize, Rect)>,
+    caret: Option<Rect>,
+}
+
+/// One window's controls, focus, editor state and logical layout.
+pub struct InputView<'a> {
+    pub document: Document,
+    pub root: NodeId,
+    pub layout: LayoutTree<'a>,
+    viewport: [f32; 2],
+    mode: TextRenderMode,
+    state: Interaction,
+    capture: Option<Capture>,
+    space_down: Option<NodeId>,
+    dialogs: Vec<(NodeId, Option<NodeId>)>,
+    popup: Option<NodeId>,
+    highlight: Option<NodeId>,
+    editors: HashMap<NodeId, Editor>,
+    focus_value: Option<String>,
+    restore_focus: Option<NodeId>,
+    clipboard: Option<ClipboardWrite>,
+    #[cfg(feature = "accessibility")]
+    semantics: accessibility::SemanticIds,
+    visuals: HashMap<NodeId, Visual>,
+    options: Vec<(NodeId, Rect, Vec<PaintCommand>)>,
+}
+impl<'a> InputView<'a> {
+    pub fn new(
+        document: Document,
+        root: NodeId,
+        layout: LayoutTree<'a>,
+        viewport: [f32; 2],
+        mode: TextRenderMode,
+    ) -> Result<Self, String> {
+        let mut view = Self {
+            document,
+            root,
+            layout,
+            viewport,
+            mode,
+            state: Interaction::default(),
+            capture: None,
+            space_down: None,
+            dialogs: vec![],
+            popup: None,
+            highlight: None,
+            editors: HashMap::new(),
+            focus_value: None,
+            restore_focus: None,
+            clipboard: None,
+            #[cfg(feature = "accessibility")]
+            semantics: Default::default(),
+            visuals: HashMap::new(),
+            options: vec![],
+        };
+        view.refresh()?;
+        Ok(view)
+    }
+    pub fn focused(&self) -> Option<NodeId> {
+        self.state.focused
+    }
+    pub fn captured(&self) -> Option<NodeId> {
+        self.capture.map(|c| c.target)
+    }
+    pub fn modal(&self) -> Option<NodeId> {
+        self.dialogs.last().map(|p| p.0)
+    }
+    pub fn editor(&self, id: NodeId) -> Option<&Editor> {
+        self.editors.get(&id)
+    }
+    pub fn accepts_ime(&self) -> bool {
+        self.focused()
+            .is_some_and(|id| self.editors.contains_key(&id) && self.attr(id, "readonly").is_none())
+    }
+    pub fn ime_area(&self) -> Option<Rect> {
+        let id = self.focused()?;
+        if self.attr(id, "readonly").is_some() {
+            return None;
+        }
+        self.visuals.get(&id)?.caret
+    }
+    /// Text to write to the platform clipboard after a copy or cut key event.
+    pub fn pending_clipboard_text(&self) -> Option<&str> {
+        self.clipboard.as_ref().map(|request| request.text.as_str())
+    }
+    /// Finish a clipboard transfer. A failed write leaves the selection intact.
+    pub fn finish_clipboard_write(&mut self, written: bool) -> Result<(), String> {
+        if let Some(request) = self.clipboard.take()
+            && written
+            && let Some((id, selection)) = request.cut
+            && self.focused() == Some(id)
+            && let Some(editor) = self.editors.get(&id)
+            && editor.selection() == selection
+            && editor.selected_text() == request.text
+        {
+            self.edit(id, |editor| editor.replace(""));
+            self.refresh()?;
+        }
+        Ok(())
+    }
+    fn attr(&self, id: NodeId, name: &str) -> Option<&str> {
+        self.document.node(id)?.attribute(name)
+    }
+    fn tag(&self, id: NodeId) -> Option<&'static str> {
+        self.document.node(id)?.tag()
+    }
+    fn widget(&self, id: NodeId) -> Widget {
+        match self.tag(id) {
+            Some("input") => match self.attr(id, "type") {
+                Some("checkbox") => Widget::Check,
+                Some("radio") => Widget::Radio,
+                Some("range") => Widget::Range,
+                Some("button") => Widget::Button,
+                Some("hidden") => Widget::Other,
+                _ => Widget::Text,
+            },
+            Some("textarea") => Widget::Multiline,
+            Some("button") => Widget::Button,
+            Some("select") => Widget::Select,
+            _ => Widget::Other,
+        }
+    }
+    fn text_content(&self, id: NodeId) -> String {
+        self.document
+            .subtree(id)
+            .iter()
+            .filter_map(|&n| self.document.node(n)?.text())
+            .collect::<Vec<_>>()
+            .join("")
+    }
+    fn inside(&self, root: NodeId, id: NodeId) -> bool {
+        std::iter::successors(Some(id), |&n| self.document.node(n)?.parent()).any(|n| n == root)
+    }
+    fn eligible(&self, id: NodeId) -> bool {
+        self.document.node(id).is_some()
+            && self.layout.bounds(id).is_some()
+            && self.attr(id, "disabled").is_none()
+            && self.modal().is_none_or(|m| self.inside(m, id))
+    }
+    fn focusable(&self, id: NodeId) -> bool {
+        self.eligible(id)
+            && (self.widget(id) != Widget::Other
+                || self.attr(id, "tabindex").is_some()
+                || self.modal() == Some(id))
+    }
+    fn radio_group(&self, id: NodeId) -> Vec<NodeId> {
+        let Some(name) = self.attr(id, "name").filter(|s| !s.is_empty()) else {
+            return vec![id];
+        };
+        self.document
+            .subtree(self.modal().unwrap_or(self.root))
+            .into_iter()
+            .filter(|&o| {
+                self.widget(o) == Widget::Radio
+                    && self.eligible(o)
+                    && self.attr(o, "name") == Some(name)
+                    && self.form_owner(o) == self.form_owner(id)
+            })
+            .collect()
+    }
+    fn radio_stop(&self, id: NodeId) -> bool {
+        if self.widget(id) != Widget::Radio {
+            return true;
+        }
+        let group = self.radio_group(id);
+        let active = group
+            .iter()
+            .find(|&&r| self.attr(r, "checked").is_some())
+            .or(group.first());
+        active == Some(&id)
+    }
+    fn tabs(&self) -> Vec<NodeId> {
+        let mut list: Vec<_> = self
+            .document
+            .subtree(self.modal().unwrap_or(self.root))
+            .into_iter()
+            .filter(|&id| {
+                self.focusable(id)
+                    && Some(id) != self.modal()
+                    && self.tabindex(id) >= 0
+                    && self.radio_stop(id)
+            })
+            .collect();
+        list.sort_by_key(|&id| {
+            let t = self.tabindex(id);
+            if t > 0 { t as u32 } else { u32::MAX }
+        });
+        list
+    }
+    fn tabindex(&self, id: NodeId) -> i32 {
+        self.attr(id, "tabindex")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0)
+    }
+    fn focus(&mut self, target: Option<NodeId>) {
+        let target = target.filter(|&id| self.focusable(id));
+        if target == self.focused() {
+            return;
+        }
+        if let Some(old) = self.state.focused.take() {
+            self.cancel_composition(old);
+            if let Some(e) = self.editors.get(&old) {
+                let value = e.value().to_owned();
+                if self.focus_value.as_ref() != Some(&value) {
+                    self.document
+                        .dispatch(old, "change", EventData::Value(value));
+                }
+            }
+            self.document.dispatch(old, "blur", EventData::None);
+        }
+        if self.space_down.take().is_some() {
+            self.state.active = None;
+        }
+        self.popup = None;
+        self.state.focused = target;
+        self.focus_value = target
+            .and_then(|id| self.editors.get(&id))
+            .map(|e| e.value().to_owned());
+        if let Some(id) = target {
+            self.layout.reveal(id);
+            self.document.dispatch(id, "focus", EventData::None);
+        }
+    }
+    fn traverse(&mut self, backwards: bool) {
+        let tabs = self.tabs();
+        let n = tabs.len();
+        if n == 0 {
+            self.focus(self.modal());
+            return;
+        }
+        let current = tabs.iter().position(|&id| Some(id) == self.focused());
+        let next = if backwards {
+            current.map_or(n - 1, |i| (i + n - 1) % n)
+        } else {
+            current.map_or(0, |i| (i + 1) % n)
+        };
+        self.focus(Some(tabs[next]));
+    }
+    /// Flush bindings, reconcile control state and rebuild the current scene geometry.
+    pub fn refresh(&mut self) -> Result<(), String> {
+        loop {
+            self.document.flush();
+            let before = self.state;
+            let restore = self.dialogs.last().and_then(|p| p.1);
+            let old_modal = self.modal();
+            self.dialogs.retain(|(id, _)| {
+                self.document
+                    .node(*id)
+                    .and_then(|n| n.attribute("open"))
+                    .is_some()
+            });
+            self.layout.modal = self.modal();
+            self.layout
+                .update(&self.document, self.root, self.viewport, self.state)?;
+            if let Some(modal) = self.modal()
+                && self.layout.bounds(modal).is_none()
+            {
+                self.dialogs.pop();
+                self.document.set_attr(modal, "open", None);
+                self.focus(restore);
+                continue;
+            }
+            if old_modal != self.modal() {
+                self.focus(restore);
+            }
+            if self.focused().is_some_and(|id| !self.focusable(id)) {
+                self.focus(None);
+            }
+            if self.capture.is_some_and(|c| !self.eligible(c.target)) {
+                self.cancel_capture();
+            }
+            if self.state.hovered.is_some_and(|id| !self.eligible(id)) {
+                self.state.hovered = None;
+            }
+            if self.state == before {
+                break;
+            }
+        }
+        if let Some(select) = self.popup {
+            if self.widget(select) != Widget::Select || !self.focusable(select) {
+                self.popup = None;
+            } else if self
+                .highlight
+                .is_none_or(|o| !self.options_for(select).contains(&o))
+            {
+                self.highlight = self.selected(select);
+            }
+        }
+        let mut previous = std::mem::take(&mut self.editors);
+        for id in self.document.subtree(self.root) {
+            if !matches!(self.widget(id), Widget::Text | Widget::Multiline) {
+                continue;
+            }
+            let value = self
+                .attr(id, "value")
+                .map(str::to_owned)
+                .unwrap_or_else(|| self.text_content(id));
+            let value = self.field_text(id, &value);
+            let editor = previous
+                .remove(&id)
+                .filter(|e| e.value() == value)
+                .unwrap_or_else(|| Editor::new(value));
+            self.editors.insert(id, editor);
+        }
+        #[cfg(feature = "accessibility")]
+        self.semantics
+            .sync(&self.document, self.root, &self.editors);
+        self.rebuild_visuals()
+    }
+    pub fn scene(&self, clear: Color) -> DisplayList {
+        let mut scene = self.layout.paint_controls(clear, self.mode, |id, _, out| {
+            if let Some(v) = self.visuals.get(&id) {
+                out.extend(v.commands.iter().cloned());
+            }
+        });
+        for (_, _, commands) in &self.options {
+            scene.commands.extend(commands.iter().cloned());
+        }
+        scene
+    }
+    pub fn focus_node(&mut self, id: NodeId) -> Result<bool, String> {
+        if !self.focusable(id) {
+            return Ok(false);
+        }
+        self.focus(Some(id));
+        self.refresh()?;
+        Ok(true)
+    }
+    pub fn show_modal(&mut self, id: NodeId) -> Result<bool, String> {
+        if !self.inside(self.root, id)
+            || self.tag(id) != Some("dialog")
+            || self.dialogs.iter().any(|(d, _)| *d == id)
+        {
+            return Ok(false);
+        }
+        self.cancel_capture();
+        self.dialogs.push((id, self.focused()));
+        self.document.set_attr(id, "open", Some(String::new()));
+        self.refresh()?;
+        if self.modal() != Some(id) {
+            return Ok(false);
+        }
+        let first = self.tabs().first().copied().unwrap_or(id);
+        self.focus(Some(first));
+        self.refresh()?;
+        Ok(true)
+    }
+    pub fn close_modal(&mut self) -> Result<bool, String> {
+        let Some((id, restore)) = self.dialogs.pop() else {
+            return Ok(false);
+        };
+        self.document.set_attr(id, "open", None);
+        self.layout.modal = self.modal();
+        self.document.dispatch(id, "close", EventData::None);
+        self.focus(restore.filter(|&n| self.eligible(n)));
+        self.refresh()?;
+        Ok(true)
+    }
+    fn options_for(&self, id: NodeId) -> Vec<NodeId> {
+        self.document
+            .subtree(id)
+            .into_iter()
+            .filter(|&n| self.tag(n) == Some("option"))
+            .collect()
+    }
+    fn option_value(&self, id: NodeId) -> String {
+        self.attr(id, "value")
+            .map(str::to_owned)
+            .unwrap_or_else(|| self.text_content(id))
+    }
+    fn selected(&self, id: NodeId) -> Option<NodeId> {
+        let options = self.options_for(id);
+        options
+            .iter()
+            .copied()
+            .find(|&o| self.attr(id, "value") == Some(&self.option_value(o)))
+            .or_else(|| {
+                options
+                    .iter()
+                    .copied()
+                    .find(|&o| self.attr(o, "selected").is_some())
+            })
+            .or_else(|| options.first().copied())
+    }
+    fn open_select(&mut self, id: NodeId) {
+        self.highlight = self.selected(id);
+        self.popup = Some(id);
+    }
+    fn scroll_options(&mut self, select: NodeId, steps: isize) {
+        let options: Vec<_> = self
+            .options_for(select)
+            .into_iter()
+            .filter(|&o| self.attr(o, "disabled").is_none())
+            .collect();
+        if !options.is_empty() {
+            let index = options
+                .iter()
+                .position(|&o| Some(o) == self.highlight)
+                .unwrap_or(0);
+            self.highlight =
+                Some(options[index.saturating_add_signed(steps).min(options.len() - 1)]);
+        }
+    }
+    fn select(&mut self, id: NodeId, opt: NodeId) {
+        if self.attr(opt, "disabled").is_some() {
+            return;
+        }
+        let value = self.option_value(opt);
+        self.popup = None;
+        if self.selected(id) == Some(opt) {
+            return;
+        }
+        for other in self.options_for(id) {
+            self.document
+                .set_attr(other, "selected", (other == opt).then(String::new));
+        }
+        self.set_value(id, value, true);
+    }
+    fn set_value(&mut self, id: NodeId, value: String, change: bool) {
+        if self.attr(id, "value") == Some(&value) {
+            return;
+        }
+        self.document.set_attr(id, "value", Some(value.clone()));
+        self.document
+            .dispatch(id, "input", EventData::Value(value.clone()));
+        if change {
+            self.document
+                .dispatch(id, "change", EventData::Value(value));
+        }
+    }
+    fn range(&self, id: NodeId) -> (f64, f64, f64, f64) {
+        let num = |name: &str, default: f64| {
+            self.attr(id, name)
+                .and_then(|v| v.parse::<f64>().ok())
+                .filter(|v| v.is_finite())
+                .unwrap_or(default)
+        };
+        let min = num("min", 0.);
+        let max = num("max", 100.).max(min);
+        let step = num("step", 1.);
+        let step = if step > 0. { step } else { 1. };
+        (
+            min,
+            max,
+            step,
+            num("value", min + (max - min) / 2.).clamp(min, max),
+        )
+    }
+    fn set_range(&mut self, id: NodeId, n: f64, change: bool) {
+        let (min, max, step, _) = self.range(id);
+        let value = (min + ((n - min) / step).round() * step).clamp(min, max);
+        if value.is_finite() {
+            self.set_value(id, value.to_string(), change);
+        }
+    }
+    fn toggle(&mut self, id: NodeId) {
+        let radio = self.widget(id) == Widget::Radio;
+        let checked = self.attr(id, "checked").is_some();
+        if radio && checked {
+            return;
+        }
+        if radio
+            && let Some(name) = self
+                .attr(id, "name")
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        {
+            let scope = self.form_owner(id);
+            for other in self.document.subtree(self.root) {
+                if other != id
+                    && self.widget(other) == Widget::Radio
+                    && self.attr(other, "name") == Some(&name)
+                    && self.form_owner(other) == scope
+                {
+                    self.document.set_attr(other, "checked", None);
+                }
+            }
+        }
+        self.document
+            .set_attr(id, "checked", (!checked).then(String::new));
+        let data = EventData::Value((!checked).to_string());
+        self.document.dispatch(id, "input", data.clone());
+        self.document.dispatch(id, "change", data);
+    }
+    fn form_owner(&self, id: NodeId) -> Option<NodeId> {
+        std::iter::successors(Some(id), |&n| self.document.node(n)?.parent())
+            .find(|&n| self.tag(n) == Some("form"))
+    }
+    fn activate(&mut self, id: NodeId) -> Result<(), String> {
+        self.activate_from(id, id)
+    }
+    fn activate_from(&mut self, id: NodeId, source: NodeId) -> Result<(), String> {
+        if !self.eligible(id) || !self.document.dispatch(source, "click", EventData::None) {
+            return Ok(());
+        }
+        if !self.inside(id, source) && !self.document.dispatch(id, "click", EventData::None) {
+            return Ok(());
+        }
+        match self.widget(id) {
+            Widget::Check | Widget::Radio => self.toggle(id),
+            Widget::Select => {
+                if self.popup == Some(id) {
+                    if let Some(opt) = self.highlight {
+                        self.select(id, opt);
+                    }
+                    self.popup = None;
+                } else {
+                    self.open_select(id);
+                }
+            }
+            Widget::Button => match self.attr(id, "command") {
+                Some("show-modal") => {
+                    if let Some(d) = self
+                        .attr(id, "commandfor")
+                        .and_then(|v| self.document.find_id(self.root, v))
+                    {
+                        self.show_modal(d)?;
+                    }
+                }
+                Some("close") => {
+                    self.close_modal()?;
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+        Ok(())
+    }
+    fn cancel_composition(&mut self, id: NodeId) {
+        if let Some(e) = self.editors.get_mut(&id)
+            && e.composing()
+        {
+            e.cancel_preedit();
+            self.document
+                .dispatch(id, "compositionend", EventData::Value(String::new()));
+        }
+    }
+    fn edit(&mut self, id: NodeId, operation: impl FnOnce(&mut Editor)) {
+        if self.attr(id, "readonly").is_some() {
+            return;
+        }
+        let mut next = self.editors[&id].clone();
+        operation(&mut next);
+        let value = next.value().to_owned();
+        if self
+            .attr(id, "maxlength")
+            .and_then(|s| s.parse::<usize>().ok())
+            .is_some_and(|max| {
+                value.encode_utf16().count() > max
+                    && value.encode_utf16().count()
+                        >= self.editors[&id].value().encode_utf16().count()
+            })
+        {
+            return;
+        }
+        if !self
+            .document
+            .dispatch(id, "beforeinput", EventData::Value(value.clone()))
+        {
+            return;
+        }
+        self.editors.insert(id, next);
+        self.set_value(id, value, false);
+    }
+    fn field_text(&self, id: NodeId, text: &str) -> String {
+        let mut text = text.replace("\r\n", "\n").replace('\r', "\n");
+        if self.widget(id) == Widget::Text {
+            text.retain(|c| c != '\n');
+        }
+        text
+    }
+    fn insert(&mut self, id: NodeId, text: &str) {
+        let text = self.field_text(id, text);
+        self.edit(id, |e| e.replace(&text));
+    }
+    /// Apply a logical input event and flush its signal writes. True requests a new frame.
+    pub fn handle(&mut self, event: InputEvent) -> Result<bool, String> {
+        match event {
+            InputEvent::Pointer {
+                pointer,
+                phase,
+                position,
+            } => {
+                if !self.pointer(pointer, phase, position)? {
+                    return Ok(false);
+                }
+            }
+            InputEvent::Scroll { position, delta } => {
+                if let Some(select) = self.popup
+                    && delta[1] != 0.
+                    && self
+                        .options
+                        .iter()
+                        .any(|(_, rect, _)| contains(*rect, position))
+                {
+                    self.scroll_options(select, delta[1].signum() as isize);
+                    self.rebuild_visuals()?;
+                    return Ok(true);
+                }
+                if self.hit(position).is_none() || !self.layout.scroll_at(position, delta) {
+                    return Ok(false);
+                }
+                self.popup = None;
+            }
+            InputEvent::Leave => {
+                if self.state.hovered.take().is_none() {
+                    return Ok(false);
+                }
+            }
+            InputEvent::WindowBlur => {
+                if self.focused().is_some() {
+                    self.restore_focus = self.focused();
+                }
+                self.cancel_capture();
+                self.focus(None);
+                self.state.hovered = None;
+            }
+            InputEvent::WindowFocus => {
+                if let Some(id) = self.restore_focus.take() {
+                    self.focus(Some(id));
+                } else {
+                    return Ok(false);
+                }
+            }
+            InputEvent::Resize(size) => self.viewport = size,
+            InputEvent::Key {
+                key,
+                pressed,
+                repeat,
+                modifiers,
+                text,
+            } => self.key(&key, pressed, repeat, modifiers, text.as_deref())?,
+            InputEvent::Commit(s) => {
+                if let Some(id) = self.focused().filter(|id| self.editors.contains_key(id)) {
+                    if self.editors[&id].composing() {
+                        self.document
+                            .dispatch(id, "compositionend", EventData::Value(s.clone()));
+                    }
+                    self.insert(id, &s);
+                    self.editors.get_mut(&id).unwrap().cancel_preedit();
+                }
+            }
+            InputEvent::Preedit(s, c) => {
+                if let Some(id) = self.focused().filter(|_| self.accepts_ime()) {
+                    let cursor = c.map(|(a, b)| {
+                        let offset = |n: usize| {
+                            self.field_text(id, &s[..s.floor_char_boundary(n.min(s.len()))])
+                                .len()
+                        };
+                        (offset(a), offset(b))
+                    });
+                    let s = self.field_text(id, &s);
+                    let e = self.editors.get_mut(&id).unwrap();
+                    let started = !e.composing() && !s.is_empty();
+                    let ended = e.composing() && s.is_empty();
+                    e.preedit(s.clone(), cursor);
+                    if started {
+                        self.document
+                            .dispatch(id, "compositionstart", EventData::None);
+                    }
+                    self.document.dispatch(
+                        id,
+                        if ended {
+                            "compositionend"
+                        } else {
+                            "compositionupdate"
+                        },
+                        EventData::Value(s),
+                    );
+                }
+            }
+            InputEvent::CancelIme => {
+                if let Some(id) = self.focused() {
+                    self.cancel_composition(id);
+                }
+            }
+        }
+        self.refresh()?;
+        Ok(true)
+    }
+}
+fn contains(r: Rect, p: [f32; 2]) -> bool {
+    (r.x..r.x + r.width).contains(&p[0]) && (r.y..r.y + r.height).contains(&p[1])
+}

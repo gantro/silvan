@@ -101,6 +101,7 @@ pub fn expand_html(input: TokenStream) -> TokenStream {
             SlotKind::Text => quote!(#api::SlotKind::Text),
             SlotKind::Attribute(i) => quote!(#api::SlotKind::Attribute(#i)),
             SlotKind::Click => quote!(#api::SlotKind::Click),
+            SlotKind::Event(i) => quote!(#api::SlotKind::Event(#i)),
             SlotKind::Conditional => quote!(#api::SlotKind::Conditional),
             SlotKind::Keyed => quote!(#api::SlotKind::Keyed),
         };
@@ -108,6 +109,7 @@ pub fn expand_html(input: TokenStream) -> TokenStream {
     });
     let bindings = html.expressions.into_iter().map(|binding| match binding {
         SlotExpression::Click(expr) => quote!(#api::Binding::click(#expr)),
+        SlotExpression::Event(expr) => quote!(#api::Binding::event(#expr)),
         SlotExpression::Value(expr) if is_closure(&expr) => quote!(#api::Binding::value(#expr)),
         SlotExpression::Value(expr) => quote!(#api::Binding::Value(::std::boxed::Box::new(
             move || ::std::string::ToString::to_string(&(#expr))

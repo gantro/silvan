@@ -1,0 +1,17 @@
+* { box-sizing: border-box; }
+button, input, select, textarea {
+    background: #ffffff;
+    color: #183e43;
+    border: 1px solid #82989a;
+    font-size: 16px;
+}
+input, select { height: 36px; }
+textarea { height: 78px; }
+button { padding: 8px 15px; }
+input[type="checkbox"], input[type="radio"] { width: 23px; height: 23px; flex-shrink: 0; }
+input[type="range"] { width: 180px; height: 30px; }
+button:hover { background: #edf5f1; }
+button:active { background: #d6e8df; }
+button:focus, input:focus, select:focus, textarea:focus { border: 2px solid #176c88; }
+button:disabled, input:disabled, select:disabled, textarea:disabled { background: #e6e9e6; color: #667475; }
+dialog { position: absolute; left: 12%; top: 16%; width: 76%; padding: 24px; background: #ffffff; border: 1px solid #869c98; }

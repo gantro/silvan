@@ -65,6 +65,7 @@ pub struct LayoutTree<'a> {
     root: Option<NodeId>,
     viewport: [f32; 2],
     placed: Vec<Placed>,
+    pub(crate) modal: Option<NodeId>,
 }
 impl<'a> LayoutTree<'a> {
     pub fn new(cascade: Cascade<'a>, font: Font) -> Self {
@@ -81,6 +82,7 @@ impl<'a> LayoutTree<'a> {
             viewport: [0.; 2],
             root: None,
             placed: vec![],
+            modal: None,
         }
     }
     pub fn style(&self, id: NodeId) -> Option<&ComputedStyle> {
@@ -88,6 +90,42 @@ impl<'a> LayoutTree<'a> {
     }
     pub fn bounds(&self, id: NodeId) -> Option<Rect> {
         self.placed.iter().find(|p| p.id == id).map(|p| p.rect)
+    }
+    pub fn visible_bounds(&self, id: NodeId) -> Option<Rect> {
+        self.placed
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| p.rect.intersect(p.clip))
+    }
+    pub(crate) fn font(&mut self) -> &mut Font {
+        &mut self.font
+    }
+    pub(crate) fn reveal(&mut self, id: NodeId) {
+        let mut parent = self.nodes.get(&id).and_then(|n| n.parent);
+        while let Some(p) = parent {
+            if let (Some(rect), Some(area)) = (self.bounds(id), self.bounds(p)) {
+                let delta = |x: f32, w: f32, a: f32, b: f32| {
+                    if x < a {
+                        x - a
+                    } else {
+                        (x + w - a - b).max(0.)
+                    }
+                };
+                if self.consume(
+                    p,
+                    &mut [
+                        delta(rect.x, rect.width, area.x, area.width),
+                        delta(rect.y, rect.height, area.y, area.height),
+                    ],
+                ) {
+                    self.place();
+                }
+            }
+            if self.modal == Some(p) {
+                break;
+            }
+            parent = self.nodes[&p].parent;
+        }
     }
     pub fn scroll_offset(&self, id: NodeId) -> Option<[f32; 2]> {
         Some(self.nodes.get(&id)?.offset)
@@ -247,6 +285,13 @@ impl<'a> LayoutTree<'a> {
             env.rem = style.font_size();
         }
         let mut geometry = box_style(&style);
+        if dom.attribute("hidden").is_some()
+            || dom.tag() == Some("option")
+            || (dom.tag() == Some("dialog") && dom.attribute("open").is_none())
+            || (dom.tag() == Some("input") && dom.attribute("type") == Some("hidden"))
+        {
+            geometry.display = tf::Display::None;
+        }
         let key = node.key;
         if let Some(text) = dom.text() {
             let metrics = Metrics::new(&style);
@@ -279,7 +324,9 @@ impl<'a> LayoutTree<'a> {
         }
         node.parent = parent;
         let mut children = vec![];
-        flatten(doc, dom.children(), &mut children);
+        if dom.tag() != Some("textarea") {
+            flatten(doc, dom.children(), &mut children);
+        }
         for child in &children {
             self.sync(doc, *child, Some(id), &style, env, live)?;
         }
@@ -298,9 +345,24 @@ impl<'a> LayoutTree<'a> {
     fn place(&mut self) {
         let mut placed = std::mem::take(&mut self.placed);
         placed.clear();
-        if let Some(root) = self.root {
+        if let Some(root) = self.root
+            && Some(root) != self.modal
+        {
             self.place_node(
                 root,
+                [0.; 2],
+                [0.; 2],
+                Rect::new(0., 0., self.viewport[0], self.viewport[1]),
+                &mut placed,
+            );
+        }
+        if let Some(id) = self.modal
+            && self.nodes.contains_key(&id)
+            && std::iter::successors(Some(id), |&n| self.nodes[&n].parent)
+                .all(|n| self.tree.style(self.nodes[&n].key).unwrap().display != tf::Display::None)
+        {
+            self.place_node(
+                id,
                 [0.; 2],
                 [0.; 2],
                 Rect::new(0., 0., self.viewport[0], self.viewport[1]),
@@ -370,7 +432,9 @@ impl<'a> LayoutTree<'a> {
                 .unwrap_or(0.) as i32
         });
         for c in children {
-            self.place_node(c, next, containing, inside, out);
+            if self.modal != Some(c) {
+                self.place_node(c, next, containing, inside, out);
+            }
         }
     }
 
@@ -398,11 +462,18 @@ impl<'a> LayoutTree<'a> {
         old != n.offset
     }
     /// Apply a logical-pixel delta, chaining unused movement to outer scroll containers.
-    pub fn scroll_at(&mut self, point: [f32; 2], mut delta: [f32; 2]) -> bool {
-        let mut target = self.hit_test(point);
+    pub fn scroll_at(&mut self, point: [f32; 2], delta: [f32; 2]) -> bool {
+        self.hit_test(point)
+            .is_some_and(|id| self.scroll_from(id, delta))
+    }
+    pub(crate) fn scroll_from(&mut self, id: NodeId, mut delta: [f32; 2]) -> bool {
+        let mut target = self.nodes.contains_key(&id).then_some(id);
         let mut changed = false;
         while let Some(id) = target {
             changed |= self.consume(id, &mut delta);
+            if self.modal == Some(id) {
+                break;
+            }
             target = self.nodes[&id].parent;
         }
         if changed {
@@ -411,6 +482,14 @@ impl<'a> LayoutTree<'a> {
         changed
     }
     pub fn display_list(&self, clear: Color, mode: TextRenderMode) -> DisplayList {
+        self.paint_controls(clear, mode, |_, _, _| {})
+    }
+    pub(crate) fn paint_controls(
+        &self,
+        clear: Color,
+        mode: TextRenderMode,
+        mut paint: impl FnMut(NodeId, Rect, &mut Vec<PaintCommand>),
+    ) -> DisplayList {
         let mut commands = vec![];
         for p in &self.placed {
             if p.clip.is_empty() {
@@ -419,6 +498,12 @@ impl<'a> LayoutTree<'a> {
             let node = &self.nodes[&p.id];
             let style = &node.style;
             let rect = p.rect;
+            if self.modal == Some(p.id) {
+                commands.push(PaintCommand::FillRect(
+                    Rect::new(0., 0., self.viewport[0], self.viewport[1]),
+                    Color([16, 25, 35, 140]),
+                ));
+            }
             let start = commands.len();
             commands.push(PaintCommand::PushClip(p.clip));
             if let Some(color) = style.get(&P::BackgroundColor).and_then(Value::color) {
@@ -474,6 +559,7 @@ impl<'a> LayoutTree<'a> {
                 }
                 None => {}
             }
+            paint(p.id, rect, &mut commands);
             if commands.len() == start + 1 {
                 commands.pop();
             } else {

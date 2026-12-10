@@ -2,7 +2,7 @@ use crate::{Document, Node};
 use silvan_schema::{Color, NodeId, css::*};
 use std::collections::{HashMap, HashSet};
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub struct Interaction {
     pub hovered: Option<NodeId>,
     pub active: Option<NodeId>,

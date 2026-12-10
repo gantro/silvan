@@ -1,0 +1,181 @@
+use super::*;
+use silvan_text::editor::Motion;
+
+impl InputView<'_> {
+    pub(super) fn key(
+        &mut self,
+        key: &str,
+        pressed: bool,
+        repeat: bool,
+        m: Modifiers,
+        text: Option<&str>,
+    ) -> Result<(), String> {
+        let target = self.focused().unwrap_or(self.root);
+        if !self.document.dispatch(
+            target,
+            if pressed { "keydown" } else { "keyup" },
+            EventData::Key {
+                key: key.into(),
+                modifiers: m,
+                repeat,
+            },
+        ) {
+            if !pressed && key == " " && self.space_down.take().is_some() {
+                self.state.active = None;
+            }
+            return Ok(());
+        }
+        if !pressed {
+            if key == " " && self.space_down.take() == Some(target) {
+                self.state.active = None;
+                self.activate(target)?;
+            }
+            return Ok(());
+        }
+        if key == "Tab" {
+            self.traverse(m.shift);
+            return Ok(());
+        }
+        if key == "Escape" {
+            if self.editors.get(&target).is_some_and(Editor::composing) {
+                self.cancel_composition(target);
+            } else if self.popup.take().is_none()
+                && let Some(d) = self.modal()
+                && self.document.dispatch(d, "cancel", EventData::None)
+            {
+                self.close_modal()?;
+            }
+            return Ok(());
+        }
+        if !self.focusable(target) {
+            return Ok(());
+        }
+        let widget = self.widget(target);
+        if matches!(widget, Widget::Text | Widget::Multiline) {
+            if self.editors[&target].composing() {
+                return Ok(());
+            }
+            if m.shortcut {
+                match key.to_ascii_lowercase().as_str() {
+                    "a" => self.editors.get_mut(&target).unwrap().select(0, usize::MAX),
+                    "c" | "x" => {
+                        let selection = self.editors[&target].selected_text().to_owned();
+                        if !selection.is_empty() {
+                            self.clipboard = Some(ClipboardWrite {
+                                text: selection,
+                                cut: key
+                                    .eq_ignore_ascii_case("x")
+                                    .then(|| (target, self.editors[&target].selection())),
+                            });
+                        }
+                    }
+                    "v" => {
+                        if let Some(s) = text {
+                            self.insert(target, s)
+                        }
+                    }
+                    _ => {}
+                }
+            } else {
+                let motion = match key {
+                    "ArrowLeft" => Some(Motion::Left),
+                    "ArrowRight" => Some(Motion::Right),
+                    "Home" => Some(Motion::Home),
+                    "End" => Some(Motion::End),
+                    "ArrowUp" => Some(Motion::Up),
+                    "ArrowDown" => Some(Motion::Down),
+                    _ => None,
+                };
+                if let Some(motion) = motion {
+                    self.editors
+                        .get_mut(&target)
+                        .unwrap()
+                        .move_to(motion, m.shift);
+                } else {
+                    match key {
+                        "Backspace" | "Delete" => {
+                            self.edit(target, |e| e.delete(key == "Backspace"))
+                        }
+                        "Enter" if widget == Widget::Multiline => self.insert(target, "\n"),
+                        "Enter" => {}
+                        _ => {
+                            if let Some(s) = text
+                                && !s.is_empty()
+                                && !s.chars().any(char::is_control)
+                            {
+                                self.insert(target, s)
+                            }
+                        }
+                    }
+                }
+            }
+        } else if widget == Widget::Range {
+            let (min, max, step, v) = self.range(target);
+            let n = match key {
+                "Home" => min,
+                "End" => max,
+                "ArrowLeft" | "ArrowDown" => v - step,
+                "ArrowRight" | "ArrowUp" => v + step,
+                _ => return Ok(()),
+            };
+            self.set_range(target, n, true);
+        } else if widget == Widget::Select
+            && matches!(key, "ArrowUp" | "ArrowDown" | "Home" | "End")
+        {
+            let options: Vec<_> = self
+                .options_for(target)
+                .into_iter()
+                .filter(|&o| self.attr(o, "disabled").is_none())
+                .collect();
+            if !options.is_empty() {
+                let current = if self.popup == Some(target) {
+                    self.highlight
+                } else {
+                    self.selected(target)
+                };
+                let i = options
+                    .iter()
+                    .position(|&o| Some(o) == current)
+                    .unwrap_or(0);
+                let next = match key {
+                    "Home" => 0,
+                    "End" => options.len() - 1,
+                    "ArrowUp" => i.saturating_sub(1),
+                    _ => (i + 1).min(options.len() - 1),
+                };
+                if self.popup.is_some() {
+                    self.highlight = Some(options[next]);
+                } else {
+                    self.select(target, options[next]);
+                }
+            }
+        } else if widget == Widget::Radio
+            && matches!(key, "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight")
+        {
+            let group = self.radio_group(target);
+            if let Some(i) = group.iter().position(|&n| n == target) {
+                let n = group.len();
+                let j = if matches!(key, "ArrowUp" | "ArrowLeft") {
+                    (i + n - 1) % n
+                } else {
+                    (i + 1) % n
+                };
+                self.focus(Some(group[j]));
+                self.activate(group[j])?;
+            }
+        } else if !repeat
+            && matches!(
+                widget,
+                Widget::Button | Widget::Select | Widget::Check | Widget::Radio
+            )
+        {
+            if key == " " {
+                self.space_down = Some(target);
+                self.state.active = Some(target);
+            } else if key == "Enter" {
+                self.activate(target)?;
+            }
+        }
+        Ok(())
+    }
+}

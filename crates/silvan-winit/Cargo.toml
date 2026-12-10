@@ -6,10 +6,12 @@ edition.workspace = true
 rust-version.workspace = true
 
 [features]
-accessibility = []
+accessibility = ["dep:accesskit_winit", "silvan-core/accessibility"]
 hot-reload = []
 
 [dependencies]
+accesskit_winit = { workspace = true, optional = true }
+arboard.workspace = true
 winit.workspace = true
 silvan-core.workspace = true
 silvan-wgpu.workspace = true

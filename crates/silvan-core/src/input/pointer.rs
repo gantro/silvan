@@ -1,0 +1,207 @@
+use super::*;
+
+impl InputView<'_> {
+    pub(super) fn hit(&self, point: [f32; 2]) -> Option<NodeId> {
+        if let Some((id, _, _)) = self.options.iter().find(|(_, r, _)| contains(*r, point)) {
+            return Some(*id);
+        }
+        let id = self.layout.hit_test(point)?;
+        if self.modal().is_some_and(|m| !self.inside(m, id)) {
+            return None;
+        }
+        let node = self.document.node(id)?;
+        if node.text().is_some() {
+            node.parent().or(Some(id))
+        } else {
+            Some(id)
+        }
+    }
+    fn control_target(&self, initial: NodeId) -> Option<NodeId> {
+        if self.tag(initial) == Some("option") {
+            return Some(initial);
+        }
+        let mut id = initial;
+        loop {
+            if self.tag(id) == Some("label") {
+                if let Some(link) = self.attr(id, "for") {
+                    return self.document.find_id(self.root, link);
+                }
+                if let Some(control) = self
+                    .document
+                    .subtree(id)
+                    .into_iter()
+                    .find(|&n| self.widget(n) != Widget::Other)
+                {
+                    return Some(control);
+                }
+            }
+            if self.widget(id) != Widget::Other || self.attr(id, "tabindex").is_some() {
+                return Some(id);
+            }
+            let Some(parent) = self.document.node(id)?.parent() else {
+                return Some(initial);
+            };
+            id = parent;
+        }
+    }
+    pub(super) fn cancel_capture(&mut self) {
+        if let Some(c) = self.capture.take() {
+            self.document.dispatch(
+                c.target,
+                "pointercancel",
+                EventData::Pointer {
+                    pointer: c.pointer,
+                    position: c.last,
+                },
+            );
+        }
+        self.state.active = None;
+    }
+    pub(super) fn pointer(
+        &mut self,
+        pointer: Pointer,
+        phase: PointerPhase,
+        p: [f32; 2],
+    ) -> Result<bool, String> {
+        if self.capture.is_some_and(|c| c.pointer != pointer) {
+            return Ok(false);
+        }
+        let actual = self.hit(p);
+        let hit = actual.and_then(|id| self.control_target(id));
+        let data = EventData::Pointer {
+            pointer,
+            position: p,
+        };
+        match phase {
+            PointerPhase::Down => {
+                if self.capture.is_some() {
+                    return Ok(false);
+                }
+                if let Some(opt) = hit
+                    && let Some(select) = self.popup
+                    && self.options_for(select).contains(&opt)
+                {
+                    self.capture = Some(Capture {
+                        pointer,
+                        target: select,
+                        option: Some(opt),
+                        initial_range: None,
+                        origin: p,
+                        last: p,
+                        panning: false,
+                    });
+                    return Ok(true);
+                }
+                if hit != self.popup {
+                    self.popup = None;
+                }
+                let Some(id) = hit.filter(|&id| self.eligible(id)) else {
+                    return Ok(true);
+                };
+                if !self
+                    .document
+                    .dispatch(actual.unwrap_or(id), "pointerdown", data)
+                {
+                    return Ok(true);
+                }
+                self.focus(Some(id));
+                self.capture = Some(Capture {
+                    pointer,
+                    target: id,
+                    option: None,
+                    initial_range: (self.widget(id) == Widget::Range).then(|| self.range(id).3),
+                    origin: p,
+                    last: p,
+                    panning: false,
+                });
+                self.state.active = Some(id);
+                self.drag_control(id, p, false);
+            }
+            PointerPhase::Move => {
+                let old = self.state.hovered;
+                self.state.hovered = actual;
+                let Some(c) = self.capture else {
+                    if let Some(id) = actual {
+                        self.document.dispatch(id, "pointermove", data);
+                    }
+                    return Ok(old != actual || !self.document.flush().is_empty());
+                };
+                if !self.document.dispatch(c.target, "pointermove", data) {
+                    return Ok(true);
+                }
+                let pan = c.panning
+                    || (matches!(pointer, Pointer::Touch(_))
+                        && self.widget(c.target) != Widget::Range
+                        && (p[0] - c.origin[0]).hypot(p[1] - c.origin[1]) > 6.);
+                let mut origin = c.origin;
+                if pan && c.option.is_some() && self.popup == Some(c.target) {
+                    let row = (self.layout.style(c.target).unwrap().font_size() * 1.8).max(24.);
+                    let steps = ((origin[1] - p[1]) / row) as isize;
+                    if steps != 0 {
+                        self.scroll_options(c.target, steps);
+                        origin[1] -= steps as f32 * row;
+                    }
+                } else if pan {
+                    self.layout
+                        .scroll_from(c.target, [c.last[0] - p[0], c.last[1] - p[1]]);
+                    self.state.active = None;
+                } else {
+                    self.drag_control(c.target, p, true);
+                }
+                self.capture = Some(Capture {
+                    last: p,
+                    panning: pan,
+                    origin,
+                    ..c
+                });
+            }
+            PointerPhase::Up => {
+                let Some(c) = self.capture.take() else {
+                    return Ok(false);
+                };
+                self.state.active = None;
+                if self.document.dispatch(c.target, "pointerup", data) && !c.panning {
+                    if let Some(opt) = hit
+                        && c.option == Some(opt)
+                        && self.popup == Some(c.target)
+                        && self.options_for(c.target).contains(&opt)
+                    {
+                        self.select(c.target, opt);
+                    } else if hit == Some(c.target) {
+                        self.activate_from(c.target, actual.unwrap_or(c.target))?;
+                    }
+                    if let Some(initial) = c.initial_range
+                        && self.range(c.target).3 != initial
+                    {
+                        let v = self.range(c.target).3.to_string();
+                        self.document
+                            .dispatch(c.target, "change", EventData::Value(v));
+                    }
+                }
+            }
+            PointerPhase::Cancel => self.cancel_capture(),
+        }
+        Ok(true)
+    }
+    fn drag_control(&mut self, id: NodeId, point: [f32; 2], extend: bool) {
+        if self.widget(id) == Widget::Range
+            && let Some(r) = self.layout.bounds(id)
+        {
+            let (min, max, _, _) = self.range(id);
+            let ratio = ((point[0] - r.x - 8.) / (r.width - 16.).max(1.)).clamp(0., 1.);
+            self.set_range(id, min + (max - min) * f64::from(ratio), false);
+        } else if let (Some(e), Some(v)) = (self.editors.get_mut(&id), self.visuals.get(&id))
+            && let Some((i, _)) = v.stops.iter().min_by(|(_, a), (_, b)| {
+                let score = |r: &Rect| {
+                    let dy = (point[1] - r.y).clamp(0., r.height) + r.y - point[1];
+                    (dy.abs(), (r.x - point[0]).abs())
+                };
+                score(a)
+                    .partial_cmp(&score(b))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+        {
+            e.select(if extend { e.anchor() } else { *i }, *i);
+        }
+    }
+}

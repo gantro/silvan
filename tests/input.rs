@@ -1,0 +1,504 @@
+use silvan::{
+    Cascade, Document, Font, InputEvent, InputView, LayoutTree, Modifiers, NodeId, Phase, Pointer,
+    PointerPhase, TextRenderMode, View, control_stylesheet, css, html, signal,
+};
+use std::{cell::RefCell, rc::Rc};
+
+fn view(body: View) -> InputView<'static> {
+    let mut doc = Document::new();
+    let root = doc.mount(body);
+    let styles = css!(
+        "main {width:100%;height:100%;overflow:auto;} input, textarea, button, select {display:block;} dialog {top:10px;left:10px;width:180px;}"
+    );
+    let font = Font::from_bytes(
+        include_bytes!("../assets/fonts/InterVariable.ttf").to_vec(),
+        0,
+    )
+    .unwrap();
+    let layout = LayoutTree::new(Cascade::new(&[control_stylesheet()], &[styles]), font);
+    InputView::new(doc, root, layout, [320., 240.], TextRenderMode::Raster).unwrap()
+}
+fn id(v: &InputView<'_>, name: &str) -> NodeId {
+    v.document.find_id(v.root, name).unwrap()
+}
+fn key_event(
+    v: &mut InputView<'_>,
+    key: &str,
+    pressed: bool,
+    modifiers: Modifiers,
+    text: Option<&str>,
+) {
+    v.handle(InputEvent::Key {
+        key: key.into(),
+        pressed,
+        repeat: false,
+        modifiers,
+        text: text.map(str::to_owned),
+    })
+    .unwrap();
+}
+fn key(v: &mut InputView<'_>, s: &str) {
+    key_event(v, s, true, Modifiers::default(), None);
+}
+fn center(v: &InputView<'_>, id: NodeId) -> [f32; 2] {
+    let r = v.layout.bounds(id).unwrap();
+    [r.x + r.width / 2., r.y + r.height / 2.]
+}
+fn pointer(v: &mut InputView<'_>, pointer: Pointer, phase: PointerPhase, position: [f32; 2]) {
+    v.handle(InputEvent::Pointer {
+        pointer,
+        phase,
+        position,
+    })
+    .unwrap();
+}
+fn attr<'a>(v: &'a InputView<'_>, id: NodeId, name: &str) -> Option<&'a str> {
+    v.document.node(id)?.attribute(name)
+}
+#[test]
+fn events_capture_target_bubble_then_default_and_flush() {
+    let value = signal(String::from("off"));
+    let write = value.clone();
+    let mut v = view(
+        html! {<main><section id="group"><input id="check" type="checkbox" on:input={move|e|write.set(e.value().unwrap().into())}/></section><p id="status">{move||value.get()}</p></main>},
+    );
+    let control = id(&v, "check");
+    let group = id(&v, "group");
+    let root = v.root;
+    let log = Rc::new(RefCell::new(vec![]));
+    for (node, capture) in [
+        (root, true),
+        (group, true),
+        (control, true),
+        (control, false),
+        (group, false),
+        (root, false),
+    ] {
+        let log = log.clone();
+        v.document.listen(node, "click", capture, move |e| {
+            log.borrow_mut().push((e.target, e.current_target, e.phase))
+        });
+    }
+    let p = center(&v, control);
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Down, p);
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Up, p);
+    let seen = log.borrow().clone();
+    assert_eq!(
+        seen,
+        vec![
+            (control, root, Phase::Capture),
+            (control, group, Phase::Capture),
+            (control, control, Phase::Target),
+            (control, control, Phase::Target),
+            (control, group, Phase::Bubble),
+            (control, root, Phase::Bubble)
+        ]
+    );
+    assert_eq!(attr(&v, control, "checked"), Some(""));
+    let text = v.document.node(id(&v, "status")).unwrap().children()[0];
+    assert_eq!(v.document.node(text).unwrap().text(), Some("true"));
+    v.document.listen(group, "click", true, |e| {
+        e.prevent_default();
+        e.stop_propagation()
+    });
+    key(&mut v, " ");
+    key_event(&mut v, " ", false, Modifiers::default(), None);
+    assert!(attr(&v, control, "checked").is_some());
+}
+
+#[test]
+fn tab_order_disabled_controls_and_modal_focus_restoration() {
+    let mut v = view(
+        html! {<main><button disabled="" id="disabled"/><button id="launch" command="show-modal" commandfor="dialog">"Open"</button>
+        <input id="first" tabindex="1"/><input id="skip" tabindex="-1"/>
+        <dialog id="dialog"><button id="close" command="close">"Close"</button><input id="other"/></dialog></main>},
+    );
+    let launch = id(&v, "launch");
+    let first = id(&v, "first");
+    let close = id(&v, "close");
+    let other = id(&v, "other");
+    let dialog = id(&v, "dialog");
+    assert!(v.layout.bounds(dialog).is_none());
+    key(&mut v, "Tab");
+    assert_eq!(v.focused(), Some(first));
+    key(&mut v, "Tab");
+    assert_eq!(v.focused(), Some(launch));
+    key(&mut v, "Enter");
+    assert_eq!(v.modal(), Some(dialog));
+    assert_eq!(v.focused(), Some(close));
+    assert!(!v.focus_node(first).unwrap());
+    key_event(
+        &mut v,
+        "Tab",
+        true,
+        Modifiers {
+            shift: true,
+            ..Default::default()
+        },
+        None,
+    );
+    assert_eq!(v.focused(), Some(other));
+    key(&mut v, "Tab");
+    assert_eq!(v.focused(), Some(close));
+    key(&mut v, "Enter");
+    assert_eq!(v.focused(), Some(launch));
+    assert!(v.modal().is_none());
+    key(&mut v, "Enter");
+    key(&mut v, "Escape");
+    assert_eq!(v.focused(), Some(launch));
+}
+
+#[test]
+fn composition_selection_validation_and_clipboard_share_the_editor() {
+    let mut v = view(
+        html! {<main><input id="text" value="Aé" on:beforeinput={|e|if e.value().unwrap().contains('!'){e.prevent_default()}}/><textarea id="notes">"Notes"</textarea></main>},
+    );
+    let field = id(&v, "text");
+    v.focus_node(field).unwrap();
+    key_event(
+        &mut v,
+        "ArrowLeft",
+        true,
+        Modifiers {
+            shift: true,
+            ..Default::default()
+        },
+        None,
+    );
+    assert_eq!(v.editor(field).unwrap().selected_text(), "é");
+    let shortcut = Modifiers {
+        shortcut: true,
+        ..Default::default()
+    };
+    key_event(&mut v, "c", true, shortcut, None);
+    assert_eq!(v.pending_clipboard_text(), Some("é"));
+    v.finish_clipboard_write(true).unwrap();
+    let before = v.ime_area().unwrap();
+    v.handle(InputEvent::Preedit("abc".into(), Some((0, 2))))
+        .unwrap();
+    assert_eq!(v.editor(field).unwrap().visible_selection(), 1..3);
+    v.handle(InputEvent::Preedit("abc".into(), None)).unwrap();
+    assert_eq!(v.ime_area(), Some(before));
+    v.handle(InputEvent::Preedit("日本".into(), Some((6, 6))))
+        .unwrap();
+    assert_eq!(v.editor(field).unwrap().value(), "Aé");
+    assert!(v.ime_area().unwrap().x > before.x);
+    v.handle(InputEvent::CancelIme).unwrap();
+    assert_eq!(v.editor(field).unwrap().selected_text(), "é");
+    v.handle(InputEvent::Preedit("🌱".into(), Some((4, 4))))
+        .unwrap();
+    v.handle(InputEvent::Commit("🌱".into())).unwrap();
+    assert_eq!(attr(&v, field, "value"), Some("A🌱"));
+    key(&mut v, "Backspace");
+    assert_eq!(attr(&v, field, "value"), Some("A"));
+    key_event(&mut v, "v", true, shortcut, Some("B\r\nC"));
+    assert_eq!(attr(&v, field, "value"), Some("ABC"));
+    key_event(&mut v, "!", true, Modifiers::default(), Some("!"));
+    assert_eq!(attr(&v, field, "value"), Some("ABC"));
+    key_event(&mut v, "a", true, shortcut, None);
+    key_event(&mut v, "x", true, shortcut, None);
+    assert_eq!(v.pending_clipboard_text(), Some("ABC"));
+    v.finish_clipboard_write(false).unwrap();
+    assert_eq!(v.editor(field).unwrap().selected_text(), "ABC");
+    key_event(&mut v, "x", true, shortcut, None);
+    v.finish_clipboard_write(true).unwrap();
+    assert_eq!(attr(&v, field, "value"), Some(""));
+    key(&mut v, "Tab");
+    let notes = id(&v, "notes");
+    assert_eq!(v.editor(notes).unwrap().value(), "Notes");
+    key(&mut v, "Enter");
+    v.handle(InputEvent::Commit("🌱".into())).unwrap();
+    assert_eq!(v.editor(notes).unwrap().value(), "Notes\n🌱");
+    key(&mut v, "ArrowUp");
+    assert_eq!(v.editor(notes).unwrap().caret(), 1);
+    v.handle(InputEvent::WindowBlur).unwrap();
+    assert!(!v.accepts_ime());
+    assert!(v.ime_area().is_none());
+}
+
+#[test]
+fn capture_survives_leaving_bounds_but_cancel_and_unmount_release_it() {
+    let mut v = view(
+        html! {<main><input type="range" min="2" max="8" step="2" id="range"/><input type="checkbox" id="check"/></main>},
+    );
+    let range = id(&v, "range");
+    let check = id(&v, "check");
+    let r = center(&v, range);
+    let p = center(&v, check);
+    let finger = Pointer::Touch(6);
+    pointer(&mut v, finger, PointerPhase::Down, r);
+    pointer(&mut v, Pointer::Touch(7), PointerPhase::Up, p);
+    assert_eq!(v.captured(), Some(range));
+    pointer(&mut v, finger, PointerPhase::Move, [700., 240.]);
+    assert_eq!(attr(&v, range, "value"), Some("8"));
+    pointer(&mut v, finger, PointerPhase::Up, [700., 240.]);
+    assert!(v.captured().is_none());
+    pointer(&mut v, finger, PointerPhase::Down, p);
+    pointer(&mut v, finger, PointerPhase::Cancel, p);
+    pointer(&mut v, finger, PointerPhase::Up, p);
+    assert!(attr(&v, check, "checked").is_none());
+    pointer(&mut v, finger, PointerPhase::Down, p);
+    pointer(&mut v, finger, PointerPhase::Up, p);
+    assert!(attr(&v, check, "checked").is_some());
+    pointer(&mut v, finger, PointerPhase::Down, p);
+    v.document.unmount(check);
+    v.refresh().unwrap();
+    assert!(v.captured().is_none());
+    assert!(v.focused().is_none());
+}
+
+#[test]
+fn radio_arrows_select_popup_labels_and_readonly() {
+    let mut v = view(
+        html! {<main><input type="radio" name="g" id="a" checked=""/><input type="radio" name="g" id="b"/>
+        <select id="select"><option>"Oak"</option><option disabled="">"Unavailable"</option><option value="elm">"Elm"</option></select>
+        <label id="label" for="readonly">"Field"</label><input readonly="" value="fixed" id="readonly"/></main>},
+    );
+    let a = id(&v, "a");
+    let b = id(&v, "b");
+    key(&mut v, "Tab");
+    assert_eq!(v.focused(), Some(a));
+    key(&mut v, "ArrowRight");
+    assert_eq!(v.focused(), Some(b));
+    assert!(attr(&v, a, "checked").is_none());
+    assert!(attr(&v, b, "checked").is_some());
+    key(&mut v, "Tab");
+    let select = id(&v, "select");
+    assert_eq!(v.focused(), Some(select));
+    key(&mut v, "Enter");
+    let r = v.layout.bounds(select).unwrap();
+    let point = [r.x + 8., r.y + r.height + 2.5 * 16. * 1.8];
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Down, point);
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Up, point);
+    assert_eq!(attr(&v, select, "value"), Some("elm"));
+    key(&mut v, "ArrowUp");
+    assert_eq!(attr(&v, select, "value"), Some("Oak"));
+    let p = center(&v, id(&v, "label"));
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Down, p);
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Up, p);
+    let field = id(&v, "readonly");
+    assert_eq!(v.focused(), Some(field));
+    assert!(!v.accepts_ime());
+    v.handle(InputEvent::Commit("!".into())).unwrap();
+    assert_eq!(attr(&v, field, "value"), Some("fixed"));
+}
+
+#[test]
+fn touch_scroll_cancels_tap_and_tab_reveals_offscreen_editor() {
+    let mut v = view(
+        html! {<main><input type="checkbox" id="check"/><p style="height:500px"/><input id="last"/></main>},
+    );
+    let check = id(&v, "check");
+    let last = id(&v, "last");
+    let finger = Pointer::Touch(1);
+    let p = center(&v, check);
+    pointer(&mut v, finger, PointerPhase::Down, p);
+    pointer(&mut v, finger, PointerPhase::Move, [p[0], p[1] - 80.]);
+    pointer(&mut v, finger, PointerPhase::Up, p);
+    assert!(v.layout.scroll_offset(v.root).unwrap()[1] > 0.);
+    assert!(attr(&v, check, "checked").is_none());
+    key(&mut v, "Tab");
+    assert_eq!(v.focused(), Some(last));
+    assert!(v.ime_area().is_some());
+}
+
+#[test]
+fn changing_input_type_releases_editor_state_and_popup_escape_restores_selection() {
+    let kind = signal("text".to_owned());
+    let read = kind.clone();
+    let mut v = view(
+        html! {<main><input id="control" type={move||read.get()} value="old"/>
+        <select id="menu"><option selected="" value="a">"First"</option><option value="b">"Second"</option></select></main>},
+    );
+    let control = id(&v, "control");
+    v.focus_node(control).unwrap();
+    v.handle(InputEvent::Preedit("temporary".into(), Some((3, 3))))
+        .unwrap();
+    kind.set("checkbox".into());
+    v.refresh().unwrap();
+    assert!(!v.accepts_ime());
+    assert!(v.editor(control).is_none());
+    v.handle(InputEvent::Commit("late".into())).unwrap();
+    assert_eq!(attr(&v, control, "value"), Some("old"));
+    key(&mut v, "Tab");
+    let menu = id(&v, "menu");
+    assert_eq!(v.focused(), Some(menu));
+    key(&mut v, "Enter");
+    key(&mut v, "ArrowDown");
+    key(&mut v, "Escape");
+    assert_eq!(attr(&v, menu, "value"), None);
+    key(&mut v, "Enter");
+    key(&mut v, "ArrowDown");
+    key(&mut v, "Enter");
+    assert_eq!(attr(&v, menu, "value"), Some("b"));
+}
+
+#[cfg(all(feature = "headless", feature = "raster-text"))]
+#[test]
+fn offscreen_selection_paints_at_the_same_scaled_bounds_as_input()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use silvan::{Color, OffscreenRenderer};
+    let mut v = view(html! {<main><input id="field" value="    "/></main>});
+    let field = id(&v, "field");
+    v.focus_node(field)?;
+    let clear = Color([255; 4]);
+    let mut gpu = OffscreenRenderer::new(&v.scene(clear))?;
+    let before = gpu.render(640, 480, 2.)?;
+    key_event(
+        &mut v,
+        "a",
+        true,
+        Modifiers {
+            shortcut: true,
+            ..Default::default()
+        },
+        None,
+    );
+    gpu.set_scene(&v.scene(clear))?;
+    let after = gpu.render(640, 480, 2.)?;
+    let r = v.layout.bounds(field).unwrap();
+    let at = |x: f32, y: f32| 4 * ((2. * y) as usize * 640 + (2. * x) as usize);
+    let inside = at(r.x + 12., r.y + r.height / 2.);
+    let outside = at(r.x + 12., r.y + r.height + 2.);
+    assert_eq!(before[inside..inside + 4], [255; 4]);
+    assert_eq!(after[inside..inside + 4], [155, 201, 225, 255]);
+    assert_eq!(after[outside..outside + 4], before[outside..outside + 4]);
+    Ok(())
+}
+
+#[cfg(feature = "accessibility")]
+#[test]
+fn accessible_selection_crosses_lines_and_replaces_the_same_graphemes_as_typing() {
+    use silvan::accesskit::{
+        Action, ActionData, ActionRequest, Role, TextPosition, TextSelection, TreeId,
+    };
+    let mut v = view(html! {<main><textarea id="field" value="Aé\n🌱B"/></main>});
+    let field = id(&v, "field");
+    v.focus_node(field).unwrap();
+    let tree = v.accessibility_tree(1.5);
+    let (target, node) = tree
+        .nodes
+        .iter()
+        .find(|(_, n)| n.role() == Role::MultilineTextInput)
+        .unwrap();
+    let rows = node.children();
+    assert_eq!(rows.len(), 2);
+    let first = &tree.nodes.iter().find(|(n, _)| *n == rows[0]).unwrap().1;
+    assert_eq!(first.character_lengths(), [1, 2, 1]);
+    assert_eq!(first.character_positions().unwrap().len(), 3);
+    let action = |action, data| ActionRequest {
+        action,
+        data: Some(data),
+        target_tree: TreeId::ROOT,
+        target_node: *target,
+    };
+    let selection = TextSelection {
+        anchor: TextPosition {
+            node: rows[0],
+            character_index: 1,
+        },
+        focus: TextPosition {
+            node: rows[1],
+            character_index: 1,
+        },
+    };
+    assert!(
+        v.accessibility_action(&action(
+            Action::SetTextSelection,
+            ActionData::SetTextSelection(selection)
+        ))
+        .unwrap()
+    );
+    assert_eq!(v.editor(field).unwrap().selected_text(), "é\n🌱");
+    v.accessibility_action(&action(
+        Action::ReplaceSelectedText,
+        ActionData::Value("X".into()),
+    ))
+    .unwrap();
+    assert_eq!(v.editor(field).unwrap().value(), "AXB");
+    let tree = v.accessibility_tree(1.);
+    assert!(!tree.nodes.iter().any(|(n, _)| *n == rows[1]));
+}
+
+#[cfg(feature = "accessibility")]
+#[test]
+fn accesskit_tree_reports_labels_scale_focus_and_routes_actions() {
+    use silvan::accesskit::{Action, ActionData, ActionRequest, Role, Toggled, TreeId};
+    let mut v = view(
+        html! {<main><label for="name">"Observer"</label><input id="name" value="Aé"/><input type="checkbox" aria-label="Follow up"/><button disabled="">"Locked"</button></main>},
+    );
+    let name = id(&v, "name");
+    v.focus_node(name).unwrap();
+    let tree = v.accessibility_tree(2.);
+    let (field, n) = tree
+        .nodes
+        .iter()
+        .find(|(_, n)| n.role() == Role::TextInput)
+        .unwrap();
+    let field = *field;
+    assert_eq!(n.label(), Some("Observer"));
+    assert_eq!(tree.focus, field);
+    assert_eq!(
+        n.bounds().unwrap().width(),
+        f64::from(v.layout.bounds(name).unwrap().width) * 2.
+    );
+    let selection = *n.text_selection().unwrap();
+    assert_eq!(selection.focus.character_index, 2);
+    let run = tree
+        .nodes
+        .iter()
+        .find(|(id, _)| *id == selection.focus.node)
+        .unwrap();
+    assert_eq!(run.1.character_lengths(), [1, 2]);
+    let action = |target_node, action, data| ActionRequest {
+        target_tree: TreeId::ROOT,
+        target_node,
+        action,
+        data,
+    };
+    assert!(
+        v.accessibility_action(&action(
+            field,
+            Action::SetValue,
+            Some(ActionData::Value("Oak".into()))
+        ))
+        .unwrap()
+    );
+    assert_eq!(attr(&v, name, "value"), Some("Oak"));
+    let checkbox = tree
+        .nodes
+        .iter()
+        .find(|(_, n)| n.role() == Role::CheckBox)
+        .unwrap()
+        .0;
+    assert!(
+        v.accessibility_action(&action(checkbox, Action::Click, None))
+            .unwrap()
+    );
+    let next = v.accessibility_tree(1.);
+    assert_eq!(
+        next.nodes
+            .iter()
+            .find(|(id, _)| *id == checkbox)
+            .unwrap()
+            .1
+            .toggled(),
+        Some(Toggled::True)
+    );
+    let locked = tree
+        .nodes
+        .iter()
+        .find(|(_, n)| n.role() == Role::Button)
+        .unwrap();
+    assert!(locked.1.is_disabled());
+    assert!(
+        !v.accessibility_action(&action(locked.0, Action::Click, None))
+            .unwrap()
+    );
+    v.document.unmount(name);
+    v.refresh().unwrap();
+    assert!(
+        !v.accessibility_action(&action(field, Action::Focus, None))
+            .unwrap()
+    );
+}

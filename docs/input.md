@@ -1,0 +1,68 @@
+# Native controls
+
+Run the input gallery from the workspace root.
+
+```sh
+cargo run --locked -p silvan --example input_gallery
+```
+
+Edit the site name using the keyboard, clipboard or an IME. Open **Preview observation** to see the bound name, then press Escape to return to the button that opened the dialog. Tab and Shift+Tab move focus. The gallery uses the same event dispatcher and widget implementations as a headless application.
+
+## Building a form
+
+Mount an `html!` view in a `Document`. Pass `control_stylesheet()` to the default origin of `Cascade::new` and put application styles in the author origin. Construct an `InputView` with the document, its root, a `LayoutTree`, logical viewport size and text renderer. Pass it to `run_input_window` to connect Winit, the native clipboard, IME and accessibility. The [gallery source](../examples/input_gallery/main.rs) shows the complete setup.
+
+| Element | Behavior |
+| --- | --- |
+| `button` | Click, tap, Enter or Space to activate. Space activates on release. |
+| `input type="text"`, `textarea` | Grapheme-aware movement and deletion, Shift selection, pointer placement and drag selection, select all, cut, copy and paste. Textareas support hard line breaks and vertical caret movement. |
+| `input type="checkbox"` | Click the control or its label, or press Space to toggle. |
+| `input type="radio"` | Radios with the same nonempty name and form owner are mutually exclusive. Tab enters the group once. Arrow keys move focus and select. |
+| `input type="range"` | Drag the thumb, tap the track, use arrows to step, or Home and End for the endpoints. The range reads `min`, `max`, `step` and `value`. |
+| `select`, `option` | Choose with the pointer or arrow keys. Enter or Space opens the popup and confirms a highlighted option. Escape dismisses it. Each option can supply a separate stored value. |
+| `dialog` | Use `command="show-modal" commandfor="id"` on the opener and `command="close"` on a dialog button. A modal paints above the document, traps Tab, blocks background interaction and restores focus on close. Applications can also call `show_modal` and `close_modal`. |
+
+Associate a label through `<label for="...">` and a matching control ID, wrap the control in a label, or provide an accessible name with `aria-label`. Set boolean attributes by presence, for example `disabled=""`. Disabled controls skip focus and activation. Read-only fields permit selection and copying. A negative `tabindex` allows explicit focus and skips sequential traversal. Positive values precede ordinary DOM-order stops.
+
+## Events and values
+
+Bind callbacks with `on:input`, `on:change`, `on:beforeinput`, `on:focus`, `on:blur`, `on:keydown`, `on:keyup`, pointer and composition events, and dialog `on:cancel` and `on:close`. The existing `on:click` API takes a `ClickEvent`. Use `Document::listen` for capture listeners or a cancelable click handler. Events travel down the ancestor path in capture order and back up through bubbling. Call `stop_propagation()` to stop delivery to further nodes and `prevent_default()` to veto a default action.
+
+```rust
+use silvan::{html, signal};
+
+let name = signal(String::new());
+let preview = name.clone();
+let form = html! {
+    <main>
+        <label for="name">"Name"</label>
+        <input id="name" maxlength="80"
+            on:beforeinput={|event| {
+                if event.value().is_some_and(|s| s.contains('\t')) {
+                    event.prevent_default();
+                }
+            }}
+            on:input={move |event| name.set(event.value().unwrap_or_default().to_owned())}/>
+        <p>{move || preview.get()}</p>
+    </main>
+};
+```
+
+A text field's `beforeinput` carries the proposed complete value. Rejecting it preserves the committed value and selection. `maxlength` counts UTF-16 code units. The `input` event carries the new string, selected option value, slider value, or checkbox/radio state as `"true"` or `"false"`. A changed text field emits `change` on blur. Slider drags emit `input` while moving and `change` on release. Signal writes flush before the next paint. After application code mounts, unmounts or updates bindings directly, call `InputView::refresh` before reading geometry or submitting an input event.
+
+## Platform integration and verification
+
+Pointer coordinates and the caret rectangle use logical pixels. The Winit host translates mouse, touch and wheel positions with the window scale, supplies logical keys and committed text, and sends the visible caret rectangle to the platform IME. Preedit text is temporary and underlined. A commit replaces the selection once. Canceling composition restores the committed text. The keyboard shortcut modifier is Command on macOS and Control on Windows and Linux.
+
+A custom host can feed `InputEvent` to `InputView::handle` and repaint when it returns `true`. For a copy or cut, write `pending_clipboard_text()` to the clipboard and acknowledge the result with `finish_clipboard_write(success)`. A failed transfer preserves the selection.
+
+The default `accessibility` feature connects an AccessKit adapter to each input window. The semantic tree carries roles, names, focus, checked and expanded states, numeric limits, disabled/read-only state, text runs and selection. Screen-reader actions use the same control behavior as keyboard and pointer input. The portable tree is available through `accessibility_tree(scale)` with physical window bounds. Core tests exercise this interface without a window or GPU.
+
+```sh
+cargo test --locked -p silvan --no-default-features --features macros,accessibility --test input
+cargo run --locked -p silvan --example input_gallery -- --smoke
+```
+
+On Windows, build the example with `cargo build --locked -p silvan --example input_gallery` and run `.\tests\input_uia.ps1` in PowerShell. This starts its own gallery and uses Windows UI Automation to set text, toggle a checkbox and open and close the modal.
+
+The smoke run presents the form, commits an IME edit, opens the preview and presents the restored form. To check a platform IME manually, focus **Site name**, start a composition, and move the window between displays. Verify candidate placement at the caret, cancel once, then commit a character. With a screen reader running, traverse the form and verify the control names, values, dialog focus and return to the opener.

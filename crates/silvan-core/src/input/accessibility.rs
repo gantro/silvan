@@ -1,0 +1,449 @@
+use super::*;
+use accesskit::{
+    Action, ActionData, ActionRequest, Node, NodeId as Aid, Role, TextPosition, TextSelection,
+    Toggled, TreeId, TreeInfo, TreeUpdate,
+};
+use silvan_text::editor::stops;
+
+fn bounds(r: Rect, s: f64) -> accesskit::Rect {
+    accesskit::Rect::new(
+        f64::from(r.x) * s,
+        f64::from(r.y) * s,
+        f64::from(r.x + r.width) * s,
+        f64::from(r.y + r.height) * s,
+    )
+}
+/// AccessKit nodes and synthetic text runs share a per-window ID namespace.
+#[derive(Default)]
+pub(super) struct SemanticIds {
+    next: u64,
+    nodes: HashMap<NodeId, (Aid, Vec<Aid>)>,
+}
+impl SemanticIds {
+    pub(super) fn sync(
+        &mut self,
+        document: &Document,
+        root: NodeId,
+        editors: &HashMap<NodeId, Editor>,
+    ) {
+        self.nodes.retain(|id, _| document.node(*id).is_some());
+        let mut allocate = || {
+            self.next = self
+                .next
+                .checked_add(1)
+                .expect("accessibility IDs exhausted");
+            Aid(self.next)
+        };
+        for id in document.subtree(root) {
+            let (_, runs) = self.nodes.entry(id).or_insert_with(|| (allocate(), vec![]));
+            let count = editors
+                .get(&id)
+                .map_or(0, |e| e.value().split('\n').count());
+            runs.resize_with(count, &mut allocate);
+        }
+    }
+}
+fn lines(value: &str) -> Vec<(usize, &str)> {
+    let mut offset = 0;
+    let mut lines = vec![];
+    for line in value.split_inclusive('\n') {
+        lines.push((offset, line));
+        offset += line.len();
+    }
+    if value.is_empty() || value.ends_with('\n') {
+        lines.push((offset, ""));
+    }
+    lines
+}
+fn text_offsets(s: &str) -> Vec<usize> {
+    let mut out = vec![0];
+    for end in stops(s).skip(1) {
+        let start = *out.last().unwrap();
+        if end - start > 255 {
+            out.extend(s[start..end].char_indices().skip(1).map(|(i, _)| start + i));
+        }
+        out.push(end);
+    }
+    out
+}
+impl InputView<'_> {
+    fn aid(&self, id: NodeId) -> Aid {
+        self.semantics.nodes[&id].0
+    }
+    fn label(&self, id: NodeId) -> String {
+        if let Some(label) = self.attr(id, "aria-label") {
+            return label.into();
+        }
+        if let Some(name) = self.attr(id, "id")
+            && let Some(label) = self
+                .document
+                .subtree(self.root)
+                .into_iter()
+                .find(|&n| self.tag(n) == Some("label") && self.attr(n, "for") == Some(name))
+        {
+            return self.text_content(label);
+        }
+        if let Some(parent) =
+            std::iter::successors(self.document.node(id).and_then(crate::Node::parent), |&n| {
+                self.document.node(n)?.parent()
+            })
+            .find(|&n| self.tag(n) == Some("label") && self.attr(n, "for").is_none())
+        {
+            return self.text_content(parent);
+        }
+        if self.widget(id) == Widget::Button {
+            return self
+                .attr(id, "value")
+                .map(str::to_owned)
+                .unwrap_or_else(|| self.text_content(id));
+        }
+        self.attr(id, "title").unwrap_or_default().into()
+    }
+    /// A complete AccessKit update in physical window coordinates.
+    pub fn accessibility_tree(&self, scale: f64) -> TreeUpdate {
+        let root = Aid(0);
+        let mut nodes = vec![];
+        let child = self.modal().unwrap_or(self.root);
+        let children = self.access_nodes(child, scale, &mut nodes);
+        let mut window = Node::new(Role::Window);
+        window.set_children(children);
+        window.set_bounds(bounds(
+            Rect::new(0., 0., self.viewport[0], self.viewport[1]),
+            scale,
+        ));
+        nodes.push((root, window));
+        let focus = self
+            .focused()
+            .map(|id| self.aid(id))
+            .filter(|a| nodes.iter().any(|(id, _)| id == a))
+            .unwrap_or(root);
+        TreeUpdate {
+            nodes,
+            tree: Some(TreeInfo::new(root)),
+            tree_id: TreeId::ROOT,
+            focus,
+        }
+    }
+    fn access_nodes(&self, id: NodeId, scale: f64, out: &mut Vec<(Aid, Node)>) -> Vec<Aid> {
+        let Some(dom) = self.document.node(id) else {
+            return vec![];
+        };
+        if dom.is_fragment() {
+            return dom
+                .children()
+                .iter()
+                .flat_map(|&c| self.access_nodes(c, scale, out))
+                .collect();
+        }
+        let option = self.options.iter().find(|(o, _, _)| *o == id);
+        let Some(rect) = option
+            .map(|o| o.1)
+            .or_else(|| self.layout.visible_bounds(id))
+        else {
+            return vec![];
+        };
+        let key = self.aid(id);
+        let kind = self.widget(id);
+        let role = match kind {
+            Widget::Text => Role::TextInput,
+            Widget::Multiline => Role::MultilineTextInput,
+            Widget::Check => Role::CheckBox,
+            Widget::Radio => Role::RadioButton,
+            Widget::Range => Role::Slider,
+            Widget::Button => Role::Button,
+            Widget::Select => Role::ComboBox,
+            Widget::Other => match dom.tag() {
+                Some("dialog") => Role::Dialog,
+                Some("option") => Role::ListBoxOption,
+                Some("h1" | "h2" | "h3") => Role::Heading,
+                Some("p") => Role::Paragraph,
+                Some("main") => Role::Main,
+                None => Role::Label,
+                _ => Role::GenericContainer,
+            },
+        };
+        let mut n = Node::new(role);
+        n.set_bounds(bounds(rect, scale));
+        let label = self.label(id);
+        if !label.is_empty() {
+            n.set_label(label);
+        }
+        if let Some(text) = dom.text() {
+            n.set_value(text);
+        }
+        let enabled = dom.attribute("disabled").is_none();
+        if !enabled {
+            n.set_disabled();
+        }
+        if dom.attribute("required").is_some() {
+            n.set_required();
+        }
+        if self.focusable(id) {
+            n.add_action(Action::Focus);
+            n.add_action(Action::ScrollIntoView);
+        }
+        if self.modal() == Some(id) {
+            n.set_modal();
+        }
+        let mut children = vec![];
+        match kind {
+            Widget::Text | Widget::Multiline => {
+                let e = &self.editors[&id];
+                n.set_value(e.value());
+                if let Some(p) = dom.attribute("placeholder") {
+                    n.set_placeholder(p);
+                }
+                if dom.attribute("readonly").is_some() {
+                    n.set_read_only();
+                } else if enabled {
+                    n.add_action(Action::SetValue);
+                    n.add_action(Action::ReplaceSelectedText);
+                }
+                if enabled {
+                    n.add_action(Action::SetTextSelection);
+                }
+                let lines = lines(e.value());
+                let run_ids = &self.semantics.nodes[&id].1;
+                let pos = |byte| {
+                    let row = lines.partition_point(|(start, _)| *start <= byte) - 1;
+                    let (start, line) = lines[row];
+                    let offsets = text_offsets(line);
+                    TextPosition {
+                        node: run_ids[row],
+                        character_index: offsets.partition_point(|&i| i < byte - start),
+                    }
+                };
+                n.set_text_selection(TextSelection {
+                    anchor: pos(e.anchor()),
+                    focus: pos(e.caret()),
+                });
+                for ((start, line), &run) in lines.into_iter().zip(run_ids) {
+                    let offsets = text_offsets(line);
+                    let mut text = Node::new(Role::TextRun);
+                    text.set_value(line);
+                    text.set_bounds(bounds(rect, scale));
+                    text.set_character_lengths(
+                        offsets
+                            .windows(2)
+                            .map(|p| (p[1] - p[0]) as u8)
+                            .collect::<Vec<_>>(),
+                    );
+                    if !e.composing()
+                        && let Some(v) = self.visuals.get(&id)
+                    {
+                        let end = start + line.trim_end_matches('\n').len();
+                        let points: HashMap<_, _> = v
+                            .stops
+                            .iter()
+                            .copied()
+                            .filter(|(i, _)| (start..=end).contains(i))
+                            .collect();
+                        let positions: Option<Vec<_>> = offsets
+                            .iter()
+                            .map(|i| points.get(&(start + i).min(end)).copied())
+                            .collect();
+                        if let Some(p) = positions
+                            && let Some(first) = p.first()
+                        {
+                            let min = p.iter().map(|r| r.x).fold(first.x, f32::min);
+                            let max = p.iter().map(|r| r.x).fold(first.x, f32::max);
+                            let rtl = first.x > p.last().unwrap().x;
+                            text.set_text_direction(if rtl {
+                                accesskit::TextDirection::RightToLeft
+                            } else {
+                                accesskit::TextDirection::LeftToRight
+                            });
+                            text.set_bounds(bounds(
+                                Rect::new(min, first.y, (max - min).max(1.), first.height),
+                                scale,
+                            ));
+                            text.set_character_positions(
+                                p[..p.len() - 1]
+                                    .iter()
+                                    .map(|r| if rtl { max - r.x } else { r.x - min })
+                                    .map(|x| x * scale as f32)
+                                    .collect::<Vec<_>>(),
+                            );
+                            text.set_character_widths(
+                                p.windows(2)
+                                    .map(|pair| (pair[1].x - pair[0].x).abs() * scale as f32)
+                                    .collect::<Vec<_>>(),
+                            );
+                        }
+                    }
+                    out.push((run, text));
+                    children.push(run);
+                }
+            }
+            Widget::Button => {
+                if enabled {
+                    n.add_action(Action::Click);
+                }
+            }
+            Widget::Check | Widget::Radio => {
+                n.set_toggled(if dom.attribute("checked").is_some() {
+                    Toggled::True
+                } else {
+                    Toggled::False
+                });
+                if enabled {
+                    n.add_action(Action::Click);
+                }
+            }
+            Widget::Range => {
+                let (min, max, step, v) = self.range(id);
+                n.set_numeric_value(v);
+                n.set_min_numeric_value(min);
+                n.set_max_numeric_value(max);
+                n.set_numeric_value_step(step);
+                if enabled {
+                    for a in [Action::SetValue, Action::Increment, Action::Decrement] {
+                        n.add_action(a);
+                    }
+                }
+            }
+            Widget::Select => {
+                n.set_expanded(self.popup == Some(id));
+                if self.popup == Some(id)
+                    && let Some(o) = self
+                        .highlight
+                        .filter(|id| self.options.iter().any(|(o, _, _)| o == id))
+                {
+                    n.set_active_descendant(self.aid(o));
+                }
+                if let Some(o) = self.selected(id) {
+                    n.set_value(self.text_content(o));
+                }
+                if enabled {
+                    n.add_action(Action::Click);
+                    n.add_action(if self.popup == Some(id) {
+                        Action::Collapse
+                    } else {
+                        Action::Expand
+                    });
+                }
+                if self.popup == Some(id) {
+                    for o in self.options_for(id) {
+                        children.extend(self.access_nodes(o, scale, out));
+                    }
+                }
+            }
+            Widget::Other if option.is_some() => {
+                n.set_label(self.text_content(id));
+                n.set_selected(self.popup.and_then(|p| self.selected(p)) == Some(id));
+                if enabled {
+                    n.add_action(Action::Click);
+                }
+            }
+            Widget::Other => {
+                for &c in dom.children() {
+                    children.extend(self.access_nodes(c, scale, out));
+                }
+            }
+        }
+        if !children.is_empty() {
+            n.set_children(children);
+        }
+        out.push((key, n));
+        vec![key]
+    }
+    pub fn accessibility_action(&mut self, request: &ActionRequest) -> Result<bool, String> {
+        if request.target_tree != TreeId::ROOT {
+            return Ok(false);
+        }
+        let Some(id) = self
+            .document
+            .subtree(self.modal().unwrap_or(self.root))
+            .into_iter()
+            .find(|&id| self.aid(id) == request.target_node)
+        else {
+            return Ok(false);
+        };
+        if self.attr(id, "disabled").is_some() {
+            return Ok(false);
+        }
+        if let Some(select) = self.popup
+            && self.options.iter().any(|(option, _, _)| *option == id)
+            && request.action == Action::Click
+        {
+            self.select(select, id);
+            self.refresh()?;
+            return Ok(true);
+        }
+        if !self.focusable(id) {
+            return Ok(false);
+        }
+        let kind = self.widget(id);
+        match (request.action, &request.data) {
+            (Action::Focus, _) => self.focus(Some(id)),
+            (Action::ScrollIntoView, _) => self.layout.reveal(id),
+            (Action::Click, _)
+                if matches!(
+                    kind,
+                    Widget::Button | Widget::Radio | Widget::Check | Widget::Select
+                ) =>
+            {
+                self.focus(Some(id));
+                self.activate(id)?;
+            }
+            (Action::Expand | Action::Collapse, _) if kind == Widget::Select => {
+                self.focus(Some(id));
+                if request.action == Action::Expand {
+                    self.open_select(id);
+                } else {
+                    self.popup = None;
+                }
+            }
+            (Action::SetValue, Some(ActionData::NumericValue(v)))
+                if kind == Widget::Range && v.is_finite() =>
+            {
+                self.set_range(id, *v, true)
+            }
+            (Action::Increment | Action::Decrement, _) if kind == Widget::Range => {
+                let (_, _, step, v) = self.range(id);
+                self.set_range(
+                    id,
+                    v + if request.action == Action::Increment {
+                        step
+                    } else {
+                        -step
+                    },
+                    true,
+                );
+            }
+            (Action::SetValue | Action::ReplaceSelectedText, Some(ActionData::Value(v)))
+                if self.editors.contains_key(&id) && self.attr(id, "readonly").is_none() =>
+            {
+                self.focus(Some(id));
+                let value = self.field_text(id, v);
+                self.edit(id, |e| {
+                    if request.action == Action::SetValue {
+                        e.select(0, usize::MAX);
+                    }
+                    e.replace(&value);
+                });
+            }
+            (Action::SetTextSelection, Some(ActionData::SetTextSelection(s)))
+                if self.editors.contains_key(&id) =>
+            {
+                let lines = lines(self.editors[&id].value());
+                let offset = |p: TextPosition| {
+                    let row = self.semantics.nodes[&id]
+                        .1
+                        .iter()
+                        .position(|&run| run == p.node)?;
+                    let (start, line) = lines[row];
+                    Some(start + text_offsets(line).get(p.character_index)?)
+                };
+                let (Some(a), Some(c)) = (offset(s.anchor), offset(s.focus)) else {
+                    return Ok(false);
+                };
+                self.focus(Some(id));
+                self.editors.get_mut(&id).unwrap().select(a, c);
+            }
+            _ => return Ok(false),
+        }
+        self.refresh()?;
+        Ok(true)
+    }
+}

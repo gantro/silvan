@@ -18,6 +18,10 @@ edition = "2024"
 rust-version = "1.95"
 
 [workspace.dependencies]
+accesskit = "0.25.2"
+accesskit_winit = "0.34.3"
+arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
+unicode-segmentation = "1.13"
 cssparser = "0.37"
 precomputed-hash = "0.1"
 selectors = "0.38"

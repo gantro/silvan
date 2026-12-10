@@ -2,7 +2,10 @@
 //!
 //! Use the same display list with a desktop window or a headless renderer.
 
-pub use silvan_core::{ClickEvent, Document, Node, NodeId, Signal, View, signal};
+pub use silvan_core::{
+    ClickEvent, Document, DomEvent, EventData, InputEvent, InputView, Modifiers, Node, NodeId,
+    Phase, Pointer, PointerPhase, Signal, View, signal,
+};
 
 #[cfg(feature = "macros")]
 #[doc(hidden)]
@@ -28,6 +31,13 @@ pub use silvan_compiler::compile_css;
 pub use silvan_core::{Cascade, ComputedStyle, Interaction, LayoutTree};
 pub use silvan_schema::css::{Property, Unit, Value};
 pub use silvan_schema::css::{State, Stylesheet};
+/// Built-in form control sizes, colors and focus indicators, for the default cascade origin.
+#[cfg(feature = "macros")]
+pub fn control_stylesheet() -> &'static Stylesheet {
+    css_file!("controls.css")
+}
+#[cfg(feature = "accessibility")]
+pub use silvan_core::accesskit;
 
 /// Compile one element tree into a shared template with per-instance bindings.
 /// Use quoted strings for literals, braces for reactive values and `on:click` for callbacks.
@@ -76,4 +86,7 @@ pub use silvan_wgpu::GlyphCacheStats;
 #[cfg(feature = "headless")]
 pub use silvan_wgpu::OffscreenRenderer;
 #[cfg(feature = "desktop")]
-pub use silvan_winit::{SceneEvent, WindowAction, event, run_window, run_window_with_scale};
+pub use silvan_winit::{
+    SceneEvent, WindowAction, event, run_input_window, run_input_window_with, run_window,
+    run_window_with_scale,
+};

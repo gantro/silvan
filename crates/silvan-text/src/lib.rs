@@ -2,6 +2,7 @@
 //!
 //! Both providers consume the same positioned glyph runs and logical metrics.
 
+pub mod editor;
 mod shaping;
 pub use shaping::Font;
 #[cfg(feature = "raster-text")]

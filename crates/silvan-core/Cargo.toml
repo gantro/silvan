@@ -6,11 +6,13 @@ edition.workspace = true
 rust-version.workspace = true
 
 [features]
+accessibility = ["dep:accesskit"]
 animations = []
 canvas = []
 devtools = []
 
 [dependencies]
+accesskit = { workspace = true, optional = true }
 taffy.workspace = true
 slotmap.workspace = true
 silvan-schema.workspace = true
