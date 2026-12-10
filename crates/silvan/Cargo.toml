@@ -4,6 +4,9 @@ description = "Public facade for the Silvan native GUI toolkit"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
 
 [features]
 default = ["desktop", "macros", "raster-text", "slug", "svg", "canvas", "accessibility"]
@@ -100,3 +103,13 @@ required-features = ["canvas", "desktop", "macros"]
 name = "canvas"
 path = "../../tests/canvas.rs"
 required-features = ["canvas"]
+
+[[test]]
+name = "virtual_list"
+path = "../../tests/virtual_list.rs"
+required-features = ["macros"]
+
+[[example]]
+name = "release_bench"
+path = "../../benchmarks/suite/main.rs"
+required-features = ["macros", "headless", "svg", "canvas", "raster-text"]

@@ -17,6 +17,8 @@ mod layout;
 pub mod transition;
 pub use events::{DomEvent, EventData, Modifiers, Phase, Pointer, PointerPhase};
 pub use input::{InputEvent, InputView};
+mod virtual_list;
+pub use virtual_list::{RowWindow, VirtualList};
 mod paragraph;
 mod reactive;
 pub use cascade::{Cascade, ComputedStyle, Interaction};

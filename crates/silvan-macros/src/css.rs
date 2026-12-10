@@ -128,6 +128,7 @@ pub fn expand(tokens: proc_macro::TokenStream, file: bool) -> syn::Result<TokenS
     let rules = sheet.rules.iter().map(rule);
     Ok(quote!({#dependency
         use #facade::__private::css::*;
+        #[allow(unused_imports)]
         use #facade::Color as Rgba;
         static SHEET: ::std::sync::LazyLock<Stylesheet> = ::std::sync::LazyLock::new(|| Stylesheet{rules:vec![#(#rules),*]});
         &*SHEET

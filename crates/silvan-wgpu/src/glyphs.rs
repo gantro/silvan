@@ -13,6 +13,11 @@ use {
 /// Slug uploads and evictions count individual glyph, icon or canvas path geometries.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GlyphCacheStats {
+    /// Payload written to atlas and geometry textures since device creation.
+    pub upload_bytes: u64,
+    /// Cache-owned texture bytes. Prepared scenes may retain evicted bindings.
+    pub raster_bytes: usize,
+    pub slug_bytes: usize,
     pub raster_hits: u64,
     pub raster_uploads: u64,
     pub slug_hits: u64,
@@ -141,6 +146,7 @@ impl GlyphResources {
         let sample = Sample::new(crate::renderer::Kind::Slug, self.binding(&texture));
         self.stats.slug_uploads += 1;
         let bytes = texels.len() * 16;
+        self.stats.upload_bytes += bytes as u64;
         const BUDGET: usize = 8 * 1024 * 1024;
         if bytes <= BUDGET {
             while self.path_bytes + bytes > BUDGET || self.paths.len() == self.paths.cap().get() {
@@ -150,6 +156,7 @@ impl GlyphResources {
             }
             self.paths.put(outline.clone(), (sample.clone(), bytes));
             self.path_bytes += bytes;
+            self.stats.slug_bytes = self.path_bytes;
         }
         Ok(sample)
     }
@@ -195,8 +202,11 @@ impl GlyphResources {
                 let binding = self.binding(&texture);
                 // Evict whole pages. Prepared batches keep their old texture alive;
                 // coordinates in a live batch can never alias a recycled slot.
-                if self.pages.len() == 4 {
-                    self.pages.pop_front();
+                let bytes = side as usize * side as usize;
+                // Each individual mask fits in 2048 squared R8 texels.
+                while self.pages.len() >= 4 || self.stats.raster_bytes + bytes > 4 * 1024 * 1024 {
+                    let old = self.pages.pop_front().expect("nonempty atlas");
+                    self.stats.raster_bytes -= old.side as usize * old.side as usize;
                     self.stats.atlas_evictions += 1;
                 }
                 let mut page = AtlasPage {
@@ -210,6 +220,7 @@ impl GlyphResources {
                 };
                 let pos = page.allocate(w, h).expect("new page fits glyph");
                 self.pages.push_back(page);
+                self.stats.raster_bytes += bytes;
                 pos
             }
         };
@@ -242,6 +253,7 @@ impl GlyphResources {
         let draw = page.draw(&slot, baseline, scale);
         page.glyphs.insert(key, slot);
         self.stats.raster_uploads += 1;
+        self.stats.upload_bytes += u64::from(w) * u64::from(h);
         Ok(draw)
     }
 }

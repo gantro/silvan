@@ -1,4 +1,7 @@
-use std::{fmt::Debug, sync::Arc};
+use std::{
+    fmt::Debug,
+    sync::{Arc, Mutex},
+};
 
 use crate::{
     DisplayList, RenderError,
@@ -17,7 +20,9 @@ pub struct SurfaceRenderer {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     configured: bool,
-    renderer: Renderer,
+    renderer: Arc<Mutex<Renderer>>,
+    instance: wgpu::Instance,
+    adapter: wgpu::Adapter,
     scene: PreparedScene,
 }
 
@@ -50,19 +55,65 @@ impl SurfaceRenderer {
             .into_iter()
             .find(wgpu::TextureFormat::has_srgb_suffix)
             .ok_or("surface has no sRGB render format")?;
-        let mut renderer = Renderer::new(&adapter, config.format, textures)?;
+        let mut renderer = Renderer::new(&adapter, config.format, textures, false)?;
         let scene = renderer.prepare(scene, 1.0)?;
         Ok(Self {
             surface,
             config,
             configured: false,
-            renderer,
+            renderer: Arc::new(Mutex::new(renderer)),
+            instance,
+            adapter,
             scene,
         })
     }
 
+    /// Create a second surface on the same device. CPU assets, GPU glyph caches and
+    /// producer textures can be reused. Resize and presentation state stay per window.
+    pub fn shared_surface<W>(
+        &self,
+        window: Arc<W>,
+        scene: &DisplayList,
+    ) -> Result<Self, RenderError>
+    where
+        W: wgpu::DisplayAndWindowHandle + Debug + Send + Sync + 'static,
+    {
+        let surface = self.instance.create_surface(window)?;
+        let mut config = surface
+            .get_default_config(&self.adapter, 1, 1)
+            .ok_or("shared adapter cannot present to this surface")?;
+        if !surface
+            .get_capabilities(&self.adapter)
+            .formats
+            .contains(&self.config.format)
+        {
+            return Err("shared renderer format is unsupported on this surface".into());
+        }
+        config.format = self.config.format;
+        let scene = self
+            .renderer
+            .lock()
+            .map_err(|_| "renderer lock poisoned")?
+            .prepare(scene, 1.)?;
+        Ok(Self {
+            surface,
+            config,
+            configured: false,
+            renderer: self.renderer.clone(),
+            instance: self.instance.clone(),
+            adapter: self.adapter.clone(),
+            scene,
+        })
+    }
+    pub fn adapter_info(&self) -> wgpu::AdapterInfo {
+        self.adapter.get_info()
+    }
     pub fn set_scene(&mut self, scene: &DisplayList) -> Result<(), RenderError> {
-        self.scene = self.renderer.prepare(scene, self.scene.scale)?;
+        self.scene = self
+            .renderer
+            .lock()
+            .map_err(|_| "renderer lock poisoned")?
+            .prepare(scene, self.scene.scale)?;
         Ok(())
     }
 
@@ -75,14 +126,15 @@ impl SurfaceRenderer {
         if width == 0 || height == 0 {
             return Ok(FrameStatus::Occluded);
         }
+        let mut renderer = self.renderer.lock().map_err(|_| "renderer lock poisoned")?;
         if !self.configured || self.config.width != width || self.config.height != height {
-            self.renderer.validate_size([width, height])?;
+            renderer.validate_size([width, height])?;
             self.config.width = width;
             self.config.height = height;
-            self.surface.configure(&self.renderer.device, &self.config);
+            self.surface.configure(&renderer.device, &self.config);
             self.configured = true;
         }
-        self.renderer.refresh_scale(&mut self.scene, scale)?;
+        renderer.refresh_scale(&mut self.scene, scale)?;
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) => frame,
             wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
@@ -101,18 +153,22 @@ impl SurfaceRenderer {
             }
         };
         let view = frame.texture.create_view(&Default::default());
-        let mut encoder = self
-            .renderer
-            .device
-            .create_command_encoder(&Default::default());
-        self.renderer
-            .encode(&self.scene, &mut encoder, &view, [width, height], scale)?;
-        self.renderer
-            .queue
+        let mut encoder = renderer.device.create_command_encoder(&Default::default());
+        renderer.encode(
+            &self.scene,
+            &mut encoder,
+            &view,
+            [width, height],
+            scale,
+            None,
+        )?;
+        let queue = renderer.queue.clone();
+        queue
             .submit([encoder.finish()])
             .ok_or("window submission failed")?;
+        drop(renderer);
         before_present();
-        self.renderer.queue.present(frame);
+        queue.present(frame);
         Ok(FrameStatus::Presented)
     }
 }

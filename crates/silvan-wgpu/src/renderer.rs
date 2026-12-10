@@ -193,10 +193,16 @@ impl Renderer {
         adapter: &wgpu::Adapter,
         format: wgpu::TextureFormat,
         textures: &ExternalTextures,
+        profiling: bool,
     ) -> Result<Self, RenderError> {
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
                 label: Some("Silvan renderer"),
+                required_features: if profiling {
+                    adapter.features() & wgpu::Features::TIMESTAMP_QUERY
+                } else {
+                    wgpu::Features::empty()
+                },
                 required_limits:
                     wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
                 ..Default::default()
@@ -406,7 +412,8 @@ impl Renderer {
         view: &wgpu::TextureView,
         size: [u32; 2],
         scale: f32,
-    ) -> Result<(), RenderError> {
+        timestamps: Option<&wgpu::QuerySet>,
+    ) -> Result<u32, RenderError> {
         if !scale.is_finite() || scale <= 0. {
             return Err("scale factor must be positive and finite".into());
         }
@@ -419,7 +426,8 @@ impl Renderer {
         self.queue
             .write_buffer(&self.viewport, 0, bytemuck::cast_slice(&factors));
         self.layer_targets(size, scene.depth)?;
-        for segment in &scene.segments {
+        let mut draws = 0;
+        for (index, segment) in scene.segments.iter().enumerate() {
             let (target, clear) = if segment.level == 0 {
                 (view, scene.clear)
             } else {
@@ -435,6 +443,15 @@ impl Renderer {
             };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Silvan paint"),
+                timestamp_writes: timestamps.and_then(|query_set| {
+                    let start = (index == 0).then_some(0);
+                    let end = (index + 1 == scene.segments.len()).then_some(1);
+                    (start.is_some() || end.is_some()).then_some(wgpu::RenderPassTimestampWrites {
+                        query_set,
+                        beginning_of_pass_write_index: start,
+                        end_of_pass_write_index: end,
+                    })
+                }),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: target,
                     depth_slice: None,
@@ -477,9 +494,10 @@ impl Renderer {
                     &[],
                 );
                 pass.draw(0..4, batch.instances.clone());
+                draws += 1;
             }
         }
-        Ok(())
+        Ok(draws)
     }
 }
 

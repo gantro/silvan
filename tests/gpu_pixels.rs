@@ -32,6 +32,14 @@ fn offscreen_matches_paint_order_clips_and_image_texels()
         ],
     };
     let mut gpu = OffscreenRenderer::new(&scene)?;
+    if let Ok(expected) = std::env::var("WGPU_BACKEND")
+        && matches!(expected.as_str(), "dx12" | "vulkan" | "metal" | "gl")
+    {
+        assert_eq!(
+            format!("{:?}", gpu.adapter_info().backend).to_lowercase(),
+            expected
+        );
+    }
     // Hand-sized reference image. A is half-alpha yellow over opaque red.
     let expected_rows = [
         b"BBBBBBBBBBBBB",

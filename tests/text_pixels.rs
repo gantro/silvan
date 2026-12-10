@@ -180,12 +180,41 @@ fn eviction_keeps_live_batches_valid_and_rebuilds_identical_pixels()
     gpu.set_scene(&crowded)?;
     let evicted = gpu.glyph_cache_stats();
     assert!(evicted.atlas_evictions > 0 && evicted.slug_evictions > 0);
+    assert!((1..=4 * 1024 * 1024).contains(&evicted.raster_bytes));
+    assert!((1..=8 * 1024 * 1024).contains(&evicted.slug_bytes));
+    assert!(evicted.upload_bytes > evicted.slug_bytes as u64);
     assert_eq!(gpu.render(36, 32, 1.)?, reference);
     gpu.set_scene(&base)?;
     let rebuilt = gpu.glyph_cache_stats();
     assert_eq!(rebuilt.raster_uploads, evicted.raster_uploads + 1);
     assert_eq!(rebuilt.slug_uploads, evicted.slug_uploads + 1);
     assert_eq!(gpu.render(36, 32, 1.)?, reference);
+    Ok(())
+}
+
+#[test]
+fn two_large_raster_pages_evict_on_bytes_before_the_page_count_limit()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let mut face = Font::from_bytes(
+        include_bytes!("../assets/fonts/InterVariable.ttf").to_vec(),
+        0,
+    )?;
+    let mut scene = DisplayList {
+        clear: Color([0; 4]),
+        commands: vec![],
+    };
+    let mut gpu = OffscreenRenderer::new(&scene)?;
+    for size in [2100., 2250.] {
+        scene.commands = vec![PaintCommand::DrawGlyphRun {
+            run: Arc::new(face.shape("I", size)?),
+            baseline: [0., size],
+            mode: TextRenderMode::Raster,
+            color: Color([255; 4]),
+        }];
+        gpu.set_scene(&scene)?;
+        assert!(gpu.glyph_cache_stats().raster_bytes <= 4 * 1024 * 1024);
+    }
+    assert_eq!(gpu.glyph_cache_stats().atlas_evictions, 1);
     Ok(())
 }
 

@@ -1,0 +1,53 @@
+use silvan::{
+    Cascade, Document, Font, InputEvent, InputView, LayoutTree, TextRenderMode, css, html,
+    virtual_list,
+};
+
+#[test]
+fn hundred_thousand_rows_scroll_resize_shrink_and_keep_overlapping_ids() {
+    let (list, controller) =
+        virtual_list(100_000, 20., 2, |i| html! { <p id={i}>{i}</p> }).unwrap();
+    let window = controller.window();
+    let mut doc = Document::new();
+    let root = doc.mount(list);
+    let font = Font::from_bytes(
+        include_bytes!("../assets/fonts/InterVariable.ttf").to_vec(),
+        0,
+    )
+    .unwrap();
+    let layout = LayoutTree::new(Cascade::new(&[], &[css!("p {height:20px}")]), font);
+    let mut view = InputView::new(doc, root, layout, [300., 100.], TextRenderMode::Raster).unwrap();
+    view.bind_virtual_list(root, controller).unwrap();
+    assert_eq!(window.get().rows, 0..7);
+    assert_eq!(view.layout.scroll_limit(root).unwrap()[1], 1_999_900.);
+    let initial = view.document.find_id(root, "0").unwrap();
+    let shared = view.document.find_id(root, "4").unwrap();
+    let wheel = |dy| InputEvent::Scroll {
+        position: [2., 2.],
+        delta: [0., dy],
+    };
+    assert!(view.handle(wheel(61.)).unwrap());
+    assert_eq!(window.get().rows, 1..11);
+    assert_eq!(view.document.find_id(root, "4"), Some(shared));
+    assert!(view.document.node(initial).is_none());
+    assert!((view.layout.bounds(shared).unwrap().y - 19.).abs() < 0.01);
+    assert!(view.handle(wheel(3_000_000.)).unwrap());
+    assert_eq!(window.get().rows, 99_993..100_000);
+    assert!(view.document.subtree(root).len() <= 24);
+    assert!(view.document.find_id(root, "99999").is_some());
+    view.handle(InputEvent::Resize([300., 200.])).unwrap();
+    assert_eq!(window.get().rows, 99_988..100_000);
+    view.set_virtual_list_count(root, 3).unwrap();
+    assert_eq!(window.get().rows, 0..3);
+    assert_eq!(view.layout.scroll_offset(root).unwrap()[1], 0.);
+    view.set_virtual_list_count(root, 0).unwrap();
+    assert_eq!(window.get().rows, 0..0);
+    assert_eq!(view.document.subtree(root).len(), 4);
+}
+
+#[test]
+fn invalid_row_metrics_are_rejected() {
+    for h in [0., -2., f32::NAN, f32::INFINITY] {
+        assert!(silvan::VirtualList::new(1, h, 0).is_err());
+    }
+}

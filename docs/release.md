@@ -1,0 +1,59 @@
+# Building and checking a Silvan release
+
+Use Rust 1.95 or newer and Python 3.12 or newer. Silvan is a library distributed as nine Cargo archives and a source kit with runnable examples. The public application dependency is `silvan`.
+
+```sh
+python tools/verify_assets.py
+python tools/package_release.py
+```
+
+The packaging command reads the current workspace, including local changes. It builds the normalized Cargo archives, unpacks them into a clean workspace with local patches for the nine sibling crates, and runs their unit and documentation tests with all features. It verifies that their external dependencies match the source lockfile. It also unpacks the source ZIP, checks every Cargo target there, and verifies the font, icon and notices. Use `--offline` with a populated Cargo cache.
+
+The verified artifacts and their SHA-256 manifest are written under `target/dist/silvan-0.1.0/`. The source kit contains the lockfile, test fixtures, galleries, workloads and guides. Each crate contains an MIT notice, a README and redistributable Rust sources. Embedded WGSL and the default stylesheet travel with their owning crates. The galleries use the font and copyright notice supplied together in the source kit. A downstream application embedding the font must distribute its OFL notice alongside its executable. Registry publishing and crate-name ownership are separate release operations.
+
+To use the source kit from another project, extract it alongside the application and add the facade to the application's manifest.
+
+```toml
+[dependencies]
+silvan = { path = "../silvan-0.1.0/crates/silvan" }
+```
+
+## Native verification
+
+Set `WGPU_BACKEND` to the backend to test, then run the commands below on a machine with a display. Pass the same backend name to `desktop_probe`. On Linux CI a Mesa driver and Xvfb provide the GPU and display. On Windows use `$env:WGPU_BACKEND='dx12'` in PowerShell.
+
+```sh
+WGPU_BACKEND=vulkan cargo run --locked -p silvan-winit --example desktop_probe -- vulkan
+WGPU_BACKEND=vulkan cargo test --locked -p silvan --all-features --test gpu_pixels --test text_pixels --test canvas
+cargo test --locked -p silvan --no-default-features --features macros --test virtual_list
+```
+
+| Platform | Backend to request | Checks |
+| --- | --- | --- |
+| Windows | `dx12`, `vulkan` | Actual adapter, dual-surface presentation, golden pixels and DPI. The Windows job also exercises UI Automation. |
+| Linux | `vulkan`, `gl` | Vulkan and capable OpenGL drivers, offscreen pixels, window presentation, shared resources and passive redraw. |
+| macOS | `metal` | Actual Metal adapter, offscreen pixels and native window presentation. |
+
+The native probe opens two windows, samples a producer texture created once on a shared device, changes one scene, then observes both windows for 350 ms after the changed frame. A backend mismatch, additional idle submission, missing frame or timeout fails the probe. Each surface keeps its own presentation size and scene. A second surface can use `SurfaceRenderer::shared_surface` on a compatible adapter and surface format. The probe records Rust heap usage and WGPU's allocation total on drivers exposing it. Driver reservations and compositor memory are outside that total.
+
+### Local release verification
+
+The Windows 11 run used an NVIDIA RTX 4060 at 150% display scale. Windows UI Automation exercised text editing, toggling, modal scope and dismissal. D3D12 and Vulkan presented both surfaces and kept the second window idle when the first scene changed. Ubuntu 26.04 under WSLg used Mesa llvmpipe (LLVM 21.1.8) at scale 1. Both Vulkan and OpenGL passed the native probe and offscreen pixel suite. One concurrent Ubuntu Vulkan test process exited with SIGSEGV. Running the GPU cases sequentially with the Mesa software ICD selected passed, including the test that creates two devices. The Linux GPU CI steps run these cases sequentially. Metal verification is configured on the macOS runner and awaits a run on that platform.
+
+## Virtualized fixed-height lists
+
+`virtual_list` returns a scrolling view and its controller. Mount the view in a container with a definite height, then bind its mounted root to the `InputView`. The controller follows normal wheel, touch, focus-reveal and resize updates. Scrolling preserves IDs in overlapping rows. Leaving the mounted range releases a row's handlers, effects and local editor state. Keep persistent row data in the application model. Rows are keyed by index and each row must occupy the declared height, including spacing.
+
+```rust
+let (rows, controller) = virtual_list(100_000, 20.0, 2, |index| {
+    html! { <div style="height:20px">{index}</div> }
+})?;
+let root = document.mount(rows);
+let mut view = InputView::new(document, root, layout, [360., 400.], TextRenderMode::Raster)?;
+view.bind_virtual_list(root, controller)?;
+view.set_virtual_list_count(root, 80_000)?;
+```
+
+Two spacer boxes preserve total scroll extent. A 400-pixel viewport, 20-pixel rows and two overscan rows on each side retain 24 rows at an aligned interior offset. A fractional offset can expose one additional partial row. The benchmark counts every live node, including row text and structural nodes.
+
+See the [benchmark procedure and budgets](../benchmarks/README.md) and [asset provenance](../assets/README.md).

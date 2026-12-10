@@ -2,6 +2,12 @@
 //!
 //! Use the same display list with a desktop window or a headless renderer.
 
+#[cfg(feature = "macros")]
+mod virtual_list;
+pub use silvan_core::{RowWindow, VirtualList};
+#[cfg(feature = "macros")]
+pub use virtual_list::virtual_list;
+
 pub use silvan_core::{
     ClickEvent, Document, DomEvent, EventData, InputEvent, InputView, Modifiers, Node, NodeId,
     Phase, Pointer, PointerPhase, Signal, View, signal,

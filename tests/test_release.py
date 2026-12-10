@@ -1,0 +1,42 @@
+"""Negative checks for the release gates."""
+import importlib.util
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from verify_assets import verify
+
+spec = importlib.util.spec_from_file_location("benchmarks_run", ROOT / "benchmarks/run.py")
+runner = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(runner)
+
+
+class ReleaseChecks(unittest.TestCase):
+    def test_asset_inventory_requires_notices_and_rejects_drift(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            shutil.copytree(ROOT / "assets", root / "assets")
+            shutil.copyfile(ROOT / "LICENSE", root / "LICENSE")
+            verify(root)
+            extra = root / "assets/unreviewed.svg"
+            extra.write_text("<svg/>")
+            with self.assertRaisesRegex(ValueError, "unreviewed"):
+                verify(root)
+            extra.unlink()
+            (root / "assets/fonts/Inter-LICENSE").write_text("changed")
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                verify(root)
+
+    def test_budget_gate_requires_metrics_and_detects_regressions(self):
+        budgets = {"portable_ceilings": {"list.max_live_nodes": 52}, "exact": {}, "ceilings": {}}
+        errors = runner.evaluate({"list.max_live_nodes": 53}, budgets, False, False)
+        self.assertTrue(any("list.max_live_nodes" in msg for msg in errors))
+        self.assertTrue(any("missing slug 8x" in msg for msg in errors))
+
+
+if __name__ == "__main__":
+    unittest.main()

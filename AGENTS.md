@@ -49,6 +49,8 @@ python tests/test_workspace.py
 
 Keep unit tests with the owning crate. Use `tests/` for cross-crate integration and visual fixtures. Exercise scale changes, IME, focus, clipping and paint order as those systems land. Verify desktop builds on Windows, Linux and macOS, and run representative rendering and accessibility tests on real hardware. Record machine, backend, scale factor, workload and cache state with results in `benchmarks/`.
 
+Use the [release guide](docs/release.md) for packaging, asset verification and native backend checks. The [benchmark suite](benchmarks/README.md) records the milestone-seven budgets and reference-machine results.
+
 ## Delivery order
 
 Deliver a testable artifact at each milestone (§12 of the specification).

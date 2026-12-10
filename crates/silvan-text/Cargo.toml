@@ -4,10 +4,13 @@ description = "Shared text shaping, measurement and glyph providers"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
 
 [features]
 raster-text = []
-slug = ["dep:silvan-vector"]
+slug = []
 
 [dependencies]
 unicode-segmentation.workspace = true
@@ -15,7 +18,10 @@ harfrust.workspace = true
 kurbo.workspace = true
 lru.workspace = true
 silvan-schema.workspace = true
-silvan-vector = { workspace = true, optional = true }
 
 [lints]
 workspace = true
+
+[[test]]
+name = "font_shaping"
+path = "../../tests/font_shaping.rs"

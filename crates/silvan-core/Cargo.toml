@@ -4,6 +4,9 @@ description = "Retained document, reactive state, layout, events and painting"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
 
 [features]
 accessibility = ["dep:accesskit"]
