@@ -1,8 +1,8 @@
-# CSS support contract, v0.1
+# CSS support contract
 
 `css!` compiles a string literal. `css_file!` compiles a file relative to the invoking Rust source and tracks edits through Cargo. Both emit typed selector and declaration data. The optional `runtime-html` feature exposes the same stylesheet compiler as `compile_css`. Static HTML style attributes compile into shared declaration lists. For signal-bound style attributes, the layout tree caches declarations until the source changes.
 
-## Implemented in milestone four
+## Supported features
 
 | Area | Accepted syntax and behavior |
 | --- | --- |
@@ -10,8 +10,8 @@
 | Cascade | Ordered default and author sheets, inline styles, importance, specificity, source order, inherited text properties, `inherit`, `initial`, `unset`. Custom properties accept the supported value tokens. Nested `var()` fallbacks and cyclic references resolve per element. |
 | Dimensions | Width, height, min/max, `content-box` and `border-box` sizing. Lengths support px, %, em, rem, vw, vh and unitless zero. Relative font and viewport units resolve during style computation. Box percentages resolve during layout. |
 | Spacing and positioning | Margin, padding and inset accept one to four values, with physical side longhands. Margin and inset also accept auto and negative offsets. Relative and absolute positioning, plus row/column gap and the one- or two-value gap shorthand. |
-| Box layout | Block, flex, grid and none. Flex supports direction, wrap, grow, shrink, basis, `flex`, align-items, align-self and justify-content. Grid supports explicit row and column tracks using lengths, percentages, auto and fr. |
-| Measurement and text | A supplied font, font-size, numeric weight or normal/bold, normal/unitless/length/percentage line-height, left/start, center and right/end alignment. Shaped text leaves wrap at collapsed ASCII whitespace or stay on one line with nowrap. Registered image sources supply intrinsic dimensions and aspect ratios. Mixed inline formatting across sibling text nodes, font-family selection, font-style and ellipsis remain V1 targets. |
+| Box layout | Block, inline text, flex, grid and none. Flex supports direction, wrap, grow, shrink, basis, `flex`, align-items, align-self and justify-content. Grid supports explicit row and column tracks using lengths, percentages, auto and fr. |
+| Measurement and text | Application font families in CSS fallback order, weight 1–1000 or normal/bold, normal/italic/oblique style, font size and line height. Text and inline spans share Unicode line breaks and bidirectional visual runs. Normal whitespace collapses across span boundaries. Start/end alignment follows paragraph direction. A single line supports `white-space: nowrap; overflow: hidden; text-overflow: ellipsis`. Registered images retain intrinsic dimensions and aspect ratios. |
 | Paint | Text color, solid background/background-color, uniform border width, solid/none border style, border color and the border shorthand. Colors accept CSS names, transparent and three-, four-, six- or eight-digit hex. Integer z-index orders siblings. |
 | Overflow | Visible, hidden, auto and scroll on either axis or via overflow. Painted clips and hit testing use the same translated boxes. Wheel deltas chain at scroll limits. Offsets survive restyling and resize and clamp when content shrinks. |
 | Viewport rules | Min/max width/height in px with inclusive bounds, nested media rules and `and` conditions. |

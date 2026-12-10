@@ -11,7 +11,7 @@ pub mod template;
 #[doc(hidden)]
 pub use kurbo::{PathEl, Point};
 mod text;
-pub use text::{FillRule, GlyphRun, Outline, PositionedGlyph, TextRenderMode};
+pub use text::{FaceId, FillRule, GlyphRun, Outline, PositionedGlyph, TextRenderMode};
 
 /// A document-scoped arena key. Removing a node invalidates its generation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]

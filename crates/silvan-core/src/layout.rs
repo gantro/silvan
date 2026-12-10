@@ -2,13 +2,13 @@ use crate::{
     Cascade, ComputedStyle, Document, Interaction,
     box_style::box_style,
     cascade::StyleEnv,
-    paragraph::{Metrics, Paragraph},
+    paragraph::{Paragraph, Source, text_style},
 };
 use silvan_schema::{
     Color, DisplayList, Image, NodeId, PaintCommand, Rect, TextRenderMode,
     css::{Declaration, Property as P, Value, inline_style},
 };
-use silvan_text::Font;
+use silvan_text::FontRegistry;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use taffy::{prelude as tf, style::Overflow};
@@ -17,13 +17,21 @@ struct BoxNode {
     key: tf::NodeId,
     parent: Option<NodeId>,
     children: Vec<NodeId>,
+    items: Vec<Item>,
+    flows: Vec<tf::NodeId>,
     style: ComputedStyle,
     inline: Option<(String, Vec<Declaration>)>,
     offset: [f32; 2],
     limit: [f32; 2],
 }
-#[derive(Clone, Copy)]
+#[derive(Debug, Copy, Clone, PartialEq)]
+enum Item {
+    Box(NodeId),
+    Flow(tf::NodeId),
+}
+
 struct Placed {
+    glyph: Option<(Arc<silvan_schema::GlyphRun>, [f32; 2])>,
     subtree_end: usize,
     id: NodeId,
     rect: Rect,
@@ -60,7 +68,7 @@ impl Leaf {
 /// A retained projection of a DOM subtree into Taffy boxes and logical-pixel paint geometry.
 pub struct LayoutTree<'a> {
     cascade: Cascade<'a>,
-    font: Font,
+    fonts: FontRegistry,
     tree: tf::TaffyTree<Leaf>,
     canvas: tf::NodeId,
     images: HashMap<String, Arc<Image>>,
@@ -75,13 +83,13 @@ pub struct LayoutTree<'a> {
     timeline: crate::transition::OpacityTimeline,
 }
 impl<'a> LayoutTree<'a> {
-    pub fn new(cascade: Cascade<'a>, font: Font) -> Self {
+    pub fn new(cascade: Cascade<'a>, font: impl Into<FontRegistry>) -> Self {
         let mut tree = tf::TaffyTree::new();
         tree.disable_rounding();
         let canvas = tree.new_leaf(tf::Style::default()).unwrap();
         Self {
             cascade,
-            font,
+            fonts: font.into(),
             tree,
             canvas,
             images: HashMap::new(),
@@ -100,16 +108,18 @@ impl<'a> LayoutTree<'a> {
         Some(&self.nodes.get(&id)?.style)
     }
     pub fn bounds(&self, id: NodeId) -> Option<Rect> {
-        self.placed.iter().find(|p| p.id == id).map(|p| p.rect)
+        union(self.placed.iter().filter(|p| p.id == id).map(|p| p.rect))
     }
     pub fn visible_bounds(&self, id: NodeId) -> Option<Rect> {
-        self.placed
-            .iter()
-            .find(|p| p.id == id)
-            .map(|p| p.rect.intersect(p.clip))
+        union(
+            self.placed
+                .iter()
+                .filter(|p| p.id == id)
+                .map(|p| p.rect.intersect(p.clip)),
+        )
     }
-    pub(crate) fn font(&mut self) -> &mut Font {
-        &mut self.font
+    pub(crate) fn fonts(&mut self) -> &mut FontRegistry {
+        &mut self.fonts
     }
     pub(crate) fn reveal(&mut self, id: NodeId) {
         let mut parent = self.nodes.get(&id).and_then(|n| n.parent);
@@ -240,8 +250,12 @@ impl<'a> LayoutTree<'a> {
             #[cfg(any(feature = "animations", feature = "canvas"))]
             self.timeline.forget(id);
             let old = self.nodes.remove(&id).unwrap();
+            for flow in old.flows {
+                self.tree.remove(flow).unwrap();
+            }
             self.tree.remove(old.key).unwrap();
         }
+        self.project(doc, root)?;
         let key = self.nodes[&root].key;
         if self.root != Some(root) {
             self.tree.set_children(self.canvas, &[key]).unwrap();
@@ -287,7 +301,7 @@ impl<'a> LayoutTree<'a> {
                         );
                         if let Some(Leaf::Text(p)) = paragraph {
                             (output.baselines.first, output.baselines.last) =
-                                p.baselines(output.size.height);
+                                p.baselines(output.size.width);
                         }
                         output
                     },
@@ -333,6 +347,8 @@ impl<'a> LayoutTree<'a> {
         let node = self.nodes.entry(id).or_insert_with(|| BoxNode {
             key: self.tree.new_leaf(tf::Style::default()).unwrap(),
             children: vec![],
+            items: vec![],
+            flows: vec![],
             style: ComputedStyle::default(),
             parent,
             inline: None,
@@ -367,18 +383,7 @@ impl<'a> LayoutTree<'a> {
             geometry.display = tf::Display::None;
         }
         let key = node.key;
-        if let Some(text) = dom.text() {
-            let metrics = Metrics::new(&style);
-            if !matches!(self.tree.get_node_context(key),Some(Leaf::Text(p)) if p.text==text && p.metrics==metrics)
-            {
-                self.tree
-                    .set_node_context(
-                        key,
-                        Some(Leaf::Text(Paragraph::shape(&self.font, text, metrics)?)),
-                    )
-                    .unwrap();
-            }
-        } else if dom.tag() == Some("img") {
+        if dom.tag() == Some("img") {
             geometry.item_is_replaced = true;
             if let Some(image) = dom.attribute("src").and_then(|s| self.images.get(s)) {
                 let [w, h] = image.size();
@@ -424,13 +429,114 @@ impl<'a> LayoutTree<'a> {
             self.sync(doc, *child, Some(id), &style, env, live)?;
         }
         self.nodes.get_mut(&id).unwrap().style = style;
-        if self.nodes[&id].children != children {
-            let keys = children
+        self.nodes.get_mut(&id).unwrap().children = children;
+        Ok(())
+    }
+
+    fn inline(&self, doc: &Document, id: NodeId) -> bool {
+        let dom = doc.node(id).unwrap();
+        if dom.text().is_some() {
+            return true;
+        }
+        let node = &self.nodes[&id];
+        let s = &node.style;
+        let inline = match s.word(P::Display) {
+            Some("inline") => true,
+            None => {
+                matches!(
+                    dom.tag(),
+                    Some("span" | "b" | "strong" | "em" | "i" | "a" | "small" | "label")
+                ) && s.get(&P::Width).is_none()
+                    && s.get(&P::Height).is_none()
+            }
+            _ => false,
+        };
+        inline
+            && dom.attribute("hidden").is_none()
+            && s.word(P::Position) != Some("absolute")
+            && !matches!(
+                dom.tag(),
+                Some("img" | "canvas" | "input" | "textarea" | "button" | "select")
+            )
+            && node.children.iter().all(|&child| self.inline(doc, child))
+    }
+    fn collect_text(&self, doc: &Document, id: NodeId, out: &mut Vec<Source>) {
+        if let Some(text) = doc.node(id).unwrap().text() {
+            out.push(Source {
+                id,
+                text: text.into(),
+                style: text_style(&self.nodes[&id].style),
+            });
+        } else {
+            for &child in &self.nodes[&id].children {
+                self.collect_text(doc, child, out);
+            }
+        }
+    }
+    fn project(&mut self, doc: &Document, id: NodeId) -> Result<(), String> {
+        let children = self.nodes[&id].children.clone();
+        let block = !matches!(
+            self.nodes[&id].style.word(P::Display),
+            Some("flex" | "grid")
+        );
+        let mut items = vec![];
+        let mut flow_index = 0;
+        let mut i = 0;
+        while i < children.len() {
+            let child = children[i];
+            if !self.inline(doc, child) || (!block && doc.node(child).unwrap().text().is_none()) {
+                self.project(doc, child)?;
+                items.push(Item::Box(child));
+                i += 1;
+                continue;
+            }
+            let mut sources = vec![];
+            loop {
+                self.collect_text(doc, children[i], &mut sources);
+                i += 1;
+                if !block || i == children.len() || !self.inline(doc, children[i]) {
+                    break;
+                }
+            }
+            let node = self.nodes.get_mut(&id).unwrap();
+            let key = if let Some(&key) = node.flows.get(flow_index) {
+                key
+            } else {
+                let key = self.tree.new_leaf(tf::Style::default()).unwrap();
+                node.flows.push(key);
+                key
+            };
+            let nowrap = node.style.word(P::WhiteSpace) == Some("nowrap");
+            let ellipsis = nowrap
+                && node.style.word(P::TextOverflow) == Some("ellipsis")
+                && matches!(
+                    node.style.word(P::OverflowX),
+                    Some("hidden" | "auto" | "scroll")
+                );
+            if !matches!(self.tree.get_node_context(key),Some(Leaf::Text(p)) if p.sources==sources && p.nowrap==nowrap && p.ellipsis==ellipsis)
+            {
+                let paragraph = Paragraph::shape(&mut self.fonts, sources, nowrap, ellipsis)?;
+                self.tree
+                    .set_node_context(key, Some(Leaf::Text(paragraph)))
+                    .unwrap();
+            }
+            flow_index += 1;
+            items.push(Item::Flow(key));
+        }
+        if self.nodes[&id].items != items {
+            let keys: Vec<_> = items
                 .iter()
-                .map(|c| self.nodes[c].key)
-                .collect::<Vec<_>>();
-            self.tree.set_children(key, &keys).unwrap();
-            self.nodes.get_mut(&id).unwrap().children = children;
+                .map(|item| match item {
+                    Item::Box(id) => self.nodes[id].key,
+                    Item::Flow(key) => *key,
+                })
+                .collect();
+            let node = self.nodes.get_mut(&id).unwrap();
+            self.tree.set_children(node.key, &keys).unwrap();
+            node.items = items;
+        }
+        for old in self.nodes.get_mut(&id).unwrap().flows.drain(flow_index..) {
+            self.tree.remove(old).unwrap();
         }
         Ok(())
     }
@@ -491,6 +597,7 @@ impl<'a> LayoutTree<'a> {
         );
         let index = out.len();
         out.push(Placed {
+            glyph: None,
             id,
             rect,
             clip,
@@ -522,20 +629,77 @@ impl<'a> LayoutTree<'a> {
                 containing[1] - node.offset[1],
             ]
         };
-        let mut children = node.children.clone();
-        children.sort_by_key(|c| {
-            self.nodes[c]
+        let mut items = node.items.clone();
+        items.sort_by_key(|item| match item {
+            Item::Box(c) => self.nodes[c]
                 .style
                 .get(&P::ZIndex)
                 .and_then(Value::number)
-                .unwrap_or(0.) as i32
+                .unwrap_or(0.) as i32,
+            Item::Flow(_) => 0,
         });
-        for c in children {
-            if self.modal != Some(c) {
-                self.place_node(c, next, containing, inside, out);
+        for item in items {
+            match item {
+                Item::Box(c) if self.modal != Some(c) => {
+                    self.place_node(c, next, containing, inside, out)
+                }
+                Item::Box(_) => {}
+                Item::Flow(key) => self.place_paragraph(id, key, next, inside, out),
             }
         }
         out[index].subtree_end = out.len();
+    }
+
+    fn place_paragraph(
+        &self,
+        parent: NodeId,
+        key: tf::NodeId,
+        origin: [f32; 2],
+        clip: Rect,
+        out: &mut Vec<Placed>,
+    ) {
+        let Some(Leaf::Text(p)) = self.tree.get_node_context(key) else {
+            return;
+        };
+        let layout = self.tree.layout(key).unwrap();
+        let width = layout.size.width;
+        let mut y = origin[1] + layout.location.y;
+        let align = self.nodes[&parent].style.word(P::TextAlign);
+        for line in p.lines(width).iter() {
+            let dx = crate::paragraph::aligned_offset(align, line.rtl, width - line.width);
+            for f in &line.fragments {
+                let id = p.sources[f.span].id;
+                let x = origin[0] + layout.location.x + dx + f.x;
+                let rect = Rect::new(x, y, f.run.advance[0], line.height);
+                let mut ancestors = vec![];
+                let mut up = self.nodes[&id].parent;
+                while let Some(a) = up {
+                    if a == parent {
+                        break;
+                    }
+                    ancestors.push(a);
+                    up = self.nodes[&a].parent;
+                }
+                let end = out.len() + ancestors.len() + 1;
+                for a in ancestors.into_iter().rev() {
+                    out.push(Placed {
+                        id: a,
+                        rect,
+                        clip,
+                        glyph: None,
+                        subtree_end: end,
+                    });
+                }
+                out.push(Placed {
+                    id,
+                    rect,
+                    clip,
+                    glyph: (!f.blank).then_some((f.run.clone(), [x, y + f.baseline])),
+                    subtree_end: end,
+                });
+            }
+            y += line.height;
+        }
     }
 
     pub fn hit_test(&self, point: [f32; 2]) -> Option<NodeId> {
@@ -657,13 +821,7 @@ impl<'a> LayoutTree<'a> {
                 )
             };
             match self.tree.get_node_context(node.key) {
-                Some(Leaf::Text(text)) => text.paint(
-                    rect,
-                    style.word(P::TextAlign),
-                    style.color(),
-                    mode,
-                    &mut commands,
-                ),
+                Some(Leaf::Text(_)) => unreachable!("paragraphs use anonymous layout boxes"),
                 Some(Leaf::Image(image)) => {
                     commands.push(PaintCommand::DrawImage(content(), image.clone()))
                 }
@@ -686,6 +844,14 @@ impl<'a> LayoutTree<'a> {
                     }
                 }
                 None => {}
+            }
+            if let Some((run, baseline)) = &p.glyph {
+                commands.push(PaintCommand::DrawGlyphRun {
+                    run: run.clone(),
+                    baseline: *baseline,
+                    color: style.color(),
+                    mode,
+                });
             }
             paint(p.id, rect, &mut commands);
             if commands.len() == start + 1 {
@@ -724,4 +890,23 @@ fn flatten(doc: &Document, ids: &[NodeId], out: &mut Vec<NodeId>) {
             out.push(id);
         }
     }
+}
+
+fn union(rects: impl Iterator<Item = Rect>) -> Option<Rect> {
+    rects.reduce(|a, b| {
+        if a.is_empty() {
+            return b;
+        }
+        if b.is_empty() {
+            return a;
+        }
+        let x = a.x.min(b.x);
+        let y = a.y.min(b.y);
+        Rect::new(
+            x,
+            y,
+            (a.x + a.width).max(b.x + b.width) - x,
+            (a.y + a.height).max(b.y + b.height) - y,
+        )
+    })
 }

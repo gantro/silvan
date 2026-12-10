@@ -1,0 +1,8 @@
+main { padding: 24px; color: #243b37; font-family: Inter, "Noto Sans Hebrew"; }
+h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+h2 { margin-top: 20px; }
+label { display: block; margin-bottom: 6px; }
+textarea, #preview { width: 100%; font-size: 20px; line-height: 1.4; }
+textarea { height: 140px; }
+#preview { padding: 0 7px; }
+.accent { color: #1c7160; }

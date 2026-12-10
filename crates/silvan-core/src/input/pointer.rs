@@ -191,16 +191,21 @@ impl InputView<'_> {
             let ratio = ((point[0] - r.x - 8.) / (r.width - 16.).max(1.)).clamp(0., 1.);
             self.set_range(id, min + (max - min) * f64::from(ratio), false);
         } else if let (Some(e), Some(v)) = (self.editors.get_mut(&id), self.visuals.get(&id))
-            && let Some((i, _)) = v.stops.iter().min_by(|(_, a), (_, b)| {
-                let score = |r: &Rect| {
-                    let dy = (point[1] - r.y).clamp(0., r.height) + r.y - point[1];
-                    (dy.abs(), (r.x - point[0]).abs())
-                };
-                score(a)
-                    .partial_cmp(&score(b))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            })
+            && let Some((slot, (i, _))) =
+                v.stops
+                    .iter()
+                    .enumerate()
+                    .min_by(|(_, (_, a)), (_, (_, b))| {
+                        let score = |r: &Rect| {
+                            let dy = (point[1] - r.y).clamp(0., r.height) + r.y - point[1];
+                            (dy.abs(), (r.x - point[0]).abs())
+                        };
+                        score(a)
+                            .partial_cmp(&score(b))
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    })
         {
+            self.caret_hint = Some((id, *i, slot));
             e.select(if extend { e.anchor() } else { *i }, *i);
         }
     }

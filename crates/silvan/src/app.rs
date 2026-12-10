@@ -1,5 +1,6 @@
 use crate::{
-    Cascade, Color, Document, Font, InputView, LayoutTree, Stylesheet, TextRenderMode, View,
+    Cascade, Color, Document, Font, FontRegistry, InputView, LayoutTree, Stylesheet,
+    TextRenderMode, View,
 };
 
 /// Configure one retained document and its initial window in logical pixels.
@@ -8,7 +9,7 @@ pub struct App<'a> {
     title: String,
     size: [u32; 2],
     clear: Color,
-    font: Option<Font>,
+    font: Option<FontRegistry>,
     mode: TextRenderMode,
     sheets: Vec<&'a Stylesheet>,
 }
@@ -51,8 +52,13 @@ impl<'a> App<'a> {
     }
 
     /// Supply the face used for measurement and rendering.
-    pub fn font(mut self, font: Font) -> Self {
-        self.font = Some(font);
+    pub fn font(self, font: Font) -> Self {
+        self.font_registry(font.into())
+    }
+
+    /// Supply named application faces in fallback order.
+    pub fn font_registry(mut self, fonts: FontRegistry) -> Self {
+        self.font = Some(fonts);
         self
     }
 

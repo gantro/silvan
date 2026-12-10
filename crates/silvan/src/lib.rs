@@ -9,7 +9,9 @@ pub type Result<T, E = Box<dyn std::error::Error + Send + Sync>> = std::result::
 
 /// Common imports for building a retained application.
 pub mod prelude {
-    pub use crate::{App, Color, Document, Font, Signal, TextRenderMode, View, signal};
+    pub use crate::{
+        App, Color, Document, Font, FontRegistry, FontStyle, Signal, TextRenderMode, View, signal,
+    };
     #[cfg(feature = "macros")]
     pub use crate::{css, css_file, html, html_file};
     #[cfg(all(feature = "macros", feature = "svg"))]
@@ -118,9 +120,10 @@ macro_rules! svg { ($source:literal) => { $crate::__private::expand_svg!([$crate
 #[macro_export]
 macro_rules! svg_file { ($path:literal) => { $crate::__private::expand_svg_file!([$crate] $path) }; }
 
+pub use silvan_schema::FaceId;
 pub use silvan_schema::{Color, DisplayList, Image, PaintCommand, Rect};
 pub use silvan_schema::{FillRule, GlyphRun, Outline, PositionedGlyph, TextRenderMode};
-pub use silvan_text::Font;
+pub use silvan_text::{Font, FontRegistry, FontRequest, FontStyle};
 #[cfg(feature = "canvas")]
 pub mod canvas {
     pub use silvan_core::canvas::*;

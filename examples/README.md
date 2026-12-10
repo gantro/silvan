@@ -67,6 +67,16 @@ All three file macros resolve paths relative to the invoking Rust file. Cargo tr
 python tests/test_compiled_assets.py --pixels --present --target i686-pc-windows-msvc
 ```
 
+## Multilingual paragraph editor
+
+Edit the draft and resize the window to reflow the live preview. Text between the two dashes has a separate span color. The application registers Inter followed by Noto Sans Hebrew. CSS selects a family list, weight and style. When a requested family lacks an entire grapheme, Silvan tries the next face and then the remaining registered families. If every face misses, it shapes U+FFFD with the preferred face and uses that face’s missing-glyph outline when necessary. [Component](multilingual/component.rs) · [Stylesheet](multilingual/paragraph.css)
+
+```sh
+cargo run --locked -p silvan --example multilingual
+cargo run --locked -p silvan --example multilingual -- --slug
+cargo test --locked -p silvan --all-features --test multilingual
+```
+
 ## Text and SVG
 
 Open the raster and Slug comparison. Both columns paint the same Inter glyph runs at matching baselines. The leaf icon uses the Slug shader.

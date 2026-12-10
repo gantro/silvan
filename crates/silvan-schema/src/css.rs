@@ -52,6 +52,8 @@ pub struct Declaration {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
+    Quoted(String),
+    Comma,
     Word(String),
     Number(f32),
     Time(std::time::Duration),
@@ -120,6 +122,9 @@ pub enum Property {
     Transition,
     FontSize,
     FontWeight,
+    FontFamily,
+    FontStyle,
+    TextOverflow,
     LineHeight,
     TextAlign,
     WhiteSpace,
@@ -183,6 +188,9 @@ impl Property {
             "background" => Self::Background,
             "background-color" => Self::BackgroundColor,
             "font-size" => Self::FontSize,
+            "font-family" => Self::FontFamily,
+            "font-style" => Self::FontStyle,
+            "text-overflow" => Self::TextOverflow,
             "font-weight" => Self::FontWeight,
             "line-height" => Self::LineHeight,
             "text-align" => Self::TextAlign,
@@ -258,7 +266,7 @@ impl Property {
             PaddingTop | PaddingRight | PaddingBottom | PaddingLeft | RowGap | ColumnGap
             | FontSize => v.length(false),
             BorderWidth => v.length(false) && !matches!(v, Value::Length(_, Unit::Percent)),
-            Display => one_of("block flex grid none"),
+            Display => one_of("block inline flex grid none"),
             Position => one_of("relative absolute"),
             BoxSizing => one_of("content-box border-box"),
             FlexDirection => one_of("row column row-reverse column-reverse"),
@@ -280,6 +288,11 @@ impl Property {
             BorderStyle => one_of("solid none"),
             TextAlign => one_of("left right center start end"),
             WhiteSpace => one_of("normal nowrap"),
+            FontFamily => {
+                matches!(v,Value::List(xs) if !xs.is_empty() && xs.iter().all(|v|v.word().is_some()))
+            }
+            FontStyle => one_of("normal italic oblique"),
+            TextOverflow => one_of("clip ellipsis"),
             FontWeight => {
                 one_of("normal bold") || v.number().is_some_and(|n| (1. ..=1000.).contains(&n))
             }
@@ -304,6 +317,22 @@ impl Property {
             vec![values[0].clone(); props.len()]
         } else {
             match self {
+                FontFamily => {
+                    let mut names = vec![];
+                    for group in values.split(|v| matches!(v, Value::Comma)) {
+                        let name = match group {
+                            [Value::Quoted(s)] if !s.is_empty() => s.clone(),
+                            [] => return None,
+                            words => words
+                                .iter()
+                                .map(Value::word)
+                                .collect::<Option<Vec<_>>>()?
+                                .join(" "),
+                        };
+                        names.push(Value::Word(name));
+                    }
+                    vec![Value::List(names)]
+                }
                 Transition if values.len() > 1 => vec![Value::List(values.to_vec())],
                 Margin | Padding | Inset => match values {
                     [a] => vec![a, a, a, a],
@@ -386,6 +415,8 @@ fn values<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Value>, CssError<'i>> {
                 p.reset(&state);
                 break;
             }
+            Token::QuotedString(s) => Value::Quoted(s.to_string()),
+            Token::Comma => Value::Comma,
             Token::Ident(w) => Value::Word(w.to_ascii_lowercase()),
             Token::Number { value, .. } if value.is_finite() => Value::Number(value),
             Token::Percentage { unit_value, .. } if unit_value.is_finite() => {

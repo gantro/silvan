@@ -1,84 +1,130 @@
 use crate::ComputedStyle;
 use silvan_schema::{
-    Color, GlyphRun, PaintCommand, Rect, TextRenderMode,
+    NodeId,
     css::{Property as P, Unit, Value},
 };
-use silvan_text::Font;
-use std::{ops::Range, sync::Arc};
+use silvan_text::{
+    FontRegistry, FontRequest, FontStyle,
+    paragraph::{Line, ShapedParagraph, Span, TextStyle},
+};
+use std::{cell::RefCell, rc::Rc};
 use taffy::prelude::{AvailableSpace, Size};
 
-#[derive(PartialEq)]
-pub(crate) struct Metrics {
-    size: f32,
-    weight: f32,
-    line: f32,
-    nowrap: bool,
-}
-impl Metrics {
-    pub fn new(s: &ComputedStyle) -> Self {
-        let size = s.font_size();
-        let weight = match s.get(&P::FontWeight) {
-            Some(Value::Number(n)) => *n,
-            Some(v) if v.word() == Some("bold") => 700.,
-            _ => 400.,
-        };
-        let line = match s.get(&P::LineHeight) {
-            Some(Value::Number(n)) => n * size,
-            Some(Value::Length(n, Unit::Px)) => *n,
-            _ => size * 1.2,
-        };
-        Self {
-            size,
-            weight,
-            line,
-            nowrap: s.word(P::WhiteSpace) == Some("nowrap"),
-        }
+pub(crate) fn aligned_offset(align: Option<&str>, rtl: bool, space: f32) -> f32 {
+    match align {
+        Some("center") => space / 2.,
+        Some("right") => space,
+        Some("left") => 0.,
+        _ if (align == Some("end")) != rtl => space,
+        _ => 0.,
     }
+}
+
+pub(crate) fn text_style(s: &ComputedStyle) -> TextStyle {
+    let size = s.font_size();
+    let weight = match s.get(&P::FontWeight) {
+        Some(Value::Number(n)) => *n as u16,
+        Some(v) if v.word() == Some("bold") => 700,
+        _ => 400,
+    };
+    let style = match s.word(P::FontStyle) {
+        Some("italic") => FontStyle::Italic,
+        Some("oblique") => FontStyle::Oblique,
+        _ => FontStyle::Normal,
+    };
+    let families = match s.get(&P::FontFamily) {
+        Some(Value::List(xs)) => xs
+            .iter()
+            .filter_map(Value::word)
+            .map(str::to_owned)
+            .collect(),
+        _ => vec![],
+    };
+    let line_height = match s.get(&P::LineHeight) {
+        Some(Value::Number(n)) => n * size,
+        Some(Value::Length(n, Unit::Px)) => *n,
+        _ => size * 1.2,
+    };
+    TextStyle {
+        size,
+        line_height,
+        font: FontRequest {
+            families,
+            weight,
+            style,
+        },
+    }
+}
+
+#[derive(PartialEq)]
+pub(crate) struct Source {
+    pub id: NodeId,
+    pub text: String,
+    pub style: TextStyle,
 }
 pub(crate) struct Paragraph {
-    pub text: String,
-    pub metrics: Metrics,
-    words: Vec<Arc<GlyphRun>>,
-    space: f32,
-    baseline: f32,
+    pub sources: Vec<Source>,
+    pub nowrap: bool,
+    pub ellipsis: bool,
+    shaped: ShapedParagraph,
+    layouts: RefCell<Vec<(u32, Rc<[Line]>)>>,
 }
 impl Paragraph {
-    pub fn shape(font: &Font, text: &str, metrics: Metrics) -> Result<Self, String> {
-        let mut words = Vec::new();
-        let (mut space, mut baseline) = (0., 0.);
-        if metrics.size > 0. {
-            let mut face = font.with_variations(&[(*b"wght", metrics.weight)]);
-            let blank = face.shape(" ", metrics.size)?;
-            space = blank.advance[0];
-            baseline = blank.ascent + (metrics.line - blank.ascent - blank.descent) / 2.;
-            for word in text.split_ascii_whitespace() {
-                words.push(Arc::new(face.shape(word, metrics.size)?));
-            }
-        }
+    pub fn shape(
+        fonts: &mut FontRegistry,
+        sources: Vec<Source>,
+        nowrap: bool,
+        ellipsis: bool,
+    ) -> Result<Self, String> {
+        // Collapse HTML whitespace across node boundaries; preserve non-breaking spaces.
+        let mut space = true;
+        let normalized: Vec<String> = sources
+            .iter()
+            .map(|s| {
+                s.text
+                    .chars()
+                    .filter_map(|c| {
+                        if matches!(c, ' ' | '\n' | '\r' | '\t' | '\x0c') {
+                            let emit = !space;
+                            space = true;
+                            emit.then_some(' ')
+                        } else {
+                            space = false;
+                            Some(c)
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        let spans: Vec<_> = sources
+            .iter()
+            .zip(&normalized)
+            .map(|(s, text)| Span {
+                text,
+                style: &s.style,
+            })
+            .collect();
+        let shaped = ShapedParagraph::new(fonts, &spans, ellipsis)?;
         Ok(Self {
-            text: text.into(),
-            metrics,
-            words,
-            space,
-            baseline,
+            sources,
+            nowrap,
+            ellipsis,
+            shaped,
+            layouts: Default::default(),
         })
     }
-    fn lines(&self, width: f32, mut line: impl FnMut(Range<usize>, f32)) {
-        let (mut start, mut advance) = (0, 0.);
-        for (i, word) in self.words.iter().enumerate() {
-            if i > start && !self.metrics.nowrap && advance + self.space + word.advance[0] > width {
-                line(start..i, advance);
-                start = i;
-                advance = 0.;
-            }
-            if i > start {
-                advance += self.space;
-            }
-            advance += word.advance[0];
+    pub fn lines(&self, width: f32) -> Rc<[Line]> {
+        // Taffy normally asks for min-content, max-content and the final width.
+        let mut layouts = self.layouts.borrow_mut();
+        if let Some((_, lines)) = layouts.iter().find(|(w, _)| *w == width.to_bits()) {
+            return lines.clone();
         }
-        if start < self.words.len() {
-            line(start..self.words.len(), advance);
+        let lines: Rc<[Line]> = self.shaped.layout(width, !self.nowrap, false).into();
+        if layouts.len() == 3 {
+            layouts.remove(0);
         }
+        layouts.push((width.to_bits(), lines.clone()));
+        lines
     }
     pub fn measure(&self, known: Size<Option<f32>>, available: Size<AvailableSpace>) -> Size<f32> {
         let width = known.width.unwrap_or(match available.width {
@@ -86,51 +132,24 @@ impl Paragraph {
             AvailableSpace::MinContent => 0.,
             AvailableSpace::MaxContent => f32::INFINITY,
         });
-        let (mut w, mut h) = (0_f32, 0.);
-        self.lines(width, |_, advance| {
-            w = w.max(advance);
-            h += self.metrics.line;
-        });
+        let lines = self.lines(width);
         Size {
-            width: known.width.unwrap_or(w),
-            height: known.height.unwrap_or(h),
+            width: known
+                .width
+                .unwrap_or_else(|| lines.iter().map(|l| l.width).fold(0., f32::max)),
+            height: known
+                .height
+                .unwrap_or_else(|| lines.iter().map(|l| l.height).sum()),
         }
     }
-    pub fn baselines(&self, height: f32) -> (Option<f32>, Option<f32>) {
-        if self.words.is_empty() {
-            return (None, None);
+    pub fn baselines(&self, width: f32) -> (Option<f32>, Option<f32>) {
+        let lines = self.lines(width);
+        let mut y = 0.;
+        let mut last = None;
+        for l in lines.iter() {
+            last = Some(y + l.baseline);
+            y += l.height;
         }
-        (
-            Some(self.baseline),
-            Some((height - self.metrics.line).max(0.) + self.baseline),
-        )
-    }
-    pub fn paint(
-        &self,
-        bounds: Rect,
-        align: Option<&str>,
-        color: Color,
-        mode: TextRenderMode,
-        out: &mut Vec<PaintCommand>,
-    ) {
-        let mut y = bounds.y + self.baseline;
-        self.lines(bounds.width, |words, advance| {
-            let mut x = bounds.x
-                + match align {
-                    Some("center") => (bounds.width - advance) / 2.,
-                    Some("right" | "end") => bounds.width - advance,
-                    _ => 0.,
-                };
-            for run in &self.words[words] {
-                out.push(PaintCommand::DrawGlyphRun {
-                    run: run.clone(),
-                    baseline: [x, y],
-                    color,
-                    mode,
-                });
-                x += run.advance[0] + self.space;
-            }
-            y += self.metrics.line;
-        });
+        (lines.first().map(|l| l.baseline), last)
     }
 }

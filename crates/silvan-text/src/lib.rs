@@ -5,6 +5,9 @@
 pub mod editor;
 mod shaping;
 pub use shaping::Font;
+mod registry;
+pub use registry::{FontRegistry, FontRequest, FontStyle};
+pub mod paragraph;
 #[cfg(feature = "raster-text")]
 mod raster;
 #[cfg(feature = "raster-text")]

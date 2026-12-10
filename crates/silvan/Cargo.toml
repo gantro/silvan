@@ -113,3 +113,13 @@ required-features = ["macros"]
 name = "release_bench"
 path = "../../benchmarks/suite/main.rs"
 required-features = ["macros", "headless", "svg", "canvas", "raster-text"]
+
+[[example]]
+name = "multilingual"
+path = "../../examples/multilingual/main.rs"
+required-features = ["desktop", "macros", "raster-text", "slug"]
+
+[[test]]
+name = "multilingual"
+path = "../../tests/multilingual.rs"
+required-features = ["macros", "headless", "accessibility", "raster-text", "slug"]

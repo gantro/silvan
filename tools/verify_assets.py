@@ -7,6 +7,8 @@ import tarfile
 ROOT = Path(__file__).resolve().parents[1]
 COSMIC_ARCHIVE = "be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73"
 ASSETS = {
+    "fonts/NotoSans-LICENSE": "5ec4347054089def6904da61d04f0360968f9ef36634b1fe007a5b6ec2f7aa96",
+    "fonts/NotoSansHebrew.ttf": "3d4fef85b449ade4d165de982969374fa30b2a5fe7bc679f5a3f5bfc047fb703",
     "fonts/InterVariable.ttf": "4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf",
     "fonts/Inter-LICENSE": "40dfe0003dcd0bbde5a51ef5df205076e0e2921bd3ba190dae4ef783d74f919b",
     "leaf.svg": "4f0f8553630962150cf22bb9ed3959f4a30a6c6bbbf4699c16ce754ae22bfcea",

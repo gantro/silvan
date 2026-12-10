@@ -25,6 +25,7 @@ impl SemanticIds {
         document: &Document,
         root: NodeId,
         editors: &HashMap<NodeId, Editor>,
+        visuals: &HashMap<NodeId, Visual>,
     ) {
         self.nodes.retain(|id, _| document.node(*id).is_some());
         let mut allocate = || {
@@ -36,9 +37,15 @@ impl SemanticIds {
         };
         for id in document.subtree(root) {
             let (_, runs) = self.nodes.entry(id).or_insert_with(|| (allocate(), vec![]));
-            let count = editors
-                .get(&id)
-                .map_or(0, |e| e.value().split('\n').count());
+            let count = editors.get(&id).map_or(0, |e| {
+                if !e.composing()
+                    && let Some(v) = visuals.get(&id)
+                {
+                    v.segments.len()
+                } else {
+                    e.value().split('\n').count()
+                }
+            });
             runs.resize_with(count, &mut allocate);
         }
     }
@@ -67,6 +74,23 @@ fn text_offsets(s: &str) -> Vec<usize> {
     out
 }
 impl InputView<'_> {
+    fn text_segments(&self, id: NodeId) -> Vec<(usize, &str)> {
+        let e = &self.editors[&id];
+        if !e.composing()
+            && let Some(v) = self.visuals.get(&id)
+        {
+            v.segments
+                .iter()
+                .map(|s| {
+                    let start = s.points.first().unwrap().0;
+                    let end = s.points.last().unwrap().0;
+                    (start, &e.value()[start..end])
+                })
+                .collect()
+        } else {
+            lines(e.value())
+        }
+    }
     fn aid(&self, id: NodeId) -> Aid {
         self.semantics.nodes[&id].0
     }
@@ -156,7 +180,7 @@ impl InputView<'_> {
                 Some("canvas") => Role::Canvas,
                 Some("dialog") => Role::Dialog,
                 Some("option") => Role::ListBoxOption,
-                Some("h1" | "h2" | "h3") => Role::Heading,
+                Some("h1" | "h2" | "h3" | "h4" | "h5" | "h6") => Role::Heading,
                 Some("p") => Role::Paragraph,
                 Some("main") => Role::Main,
                 None => Role::Label,
@@ -164,6 +188,11 @@ impl InputView<'_> {
             },
         };
         let mut n = Node::new(role);
+        if role == Role::Heading
+            && let Some(level) = dom.tag().and_then(|tag| tag[1..].parse().ok())
+        {
+            n.set_level(level);
+        }
         n.set_bounds(bounds(rect, scale));
         let label = self.label(id);
         if !label.is_empty() {
@@ -203,10 +232,25 @@ impl InputView<'_> {
                 if enabled {
                     n.add_action(Action::SetTextSelection);
                 }
-                let lines = lines(e.value());
+                let lines = self.text_segments(id);
                 let run_ids = &self.semantics.nodes[&id].1;
                 let pos = |byte| {
-                    let row = lines.partition_point(|(start, _)| *start <= byte) - 1;
+                    let mut row = lines.partition_point(|(start, _)| *start <= byte) - 1;
+                    if !e.composing()
+                        && let Some(v) = self.visuals.get(&id)
+                    {
+                        let i = v.caret_index(
+                            byte,
+                            self.caret_hint
+                                .filter(|hint| hint.0 == id && byte == e.caret()),
+                        );
+                        if let Some(point) = v.stops.get(i)
+                            && let Some(visual_row) =
+                                v.segments.iter().position(|s| s.points.contains(point))
+                        {
+                            row = visual_row;
+                        }
+                    }
                     let (start, line) = lines[row];
                     let offsets = text_offsets(line);
                     TextPosition {
@@ -218,7 +262,7 @@ impl InputView<'_> {
                     anchor: pos(e.anchor()),
                     focus: pos(e.caret()),
                 });
-                for ((start, line), &run) in lines.into_iter().zip(run_ids) {
+                for (row, ((start, line), &run)) in lines.into_iter().zip(run_ids).enumerate() {
                     let offsets = text_offsets(line);
                     let mut text = Node::new(Role::TextRun);
                     text.set_value(line);
@@ -232,23 +276,29 @@ impl InputView<'_> {
                     if !e.composing()
                         && let Some(v) = self.visuals.get(&id)
                     {
-                        let end = start + line.trim_end_matches('\n').len();
-                        let points: HashMap<_, _> = v
-                            .stops
-                            .iter()
-                            .copied()
-                            .filter(|(i, _)| (start..=end).contains(i))
-                            .collect();
+                        let segment = &v.segments[row];
+                        let same_line = |other: &super::text_layout::Segment| {
+                            other.points[0].1.y == segment.points[0].1.y
+                        };
+                        if row > 0 && same_line(&v.segments[row - 1]) {
+                            text.set_previous_on_line(run_ids[row - 1]);
+                        }
+                        if let Some(next) = v.segments.get(row + 1)
+                            && same_line(next)
+                        {
+                            text.set_next_on_line(run_ids[row + 1]);
+                        }
+                        let points: HashMap<_, _> = segment.points.iter().copied().collect();
                         let positions: Option<Vec<_>> = offsets
                             .iter()
-                            .map(|i| points.get(&(start + i).min(end)).copied())
+                            .map(|i| points.get(&(start + i)).copied())
                             .collect();
                         if let Some(p) = positions
                             && let Some(first) = p.first()
                         {
                             let min = p.iter().map(|r| r.x).fold(first.x, f32::min);
                             let max = p.iter().map(|r| r.x).fold(first.x, f32::max);
-                            let rtl = first.x > p.last().unwrap().x;
+                            let rtl = segment.rtl;
                             text.set_text_direction(if rtl {
                                 accesskit::TextDirection::RightToLeft
                             } else {
@@ -427,7 +477,7 @@ impl InputView<'_> {
             (Action::SetTextSelection, Some(ActionData::SetTextSelection(s)))
                 if self.editors.contains_key(&id) =>
             {
-                let lines = lines(self.editors[&id].value());
+                let lines = self.text_segments(id);
                 let offset = |p: TextPosition| {
                     let row = self.semantics.nodes[&id]
                         .1
@@ -441,6 +491,21 @@ impl InputView<'_> {
                 };
                 self.focus(Some(id));
                 self.editors.get_mut(&id).unwrap().select(a, c);
+                self.caret_hint = self.semantics.nodes[&id]
+                    .1
+                    .iter()
+                    .position(|run| *run == s.focus.node)
+                    .and_then(|row| {
+                        let v = self.visuals.get(&id)?;
+                        let point = v
+                            .segments
+                            .get(row)?
+                            .points
+                            .iter()
+                            .find(|(byte, _)| *byte == c)?;
+                        let i = v.stops.iter().position(|p| p == point)?;
+                        Some((id, c, i))
+                    });
             }
             _ => return Ok(false),
         }

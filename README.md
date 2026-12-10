@@ -19,4 +19,4 @@ The [v0.2.0 roadmap](docs/roadmap-v0.2.0.md) compares the implementation with th
 
 See the [examples](https://github.com/gantro/silvan/tree/main/examples), [CSS support](https://github.com/gantro/silvan/blob/main/docs/css-support.md), [release guide](https://github.com/gantro/silvan/blob/main/docs/release.md) and [performance measurements](https://github.com/gantro/silvan/tree/main/benchmarks).
 
-Silvan code and original artwork are MIT-licensed. The examples embed Inter under the SIL Open Font License 1.1. The source distribution includes the font's copyright and full license in `assets/fonts/Inter-LICENSE`.
+Silvan code and original artwork are MIT-licensed. The examples embed Inter and Noto Sans Hebrew under the SIL Open Font License 1.1. The source distribution includes the font's copyright and full license in `assets/fonts/Inter-LICENSE` and `assets/fonts/NotoSans-LICENSE`.

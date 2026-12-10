@@ -34,6 +34,8 @@ Add an application font registry and ordered fallback in `silvan-text`. Resolve 
 
 **Acceptance.** A fixture with two bundled faces, Latin and right-to-left text, combining marks and a styled span wraps at the same clusters under Raster and Slug. At 1× and 2×, pointer selection, keyboard movement, the platform IME rectangle and accessible selection refer to the same text. Resizing changes line breaks without reparsing CSS. An unavailable glyph follows the declared fallback order and has a deterministic final fallback.
 
+**Implementation.** The paragraph editor registers Inter and Noto Sans Hebrew and paints an editable draft with its styled preview. The fixture checks run identity across reflow, both rendering modes, visual cursor movement, IME placement and AccessKit text selection at two scale factors. [Example](../examples/multilingual/component.rs) · [Acceptance tests](../tests/multilingual.rs)
+
 ### 3. Render the same geometry through markup, CSS and canvas
 
 Extend milestone 1’s SVG asset in `silvan-compiler` and `silvan-vector` to paths, rectangles, circles, ellipses, lines and polygons, with basic groups/transforms, strokes, fill rules, `currentColor` and simple linear gradients. Allow a prepared icon to participate in document measurement. Have `silvan-core` emit and `silvan-wgpu` paint a single CSS gradient or registered-image background, rounded corners, and 2D translate/rotate/scale. Use the same transforms, clipping and stacking order for paint, hit testing and accessibility bounds.

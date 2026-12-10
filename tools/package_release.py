@@ -26,7 +26,7 @@ def source_kit(path, prefix):
     paths = [ROOT / name for name in SOURCE_FILES]
     for folder in SOURCE_DIRS:
         paths.extend(p for p in (ROOT / folder).rglob("*") if p.is_file()
-                     and not p.is_symlink() and (p.suffix in EXTENSIONS or p.name in {"LICENSE", "Inter-LICENSE"}))
+                     and not p.is_symlink() and (p.suffix in EXTENSIONS or p.name in {"LICENSE", "Inter-LICENSE", "NotoSans-LICENSE"}))
     with zipfile.ZipFile(path, "w") as archive:
         for p in sorted(paths):
             member = zipfile.ZipInfo(prefix + "/" + p.relative_to(ROOT).as_posix())

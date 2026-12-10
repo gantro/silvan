@@ -205,6 +205,8 @@ fn inherited(p: &Property) -> bool {
         p,
         Property::Color
             | Property::FontSize
+            | Property::FontStyle
+            | Property::FontFamily
             | Property::FontWeight
             | Property::LineHeight
             | Property::TextAlign

@@ -4,21 +4,42 @@ use harfrust::{
 };
 use kurbo::{Affine, BezPath, Shape};
 use lru::LruCache;
-use silvan_schema::{FillRule, GlyphRun, Outline, PositionedGlyph, Rect};
+use silvan_schema::{FaceId, FillRule, GlyphRun, Outline, PositionedGlyph, Rect};
 use std::num::NonZeroUsize;
 
 /// One face at an immutable variation location. Runs from it share glyph outlines.
 pub struct Font {
+    id: FaceId,
     inner: harfrust::Font,
     outlines: LruCache<u32, Option<Outline>>,
 }
 impl Font {
     pub fn from_bytes(bytes: Vec<u8>, face_index: u32) -> Result<Self, &'static str> {
         let font = harfrust::Font::new(bytes, face_index).ok_or("invalid font or face index")?;
-        Ok(Self::new(font))
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Ok(Self::new(
+            font,
+            FaceId(NEXT.fetch_add(1, Ordering::Relaxed)),
+        ))
     }
-    fn new(inner: harfrust::Font) -> Self {
+    pub fn id(&self) -> FaceId {
+        self.id
+    }
+
+    pub(crate) fn covers(&self, cluster: &str) -> bool {
+        let shaper = ShaperFont::new(&self.inner);
+        cluster.chars().all(|c| {
+            matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}' | '\u{e0100}'..='\u{e01ef}' | '\u{fe00}'..='\u{fe0f}' | '\u{2066}'..='\u{2069}')
+                || shaper
+                    .nominal_glyph(c as u32)
+                    .is_some_and(|g| g.to_u32() != 0 &&
+                        ((self.inner.color_glyphs().get(g).is_none() && !self.inner.bitmap_strikes().iter().any(|s|s.get(g).is_some())) || outline(&self.inner,g).is_ok()))
+        })
+    }
+    fn new(inner: harfrust::Font, id: FaceId) -> Self {
         Self {
+            id,
             inner,
             outlines: LruCache::new(NonZeroUsize::new(1024).unwrap()),
         }
@@ -27,17 +48,41 @@ impl Font {
         let variations = axes
             .iter()
             .map(|(tag, value)| Variation::new(Tag::new(tag), *value));
-        Self::new(self.inner.instance_builder().variations(variations).build())
+        Self::new(
+            self.inner.instance_builder().variations(variations).build(),
+            self.id,
+        )
     }
 
     /// Shape one horizontal script/direction run. The caller supplies its baseline at paint time.
     pub fn shape(&mut self, text: &str, size: f32) -> Result<GlyphRun, String> {
+        self.shape_directed(text, size, None, "", "")
+    }
+
+    pub(crate) fn shape_directed(
+        &mut self,
+        text: &str,
+        size: f32,
+        rtl: Option<bool>,
+        before: &str,
+        after: &str,
+    ) -> Result<GlyphRun, String> {
         if !size.is_finite() || size <= 0.0 || text.contains(['\n', '\r']) {
             return Err("shape requires one line and a positive finite logical size".into());
         }
         let mut buffer = Buffer::new();
         buffer.push_str(text);
+        buffer.set_pre_context(before);
+        buffer.set_post_context(after);
+        if let Some(rtl) = rtl {
+            buffer.set_direction(if rtl {
+                harfrust::Direction::RightToLeft
+            } else {
+                harfrust::Direction::LeftToRight
+            });
+        }
         buffer.guess_segment_properties();
+        let rtl = buffer.direction() == harfrust::Direction::RightToLeft;
         harfrust::shape(
             &ShaperFont::new(&self.inner),
             &mut buffer,
@@ -78,6 +123,8 @@ impl Font {
         }
         .ok_or("face has no horizontal line metrics")?;
         Ok(GlyphRun {
+            face: self.id,
+            rtl,
             glyphs,
             size,
             advance: pen,

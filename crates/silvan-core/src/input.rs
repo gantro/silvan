@@ -10,6 +10,7 @@ mod accessibility;
 mod keyboard;
 mod paint;
 mod pointer;
+mod text_layout;
 
 #[derive(Debug, Clone)]
 pub enum InputEvent {
@@ -68,6 +69,7 @@ struct ClipboardWrite {
 struct Visual {
     commands: Vec<PaintCommand>,
     stops: Vec<(usize, Rect)>,
+    segments: Vec<text_layout::Segment>,
     caret: Option<Rect>,
 }
 
@@ -92,6 +94,8 @@ pub struct InputView<'a> {
     #[cfg(feature = "accessibility")]
     semantics: accessibility::SemanticIds,
     visuals: HashMap<NodeId, Visual>,
+    shaped_editors: HashMap<NodeId, text_layout::EditorParagraphs>,
+    caret_hint: Option<(NodeId, usize, usize)>,
     options: Vec<(NodeId, Rect, Vec<PaintCommand>)>,
 }
 impl<'a> InputView<'a> {
@@ -122,6 +126,8 @@ impl<'a> InputView<'a> {
             #[cfg(feature = "accessibility")]
             semantics: Default::default(),
             visuals: HashMap::new(),
+            shaped_editors: HashMap::new(),
+            caret_hint: None,
             options: vec![],
         };
         view.refresh()?;
@@ -405,10 +411,13 @@ impl<'a> InputView<'a> {
                 .unwrap_or_else(|| Editor::new(value));
             self.editors.insert(id, editor);
         }
+        self.shaped_editors
+            .retain(|id, _| self.editors.contains_key(id));
+        self.rebuild_visuals()?;
         #[cfg(feature = "accessibility")]
         self.semantics
-            .sync(&self.document, self.root, &self.editors);
-        self.rebuild_visuals()
+            .sync(&self.document, self.root, &self.editors, &self.visuals);
+        Ok(())
     }
     pub fn scene(&self, clear: Color) -> DisplayList {
         let mut scene = self.layout.paint_controls(clear, self.mode, |id, _, out| {

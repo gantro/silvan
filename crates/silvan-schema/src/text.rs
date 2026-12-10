@@ -96,8 +96,14 @@ pub struct PositionedGlyph {
     pub outline: Option<Outline>,
 }
 
+/// Identity of the registered font face, shared by all its variation instances.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FaceId(pub u64);
+
 #[derive(Debug, Clone)]
 pub struct GlyphRun {
+    pub face: FaceId,
+    pub rtl: bool,
     pub glyphs: Vec<PositionedGlyph>,
     pub size: f32,
     pub advance: [f32; 2],

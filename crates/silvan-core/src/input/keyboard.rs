@@ -87,10 +87,7 @@ impl InputView<'_> {
                     _ => None,
                 };
                 if let Some(motion) = motion {
-                    self.editors
-                        .get_mut(&target)
-                        .unwrap()
-                        .move_to(motion, m.shift);
+                    self.visual_motion(target, motion, m.shift);
                 } else {
                     match key {
                         "Backspace" | "Delete" => {

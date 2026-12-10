@@ -7,6 +7,8 @@ fn variant(v: impl std::fmt::Debug) -> Ident {
 }
 fn value(v: &Value) -> TokenStream {
     match v {
+        Value::Quoted(s) => quote!(Value::Quoted(#s.into())),
+        Value::Comma => quote!(Value::Comma),
         Value::Word(s) => quote!(Value::Word(#s.into())),
         Value::Number(n) => quote!(Value::Number(#n)),
         Value::Time(duration) => {
