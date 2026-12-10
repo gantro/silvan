@@ -1,0 +1,83 @@
+use crate::Rect;
+use kurbo::BezPath;
+use std::{
+    hash::{Hash, Hasher},
+    sync::Arc,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FillRule {
+    NonZero,
+    EvenOdd,
+}
+
+#[derive(Debug)]
+struct PathData {
+    curves: BezPath,
+    bounds: Rect,
+    rule: FillRule,
+}
+
+/// Immutable path identity. Clones share geometry, its coordinate box and its fill rule.
+#[derive(Clone, Debug)]
+pub struct Outline(Arc<PathData>);
+
+impl Outline {
+    pub fn new(curves: BezPath, bounds: Rect, rule: FillRule) -> Result<Self, &'static str> {
+        if bounds.is_empty() || !curves.is_finite() {
+            return Err("path requires finite coordinates and a positive coordinate box");
+        }
+        Ok(Self(Arc::new(PathData {
+            curves,
+            bounds,
+            rule,
+        })))
+    }
+    pub fn curves(&self) -> &BezPath {
+        &self.0.curves
+    }
+    pub fn bounds(&self) -> Rect {
+        self.0.bounds
+    }
+    pub fn rule(&self) -> FillRule {
+        self.0.rule
+    }
+}
+impl PartialEq for Outline {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for Outline {}
+impl Hash for Outline {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state);
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextRenderMode {
+    Raster,
+    Slug,
+}
+
+#[derive(Debug, Clone)]
+pub struct PositionedGlyph {
+    pub id: u32,
+    /// UTF-8 byte offset into the shaped source.
+    pub cluster: u32,
+    /// Logical origin relative to the run baseline, with y increasing downwards.
+    pub origin: [f32; 2],
+    pub advance: [f32; 2],
+    /// Unscaled geometry in em units. Spacing glyphs have no ink.
+    pub outline: Option<Outline>,
+}
+
+#[derive(Debug, Clone)]
+pub struct GlyphRun {
+    pub glyphs: Vec<PositionedGlyph>,
+    pub size: f32,
+    pub advance: [f32; 2],
+    pub ascent: f32,
+    pub descent: f32,
+}

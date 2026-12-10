@@ -40,8 +40,8 @@ impl SurfaceRenderer {
             .into_iter()
             .find(wgpu::TextureFormat::has_srgb_suffix)
             .ok_or("surface has no sRGB render format")?;
-        let renderer = Renderer::new(&adapter, config.format)?;
-        let scene = renderer.prepare(scene)?;
+        let mut renderer = Renderer::new(&adapter, config.format)?;
+        let scene = renderer.prepare(scene, 1.0)?;
         Ok(Self {
             surface,
             config,
@@ -52,7 +52,7 @@ impl SurfaceRenderer {
     }
 
     pub fn set_scene(&mut self, scene: &DisplayList) -> Result<(), RenderError> {
-        self.scene = self.renderer.prepare(scene)?;
+        self.scene = self.renderer.prepare(scene, self.scene.scale)?;
         Ok(())
     }
 
@@ -72,6 +72,7 @@ impl SurfaceRenderer {
             self.surface.configure(&self.renderer.device, &self.config);
             self.configured = true;
         }
+        self.renderer.refresh_scale(&mut self.scene, scale)?;
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) => frame,
             wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {

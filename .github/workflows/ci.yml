@@ -33,4 +33,6 @@ jobs:
           WGPU_BACKEND: vulkan
         run: |
           cargo test --locked -p silvan --no-default-features --features headless --test gpu_pixels
+          cargo test --locked -p silvan --no-default-features --features headless,raster-text,slug,svg --test text_pixels
           xvfb-run -a cargo run --locked -p silvan --example gpu_foundation -- --once
+          xvfb-run -a cargo run --locked -p silvan --example text_comparison -- --once

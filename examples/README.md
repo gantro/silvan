@@ -1,5 +1,21 @@
 # Application examples
 
+## Text and SVG
+
+Open the raster and Slug comparison. Both columns paint the same Inter glyph runs at matching baselines. The leaf icon uses the Slug shader.
+
+```sh
+cargo run --locked -p silvan --example text_comparison
+```
+
+To save the comparison as a PNG on a machine with a graphics adapter, run the headless example.
+
+```sh
+cargo run --locked -p silvan --no-default-features --features headless,raster-text,slug,svg --example text_comparison -- --png comparison.png
+```
+
+`Font::shape` accepts one horizontal run at a logical font size. Reuse its `Arc<GlyphRun>` in `DrawGlyphRun` commands and supply a baseline, color and explicit provider. Raster uses unhinted coverage at physical size and quarter-pixel phase. Slug reuses normalized curves across sizes. The icon loader accepts a single filled SVG path with a viewBox, caller-supplied color, and nonzero or even-odd fill.
+
 ## GPU foundation
 
 Open the landscape in a Winit window. Click to move the image inside its clip. Resizing or changing the display scale redraws the scene. The event loop sleeps between updates.
@@ -24,6 +40,5 @@ Build these examples against the `silvan` facade as their milestones land.
 | --- | --- |
 | `counter` | Compile a template, update a signal on click and repaint the bound text. |
 | `gallery` | Exercise supported CSS, layout and native controls. |
-| `text` | Compare raster and Slug rendering while preserving advances and baselines. |
 | `canvas` | Reuse paths, apply transforms and draw into the retained scene. |
 | `multi_window` | Share resources while tracking input, surfaces and redraws per window. |

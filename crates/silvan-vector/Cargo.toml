@@ -6,9 +6,11 @@ edition.workspace = true
 rust-version.workspace = true
 
 [features]
-svg = []
+svg = ["dep:roxmltree"]
 
 [dependencies]
+kurbo.workspace = true
+roxmltree = { workspace = true, optional = true }
 silvan-schema.workspace = true
 
 [lints]

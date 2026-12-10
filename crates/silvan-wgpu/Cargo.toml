@@ -11,6 +11,7 @@ raster-text = ["silvan-text/raster-text"]
 slug = ["silvan-text/slug"]
 
 [dependencies]
+lru.workspace = true
 wgpu.workspace = true
 bytemuck.workspace = true
 pollster.workspace = true

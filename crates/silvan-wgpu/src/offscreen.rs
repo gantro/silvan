@@ -16,20 +16,26 @@ impl OffscreenRenderer {
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
         let adapter = renderer::adapter(&instance, None)?;
-        let renderer = Renderer::new(&adapter, SRGB)?;
-        let scene = renderer.prepare(scene)?;
+        let mut renderer = Renderer::new(&adapter, SRGB)?;
+        let scene = renderer.prepare(scene, 1.0)?;
         Ok(Self { renderer, scene })
     }
 
     pub fn set_scene(&mut self, scene: &DisplayList) -> Result<(), RenderError> {
-        self.scene = self.renderer.prepare(scene)?;
+        self.scene = self.renderer.prepare(scene, self.scene.scale)?;
         Ok(())
+    }
+
+    #[cfg(any(feature = "raster-text", feature = "slug"))]
+    pub fn glyph_cache_stats(&self) -> crate::GlyphCacheStats {
+        self.renderer.glyphs.stats
     }
 
     /// Render to physical pixels. Returns tightly packed, top-to-bottom RGBA8 rows.
     /// RGB encodes the premultiplied linear-light result in sRGB. Alpha is linear.
     pub fn render(&mut self, width: u32, height: u32, scale: f32) -> Result<Vec<u8>, RenderError> {
         self.renderer.validate_size([width, height])?;
+        self.renderer.refresh_scale(&mut self.scene, scale)?;
         let device = &self.renderer.device;
         let row = width * 4;
         let stride = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);

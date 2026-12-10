@@ -21,6 +21,7 @@ devtools = ["silvan-core/devtools"]
 animations = ["silvan-core/animations"]
 
 [dependencies]
+silvan-text.workspace = true
 silvan-schema.workspace = true
 silvan-core.workspace = true
 silvan-compiler = { workspace = true, optional = true }
@@ -49,3 +50,13 @@ required-features = ["headless"]
 name = "gpu_pixels"
 path = "../../tests/gpu_pixels.rs"
 required-features = ["headless"]
+
+[[example]]
+name = "text_comparison"
+path = "../../examples/text_comparison.rs"
+required-features = ["raster-text", "slug", "svg"]
+
+[[test]]
+name = "text_pixels"
+path = "../../tests/text_pixels.rs"
+required-features = ["headless", "raster-text", "slug", "svg"]

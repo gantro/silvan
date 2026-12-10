@@ -4,6 +4,8 @@
 //! of document instances, native windows and graphics devices.
 
 use std::sync::Arc;
+mod text;
+pub use text::{FillRule, GlyphRun, Outline, PositionedGlyph, TextRenderMode};
 
 /// An axis-aligned rectangle in logical pixels, relative to the top left.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -83,6 +85,14 @@ impl Image {
 
 #[derive(Clone, Debug)]
 pub enum PaintCommand {
+    DrawGlyphRun {
+        run: Arc<GlyphRun>,
+        baseline: [f32; 2],
+        color: Color,
+        mode: TextRenderMode,
+    },
+    /// Map the path's coordinate box to the destination rectangle.
+    FillPath(Rect, Outline, Color),
     FillRect(Rect, Color),
     DrawImage(Rect, Arc<Image>),
     PushClip(Rect),

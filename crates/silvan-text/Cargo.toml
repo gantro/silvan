@@ -10,6 +10,9 @@ raster-text = []
 slug = ["dep:silvan-vector"]
 
 [dependencies]
+harfrust.workspace = true
+kurbo.workspace = true
+lru.workspace = true
 silvan-schema.workspace = true
 silvan-vector = { workspace = true, optional = true }
 
