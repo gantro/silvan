@@ -1,0 +1,16 @@
+[package]
+name = "silvan-macros"
+description = "Procedural macro entry points for Silvan"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+silvan-compiler.workspace = true
+silvan-schema.workspace = true
+
+[lints]
+workspace = true

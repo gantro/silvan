@@ -1,0 +1,22 @@
+[package]
+name = "silvan-wgpu"
+description = "GPU resource preparation, rendering and compositing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[features]
+headless = []
+raster-text = ["silvan-text/raster-text"]
+slug = ["silvan-text/slug"]
+
+[dependencies]
+wgpu.workspace = true
+bytemuck.workspace = true
+pollster.workspace = true
+silvan-schema.workspace = true
+silvan-text.workspace = true
+silvan-vector.workspace = true
+
+[lints]
+workspace = true

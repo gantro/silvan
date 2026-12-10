@@ -1,0 +1,18 @@
+[package]
+name = "silvan-winit"
+description = "Desktop windows, event loop, input and platform integration"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[features]
+accessibility = []
+hot-reload = []
+
+[dependencies]
+winit.workspace = true
+silvan-core.workspace = true
+silvan-wgpu.workspace = true
+
+[lints]
+workspace = true

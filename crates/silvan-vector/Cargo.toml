@@ -1,0 +1,15 @@
+[package]
+name = "silvan-vector"
+description = "CPU path geometry, SVG preparation and Slug encoding"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[features]
+svg = []
+
+[dependencies]
+silvan-schema.workspace = true
+
+[lints]
+workspace = true

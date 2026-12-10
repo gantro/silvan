@@ -1,0 +1,17 @@
+[package]
+name = "silvan-text"
+description = "Shared text shaping, measurement and glyph providers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[features]
+raster-text = []
+slug = ["dep:silvan-vector"]
+
+[dependencies]
+silvan-schema.workspace = true
+silvan-vector = { workspace = true, optional = true }
+
+[lints]
+workspace = true

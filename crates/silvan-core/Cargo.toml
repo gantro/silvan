@@ -1,0 +1,19 @@
+[package]
+name = "silvan-core"
+description = "Retained document, reactive state, layout, events and painting"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[features]
+animations = []
+canvas = []
+devtools = []
+
+[dependencies]
+silvan-schema.workspace = true
+silvan-text.workspace = true
+silvan-vector.workspace = true
+
+[lints]
+workspace = true

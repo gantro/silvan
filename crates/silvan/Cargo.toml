@@ -1,0 +1,51 @@
+[package]
+name = "silvan"
+description = "Public facade for the Silvan native GUI toolkit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["desktop", "macros", "raster-text", "slug", "svg", "canvas", "accessibility"]
+desktop = ["dep:silvan-winit"]
+macros = ["dep:silvan-macros"]
+raster-text = ["dep:silvan-wgpu", "silvan-wgpu/raster-text"]
+slug = ["dep:silvan-wgpu", "silvan-wgpu/slug"]
+svg = ["slug", "dep:silvan-vector", "silvan-vector/svg"]
+canvas = ["slug", "silvan-core/canvas"]
+accessibility = ["silvan-winit?/accessibility"]
+runtime-html = ["dep:silvan-compiler"]
+hot-reload = ["runtime-html", "silvan-winit?/hot-reload"]
+headless = ["dep:silvan-wgpu", "silvan-wgpu/headless"]
+devtools = ["silvan-core/devtools"]
+animations = ["silvan-core/animations"]
+
+[dependencies]
+silvan-schema.workspace = true
+silvan-core.workspace = true
+silvan-compiler = { workspace = true, optional = true }
+silvan-macros = { workspace = true, optional = true }
+silvan-vector = { workspace = true, optional = true }
+silvan-wgpu = { workspace = true, optional = true }
+silvan-winit = { workspace = true, optional = true }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+png.workspace = true
+
+[[example]]
+name = "gpu_foundation"
+path = "../../examples/gpu_foundation/window.rs"
+required-features = ["desktop"]
+
+[[example]]
+name = "gpu_offscreen"
+path = "../../examples/gpu_foundation/offscreen.rs"
+required-features = ["headless"]
+
+[[test]]
+name = "gpu_pixels"
+path = "../../tests/gpu_pixels.rs"
+required-features = ["headless"]

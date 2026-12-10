@@ -1,0 +1,13 @@
+[package]
+name = "silvan-compiler"
+description = "Host-side template, stylesheet and vector asset compiler"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+silvan-schema.workspace = true
+silvan-vector.workspace = true
+
+[lints]
+workspace = true
