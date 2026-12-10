@@ -89,6 +89,7 @@ pub fn expand_html(input: TokenStream) -> TokenStream {
         let declarations = decls.iter().map(css::declaration);
         quote!(#api::InlineStyle { node:#node, declarations: || {
             use #api::css::*;
+            #[allow(unused_imports)] // Only color declarations need this generated binding.
             use #facade::Color as Rgba;
             static DECLS: ::std::sync::LazyLock<::std::vec::Vec<Declaration>> =
                 ::std::sync::LazyLock::new(|| vec![#(#declarations),*]);

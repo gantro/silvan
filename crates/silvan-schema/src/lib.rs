@@ -5,6 +5,7 @@
 
 use slotmap::DefaultKey;
 use std::sync::Arc;
+pub mod canvas;
 pub mod css;
 pub mod template;
 mod text;
@@ -117,6 +118,10 @@ pub enum PaintCommand {
     FillPath(Rect, Outline, Color),
     FillRect(Rect, Color),
     DrawImage(Rect, Arc<Image>),
+    PaintRect(Rect, canvas::Paint),
+    PaintPath(Outline, canvas::Paint),
+    DrawTexture(Rect, canvas::ExternalTextureId),
+    Group(canvas::CanvasGroup, Arc<[PaintCommand]>),
     PushClip(Rect),
     PopClip,
 }

@@ -4,6 +4,9 @@ description = "Desktop windows, event loop, input and platform integration"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
 
 [features]
 accessibility = ["dep:accesskit_winit", "silvan-core/accessibility"]
@@ -15,6 +18,13 @@ arboard.workspace = true
 winit.workspace = true
 silvan-core.workspace = true
 silvan-wgpu.workspace = true
+
+[dev-dependencies]
+silvan-schema.workspace = true
+
+[[example]]
+name = "desktop_probe"
+path = "../../benchmarks/desktop_probe.rs"
 
 [lints]
 workspace = true

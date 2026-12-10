@@ -1,0 +1,35 @@
+{
+  "backend": "dx12",
+  "adapter": "NVIDIA GeForce RTX 4060",
+  "cpu": "AMD Ryzen 5 5600X 6-Core Processor",
+  "ceilings": {
+    "static.mount_ms": 2,
+    "static.first_paint_ms": 1000,
+    "updates.effect_p95_ms": 0.1,
+    "updates.style_layout_p95_ms": 0.5,
+    "updates.paint_p95_ms": 0.1,
+    "list.scroll_cpu_p95_ms": 2,
+    "list.scroll_readback_p95_ms": 16.7,
+    "canvas.prepare_p95_ms": 5,
+    "canvas.readback_frame_p95_ms": 16.7,
+    "canvas.gpu_p95_ms": 2,
+    "text.*.*.cold_prepare_ms": 8,
+    "text.*.*.cold_gpu_ms": 12,
+    "text.*.*.warm_prepare_p95_ms": 5,
+    "text.*.*.warm_encode_p95_ms": 4,
+    "text.*.*.warm_gpu_p95_ms": 8,
+    "gallery.binary_bytes": 16777216
+  },
+  "portable_ceilings": {
+    "list.max_live_nodes": 52,
+    "list.retained_heap_bytes": 2097152,
+    "static.geometry_upload_bytes": 1048576,
+    "canvas.draw_calls": 32,
+    "text.*.*.warm_upload_bytes": 0,
+    "text.raster.*.resident_bytes": 4194304,
+    "text.slug.*.resident_bytes": 8388608,
+    "text.*.mean_ink_delta": 25,
+    "idle.submissions": 0
+  },
+  "exact": {"static.slug_uploads": 100, "windows.producer_devices": 1}
+}

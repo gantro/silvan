@@ -1,4 +1,6 @@
-use kurbo::{BezPath, PathEl};
+use kurbo::BezPath;
+#[cfg(test)]
+use kurbo::PathEl;
 use silvan_schema::{FillRule, Outline, Rect};
 
 /// Read a monochrome SVG with a viewBox and a single filled path.
@@ -53,19 +55,7 @@ pub fn svg_icon(xml: &str) -> Result<Outline, String> {
     };
     let source = BezPath::from_svg(node.attribute("d").ok_or("missing path data")?)
         .map_err(|e| e.to_string())?;
-    // SVG implicitly closes open subpaths for fill operations.
-    let mut closed = BezPath::new();
-    let mut open = false;
-    for el in source.iter() {
-        if matches!(el, PathEl::MoveTo(_)) && open {
-            closed.close_path();
-        }
-        open = !matches!(el, PathEl::ClosePath);
-        closed.push(el);
-    }
-    if open {
-        closed.close_path();
-    }
+    let closed = crate::path::closed_contours(&source);
     Outline::new(closed, Rect::new(x, y, w, h), rule).map_err(String::from)
 }
 

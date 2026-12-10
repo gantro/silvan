@@ -1,0 +1,16 @@
+# Silvan
+
+Silvan is a retained-mode desktop GUI toolkit for Rust 1.95 and later. The `silvan` crate exposes compiled HTML and CSS, reactive bindings, Taffy layout, native input and accessibility, a GPU canvas, and offscreen rendering.
+
+Run a gallery from the source distribution with a desktop display and a WGPU-compatible driver.
+
+```sh
+cargo run --locked -p silvan --example input_gallery
+cargo run --locked -p silvan --example canvas_gallery
+```
+
+The default features enable Winit, both glyph providers, SVG, canvas and accessibility. For a window-independent renderer, use `default-features = false` and enable `headless` plus the drawing features your application uses.
+
+See the [examples](https://github.com/gantro/silvan/tree/main/examples), [CSS support](https://github.com/gantro/silvan/blob/main/docs/css-support.md), [release guide](https://github.com/gantro/silvan/blob/main/docs/release.md) and [performance measurements](https://github.com/gantro/silvan/tree/main/benchmarks).
+
+Silvan code and original artwork are MIT-licensed. The examples embed Inter under the SIL Open Font License 1.1. The source distribution includes the font's copyright and full license in `assets/fonts/Inter-LICENSE`.

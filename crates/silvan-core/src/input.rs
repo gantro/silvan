@@ -76,6 +76,7 @@ pub struct InputView<'a> {
     pub document: Document,
     pub root: NodeId,
     pub layout: LayoutTree<'a>,
+    lists: HashMap<NodeId, crate::VirtualList>,
     viewport: [f32; 2],
     mode: TextRenderMode,
     state: Interaction,
@@ -103,6 +104,7 @@ impl<'a> InputView<'a> {
     ) -> Result<Self, String> {
         let mut view = Self {
             document,
+            lists: HashMap::new(),
             root,
             layout,
             viewport,
@@ -124,6 +126,25 @@ impl<'a> InputView<'a> {
         };
         view.refresh()?;
         Ok(view)
+    }
+    /// Connect a mounted fixed-height list to wheel, touch and resize events.
+    pub fn bind_virtual_list(
+        &mut self,
+        id: NodeId,
+        list: crate::VirtualList,
+    ) -> Result<(), String> {
+        if !self.inside(self.root, id) || self.lists.contains_key(&id) {
+            return Err("virtual list requires its own mounted scroll container".into());
+        }
+        self.lists.insert(id, list);
+        self.refresh()
+    }
+    pub fn set_virtual_list_count(&mut self, id: NodeId, count: usize) -> Result<(), String> {
+        self.lists
+            .get_mut(&id)
+            .ok_or("unknown virtual list")?
+            .set_count(count)?;
+        self.refresh()
     }
     pub fn focused(&self) -> Option<NodeId> {
         self.state.focused
@@ -321,6 +342,19 @@ impl<'a> InputView<'a> {
             self.layout.modal = self.modal();
             self.layout
                 .update(&self.document, self.root, self.viewport, self.state)?;
+            let mut rows_changed = false;
+            self.lists.retain(|id, list| {
+                if self.document.node(*id).is_none() {
+                    return false;
+                }
+                let offset = self.layout.scroll_offset(*id).unwrap_or_default()[1];
+                let height = self.layout.bounds(*id).map_or(0., |r| r.height);
+                rows_changed |= list.place(offset, height);
+                true
+            });
+            if rows_changed {
+                continue;
+            }
             if let Some(modal) = self.modal()
                 && self.layout.bounds(modal).is_none()
             {

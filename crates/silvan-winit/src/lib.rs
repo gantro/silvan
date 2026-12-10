@@ -5,7 +5,7 @@
 mod input;
 mod scheduler;
 use input::DesktopInput;
-pub use input::{run_input_window, run_input_window_with};
+pub use input::{run_input_window, run_input_window_with, run_input_window_with_textures};
 #[cfg(feature = "accessibility")]
 type UserEvent = accesskit_winit::Event;
 #[cfg(not(feature = "accessibility"))]
@@ -51,7 +51,17 @@ pub fn run_window_with_scale(
     scene: DisplayList,
     update: impl FnMut(SceneEvent<'_>, f64) -> WindowAction,
 ) -> Result<(), RenderError> {
-    run(title, logical_size, scene, update, None)
+    run_window_with_textures(title, logical_size, scene, Default::default(), update)
+}
+/// Create application texture views on the surface's device and recreate them after recovery.
+pub fn run_window_with_textures(
+    title: &str,
+    logical_size: [u32; 2],
+    scene: DisplayList,
+    textures: silvan_wgpu::ExternalTextures,
+    update: impl FnMut(SceneEvent<'_>, f64) -> WindowAction,
+) -> Result<(), RenderError> {
+    run(title, logical_size, scene, update, None, textures)
 }
 fn run(
     title: &str,
@@ -59,10 +69,12 @@ fn run(
     scene: DisplayList,
     update: impl FnMut(SceneEvent<'_>, f64) -> WindowAction,
     input: Option<DesktopInput<'_>>,
+    textures: silvan_wgpu::ExternalTextures,
 ) -> Result<(), RenderError> {
     let events = EventLoop::<UserEvent>::with_user_event().build()?;
     let mut app = App {
         title: title.to_owned(),
+        textures,
         input,
         #[cfg(feature = "accessibility")]
         proxy: events.create_proxy(),
@@ -84,6 +96,7 @@ fn run(
 
 struct App<'a, F> {
     title: String,
+    textures: silvan_wgpu::ExternalTextures,
     input: Option<DesktopInput<'a>>,
     #[cfg(feature = "accessibility")]
     proxy: winit::event_loop::EventLoopProxy<UserEvent>,
@@ -156,9 +169,11 @@ impl<F: FnMut(SceneEvent<'_>, f64) -> WindowAction> App<'_, F> {
                 }
                 gpu
             }
-            None => self
-                .gpu
-                .insert(SurfaceRenderer::new(window.clone(), &self.scene)?),
+            None => self.gpu.insert(SurfaceRenderer::with_textures(
+                window.clone(),
+                &self.scene,
+                &self.textures,
+            )?),
         };
         self.changed = false;
         match gpu.draw(size.into(), window.scale_factor() as f32, || {

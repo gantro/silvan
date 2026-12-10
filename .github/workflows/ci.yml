@@ -1,6 +1,6 @@
 name: Workspace
 
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 
 permissions:
   contents: read
@@ -10,10 +10,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        include:
+          - { os: windows-latest, backend: dx12 }
+          - { os: ubuntu-latest, backend: vulkan }
+          - { os: macos-latest, backend: metal }
     runs-on: ${{ matrix.os }}
     env:
       RUSTUP_TOOLCHAIN: stable
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      WGPU_BACKEND: ${{ matrix.backend }}
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
@@ -23,22 +30,42 @@ jobs:
       - run: cargo test --locked -p silvan --no-default-features --features macros --test counter
       - run: cargo test --locked -p silvan --no-default-features --features macros --test css_layout
       - run: cargo test --locked -p silvan --no-default-features --features macros,accessibility --test input
+      - run: cargo test --locked -p silvan --no-default-features --features canvas --test canvas
       - run: cargo check --locked -p silvan --no-default-features
       - run: cargo check --locked -p silvan --no-default-features --features headless
       - run: cargo check --locked -p silvan --no-default-features --features desktop,hot-reload
       - run: python tests/test_workspace.py
+      - run: python tests/test_release.py
+      - run: python tools/verify_assets.py
+      - run: cargo test --locked -p silvan --no-default-features --features macros --test virtual_list
       - name: Verify Windows UI Automation
         if: runner.os == 'Windows'
         shell: powershell
         run: |
           cargo build --locked -p silvan --example input_gallery
           ./tests/input_uia.ps1
-      - name: Install software Vulkan and a virtual display
+      - name: Install Mesa Vulkan and EGL drivers for Xvfb
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers xvfb xauth libxkbcommon-x11-0
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri xvfb xauth libxkbcommon-x11-0
+      - name: Verify native backend, shared surfaces and idle submissions
+        if: runner.os != 'Linux'
+        run: |
+          cargo run --locked -p silvan-winit --example desktop_probe -- ${{ matrix.backend }}
+          cargo test --locked -p silvan --all-features --test gpu_pixels --test text_pixels --test canvas
+          cargo run --locked -p silvan --example canvas_gallery -- --smoke
+      - name: Verify Linux shared surfaces and OpenGL pixels
+        if: runner.os == 'Linux'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          RUST_TEST_THREADS: '1'
+        run: |
+          xvfb-run -a cargo run --locked -p silvan-winit --example desktop_probe -- vulkan
+          WGPU_BACKEND=gl xvfb-run -a cargo run --locked -p silvan-winit --example desktop_probe -- gl
+          WGPU_BACKEND=gl xvfb-run -a cargo test --locked -p silvan --all-features --test gpu_pixels --test text_pixels --test canvas
       - name: Verify offscreen pixels and window presentation
         if: runner.os == 'Linux'
         env:
+          RUST_TEST_THREADS: '1'
           WGPU_BACKEND: vulkan
         run: |
           cargo test --locked -p silvan --no-default-features --features headless --test gpu_pixels
@@ -50,3 +77,29 @@ jobs:
           xvfb-run -a cargo run --locked -p silvan --example gallery -- --smoke
           cargo test --locked -p silvan --no-default-features --features macros,accessibility,headless,raster-text --test input
           xvfb-run -a cargo run --locked -p silvan --example input_gallery -- --smoke
+          cargo test --locked -p silvan --no-default-features --features canvas,macros,headless --test canvas
+          xvfb-run -a cargo run --locked -p silvan --example canvas_gallery -- --smoke
+
+      - name: Measure portable release budgets
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
+        run: xvfb-run -a python benchmarks/run.py --backend vulkan --output target/benchmark.json
+      - uses: actions/upload-artifact@v7
+        if: always() && runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
+        with:
+          name: linux-benchmark
+          path: target/benchmark.json
+          if-no-files-found: warn
+
+  package:
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: 1.95.0
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install 1.95.0 --profile minimal
+      - run: python tools/package_release.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: silvan-release
+          path: target/dist/
+          if-no-files-found: error

@@ -2,6 +2,12 @@
 //!
 //! Use the same display list with a desktop window or a headless renderer.
 
+#[cfg(feature = "macros")]
+mod virtual_list;
+pub use silvan_core::{RowWindow, VirtualList};
+#[cfg(feature = "macros")]
+pub use virtual_list::virtual_list;
+
 pub use silvan_core::{
     ClickEvent, Document, DomEvent, EventData, InputEvent, InputView, Modifiers, Node, NodeId,
     Phase, Pointer, PointerPhase, Signal, View, signal,
@@ -79,6 +85,16 @@ macro_rules! html {
 pub use silvan_schema::{Color, DisplayList, Image, PaintCommand, Rect};
 pub use silvan_schema::{FillRule, GlyphRun, Outline, PositionedGlyph, TextRenderMode};
 pub use silvan_text::Font;
+#[cfg(feature = "canvas")]
+pub mod canvas {
+    pub use silvan_core::canvas::*;
+    pub use silvan_vector::path::{
+        BezPath, Cap, Circle, Join, Point, Shape, Stroke, fill_path, hit_test, stroke_path,
+    };
+    pub use silvan_wgpu::{ExternalTextures, TextureAlpha, wgpu};
+}
+#[cfg(feature = "animations")]
+pub use silvan_core::transition::{Easing, Transition};
 #[cfg(feature = "svg")]
 pub use silvan_vector::svg_icon;
 #[cfg(all(feature = "headless", any(feature = "slug", feature = "raster-text")))]
@@ -90,3 +106,5 @@ pub use silvan_winit::{
     SceneEvent, WindowAction, event, run_input_window, run_input_window_with, run_window,
     run_window_with_scale,
 };
+#[cfg(all(feature = "canvas", feature = "desktop"))]
+pub use silvan_winit::{run_input_window_with_textures, run_window_with_textures};

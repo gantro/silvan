@@ -1,10 +1,14 @@
 use std::{collections::HashMap, ops::Range, sync::Arc};
 
 use bytemuck::{Pod, Zeroable};
-use silvan_schema::{Color, DisplayList, PaintCommand, Rect, TextRenderMode};
+#[cfg(any(feature = "slug", feature = "raster-text"))]
+use silvan_schema::TextRenderMode;
+use silvan_schema::{Color, DisplayList, PaintCommand, Rect};
 use wgpu::util::{BufferInitDescriptor, DeviceExt, TextureDataOrder};
 
-use crate::RenderError;
+use crate::{ExternalTextures, RenderError};
+use silvan_schema::canvas::{ExternalTextureId, LinearGradient};
+mod prepare;
 
 pub(crate) const SRGB: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
@@ -14,11 +18,16 @@ struct Instance {
     rect: [f32; 4],
     color: [f32; 4],
     uv: [f32; 4],
+    matrix: [f32; 4],
+    translation: [f32; 2],
+    gradient: [f32; 4],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
     Image,
+    FullLayer,
+    Premultiplied,
     #[cfg(feature = "raster-text")]
     Raster,
     #[cfg(feature = "slug")]
@@ -41,7 +50,23 @@ impl Sample {
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
+enum BrushBinding {
+    Solid,
+    Gradient(wgpu::BindGroup),
+    Layer(usize),
+}
+struct Segment {
+    level: usize,
+    clear: bool,
+    batches: Vec<Batch>,
+}
+struct LayerTarget {
+    view: wgpu::TextureView,
+    binding: wgpu::BindGroup,
+}
 struct Batch {
+    brush: BrushBinding,
     clip: Option<Rect>,
     sample: Sample,
     instances: Range<u32>,
@@ -50,7 +75,8 @@ struct Batch {
 pub(crate) struct PreparedScene {
     clear: wgpu::Color,
     instances: wgpu::Buffer,
-    batches: Vec<Batch>,
+    segments: Vec<Segment>,
+    depth: usize,
     pub scale: f32,
     raster_source: Option<DisplayList>,
 }
@@ -68,6 +94,14 @@ pub(crate) struct Renderer {
     viewport: wgpu::Buffer,
     viewport_binding: wgpu::BindGroup,
     white: wgpu::BindGroup,
+    texture_layout: wgpu::BindGroupLayout,
+    format: wgpu::TextureFormat,
+    full_layer: wgpu::RenderPipeline,
+    premultiplied: wgpu::RenderPipeline,
+    gradients: lru::LruCache<LinearGradient, wgpu::BindGroup>,
+    external: HashMap<ExternalTextureId, (crate::TextureAlpha, wgpu::BindGroup)>,
+    layer_size: [u32; 2],
+    layers: Vec<LayerTarget>,
 }
 
 pub(crate) fn adapter(
@@ -140,11 +174,35 @@ fn linear(color: Color) -> [f32; 4] {
     channels
 }
 
+pub(crate) fn binding(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    view: &wgpu::TextureView,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("Silvan sampled paint"),
+        layout,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(view),
+        }],
+    })
+}
 impl Renderer {
-    pub fn new(adapter: &wgpu::Adapter, format: wgpu::TextureFormat) -> Result<Self, RenderError> {
+    pub fn new(
+        adapter: &wgpu::Adapter,
+        format: wgpu::TextureFormat,
+        textures: &ExternalTextures,
+        profiling: bool,
+    ) -> Result<Self, RenderError> {
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
                 label: Some("Silvan renderer"),
+                required_features: if profiling {
+                    adapter.features() & wgpu::Features::TIMESTAMP_QUERY
+                } else {
+                    wgpu::Features::empty()
+                },
                 required_limits:
                     wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
                 ..Default::default()
@@ -196,7 +254,11 @@ impl Renderer {
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Silvan paint layout"),
-            bind_group_layouts: &[Some(&uniform_layout), Some(&texture_layout)],
+            bind_group_layouts: &[
+                Some(&uniform_layout),
+                Some(&texture_layout),
+                Some(&texture_layout),
+            ],
             immediate_size: 0,
         });
         let make_pipeline = |vertex, fragment| {
@@ -210,7 +272,7 @@ impl Renderer {
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: size_of::<Instance>() as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4,3=>Float32x4,4=>Float32x2,5=>Float32x4],
                 })],
             },
             fragment: Some(wgpu::FragmentState {
@@ -234,6 +296,8 @@ impl Renderer {
         })
         };
         let pipeline = make_pipeline("vertex", "fragment");
+        let premultiplied = make_pipeline("vertex", "premultiplied_fragment");
+        let full_layer = make_pipeline("layer_vertex", "fragment");
         #[cfg(feature = "raster-text")]
         let raster_pipeline = make_pipeline("vertex", "raster_fragment");
         #[cfg(feature = "slug")]
@@ -261,7 +325,16 @@ impl Renderer {
             [1, 1],
             &[255; 4],
         );
+        let external = textures.bind(&device, &queue, &texture_layout)?;
         Ok(Self {
+            texture_layout,
+            external,
+            format,
+            full_layer,
+            premultiplied,
+            gradients: lru::LruCache::new(std::num::NonZeroUsize::new(64).unwrap()),
+            layers: vec![],
+            layer_size: [0; 2],
             device,
             queue,
             pipeline,
@@ -286,140 +359,6 @@ impl Renderer {
         }
     }
 
-    pub fn prepare(
-        &mut self,
-        scene: &DisplayList,
-        scale: f32,
-    ) -> Result<PreparedScene, RenderError> {
-        let mut instances = Vec::new();
-        let mut batches: Vec<Batch> = Vec::new();
-        let mut clips: Vec<Rect> = Vec::new();
-        let mut images = HashMap::new();
-        let image_layout = self.pipeline.get_bind_group_layout(1);
-        for command in &scene.commands {
-            let clip = clips.last().copied();
-            let mut emit = |rect: Rect, color: Color, sample: Sample| -> Result<(), RenderError> {
-                if rect.is_empty() || clip.is_some_and(|c| c.intersect(rect).is_empty()) {
-                    return Ok(());
-                }
-                let start = u32::try_from(instances.len())?;
-                let end = start.checked_add(1).ok_or("too many paint instances")?;
-                instances.push(Instance {
-                    rect: [rect.x, rect.y, rect.width, rect.height],
-                    color: linear(color),
-                    uv: sample.uv,
-                });
-                if let Some(batch) = batches.last_mut().filter(|b| {
-                    b.clip == clip
-                        && b.sample.kind == sample.kind
-                        && b.sample.binding == sample.binding
-                }) {
-                    batch.instances.end = end;
-                } else {
-                    batches.push(Batch {
-                        clip,
-                        sample,
-                        instances: start..end,
-                    });
-                }
-                Ok(())
-            };
-            match command {
-                PaintCommand::PushClip(rect) => {
-                    clips.push(clip.map_or(*rect, |parent| parent.intersect(*rect)))
-                }
-                PaintCommand::PopClip => {
-                    clips.pop().ok_or("PopClip without a matching PushClip")?;
-                }
-                PaintCommand::FillRect(rect, color) => {
-                    emit(*rect, *color, Sample::new(Kind::Image, self.white.clone()))?
-                }
-                PaintCommand::DrawImage(rect, image) => {
-                    if rect.is_empty() || clip.is_some_and(|c| c.intersect(*rect).is_empty()) {
-                        continue;
-                    }
-                    self.validate_size(image.size())?;
-                    let binding = images.entry(Arc::as_ptr(image)).or_insert_with(|| {
-                        upload(
-                            &self.device,
-                            &self.queue,
-                            &image_layout,
-                            image.size(),
-                            image.pixels(),
-                        )
-                    });
-                    emit(
-                        *rect,
-                        Color([255; 4]),
-                        Sample::new(Kind::Image, binding.clone()),
-                    )?;
-                }
-                #[cfg(feature = "slug")]
-                PaintCommand::FillPath(rect, path, color) => {
-                    emit(*rect, *color, self.glyphs.slug(path)?)?
-                }
-                #[cfg(not(feature = "slug"))]
-                PaintCommand::FillPath(..) => {
-                    return Err("FillPath requires the slug feature".into());
-                }
-                #[cfg(any(feature = "raster-text", feature = "slug"))]
-                PaintCommand::DrawGlyphRun {
-                    run,
-                    baseline,
-                    color,
-                    mode,
-                } => {
-                    self.glyphs
-                        .prepare_run(run, *baseline, *mode, scale, |rect, sample| {
-                            emit(rect, *color, sample)
-                        })?;
-                }
-                #[cfg(not(any(feature = "raster-text", feature = "slug")))]
-                PaintCommand::DrawGlyphRun { .. } => {
-                    return Err("text requires raster-text or slug".into());
-                }
-            }
-        }
-        if !clips.is_empty() {
-            return Err("unclosed PushClip in display list".into());
-        }
-        let bytes = bytemuck::cast_slice(&instances);
-        if bytes.len() as u64 > self.device.limits().max_buffer_size {
-            return Err("scene exceeds the device buffer limit".into());
-        }
-        let instances = self.device.create_buffer_init(&BufferInitDescriptor {
-            label: Some("Silvan quad instances"),
-            contents: bytes,
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let [r, g, b, a] = linear(scene.clear).map(f64::from);
-        let clear = wgpu::Color {
-            r: r * a,
-            g: g * a,
-            b: b * a,
-            a,
-        };
-        Ok(PreparedScene {
-            clear,
-            instances,
-            batches,
-            scale,
-            raster_source: scene
-                .commands
-                .iter()
-                .any(|cmd| {
-                    matches!(
-                        cmd,
-                        PaintCommand::DrawGlyphRun {
-                            mode: TextRenderMode::Raster,
-                            ..
-                        }
-                    )
-                })
-                .then(|| scene.clone()),
-        })
-    }
-
     pub fn refresh_scale(
         &mut self,
         scene: &mut PreparedScene,
@@ -437,60 +376,128 @@ impl Renderer {
         Ok(())
     }
 
+    fn layer_targets(&mut self, size: [u32; 2], depth: usize) -> Result<(), RenderError> {
+        const LAYER_BUDGET: u64 = 256 * 1024 * 1024;
+        let bytes = u64::from(size[0]) * u64::from(size[1]) * 4;
+        if bytes.saturating_mul(depth as u64) > LAYER_BUDGET {
+            return Err("isolated layers exceed the 256 MiB renderer budget".into());
+        }
+        if self.layer_size != size {
+            self.layers.clear();
+            self.layer_size = size;
+        }
+        self.layers.truncate(depth);
+        while self.layers.len() < depth {
+            let mut desc = texture_desc(
+                "Silvan isolated layer",
+                size,
+                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            );
+            desc.format = self.format;
+            let view = self
+                .device
+                .create_texture(&desc)
+                .create_view(&Default::default());
+            self.layers.push(LayerTarget {
+                binding: binding(&self.device, &self.texture_layout, &view),
+                view,
+            });
+        }
+        Ok(())
+    }
     pub fn encode(
-        &self,
+        &mut self,
         scene: &PreparedScene,
         encoder: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,
         size: [u32; 2],
         scale: f32,
-    ) -> Result<(), RenderError> {
-        if !scale.is_finite() || scale <= 0.0 {
+        timestamps: Option<&wgpu::QuerySet>,
+    ) -> Result<u32, RenderError> {
+        if !scale.is_finite() || scale <= 0. {
             return Err("scale factor must be positive and finite".into());
         }
         let factors = [
-            2.0 * (scale / size[0] as f32),
-            -2.0 * (scale / size[1] as f32),
-            1.0 / scale,
-            0.0,
+            2. * scale / size[0] as f32,
+            -2. * scale / size[1] as f32,
+            1. / scale,
+            0.,
         ];
         self.queue
             .write_buffer(&self.viewport, 0, bytemuck::cast_slice(&factors));
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Silvan paint"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(scene.clear),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..Default::default()
-        });
-        if scene.batches.is_empty() {
-            return Ok(());
-        }
-        pass.set_bind_group(0, &self.viewport_binding, &[]);
-        pass.set_vertex_buffer(0, scene.instances.slice(..));
-        for batch in &scene.batches {
-            let [x, y, width, height] = scissor(batch.clip, size, scale);
-            if width == 0 || height == 0 {
+        self.layer_targets(size, scene.depth)?;
+        let mut draws = 0;
+        for (index, segment) in scene.segments.iter().enumerate() {
+            let (target, clear) = if segment.level == 0 {
+                (view, scene.clear)
+            } else {
+                (
+                    &self.layers[segment.level - 1].view,
+                    wgpu::Color::TRANSPARENT,
+                )
+            };
+            let load = if segment.clear {
+                wgpu::LoadOp::Clear(clear)
+            } else {
+                wgpu::LoadOp::Load
+            };
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Silvan paint"),
+                timestamp_writes: timestamps.and_then(|query_set| {
+                    let start = (index == 0).then_some(0);
+                    let end = (index + 1 == scene.segments.len()).then_some(1);
+                    (start.is_some() || end.is_some()).then_some(wgpu::RenderPassTimestampWrites {
+                        query_set,
+                        beginning_of_pass_write_index: start,
+                        end_of_pass_write_index: end,
+                    })
+                }),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            if segment.batches.is_empty() {
                 continue;
             }
-            pass.set_scissor_rect(x, y, width, height);
-            pass.set_pipeline(match batch.sample.kind {
-                Kind::Image => &self.pipeline,
-                #[cfg(feature = "raster-text")]
-                Kind::Raster => &self.raster_pipeline,
-                #[cfg(feature = "slug")]
-                Kind::Slug => &self.slug_pipeline,
-            });
-            pass.set_bind_group(1, &batch.sample.binding, &[]);
-            pass.draw(0..4, batch.instances.clone());
+            pass.set_bind_group(0, &self.viewport_binding, &[]);
+            pass.set_vertex_buffer(0, scene.instances.slice(..));
+            for batch in &segment.batches {
+                let [x, y, w, h] = scissor(batch.clip, size, scale);
+                if w == 0 || h == 0 {
+                    continue;
+                }
+                pass.set_scissor_rect(x, y, w, h);
+                pass.set_pipeline(match batch.sample.kind {
+                    Kind::Image => &self.pipeline,
+                    Kind::FullLayer => &self.full_layer,
+                    Kind::Premultiplied => &self.premultiplied,
+                    #[cfg(feature = "raster-text")]
+                    Kind::Raster => &self.raster_pipeline,
+                    #[cfg(feature = "slug")]
+                    Kind::Slug => &self.slug_pipeline,
+                });
+                pass.set_bind_group(1, &batch.sample.binding, &[]);
+                pass.set_bind_group(
+                    2,
+                    match &batch.brush {
+                        BrushBinding::Solid => &self.white,
+                        BrushBinding::Gradient(b) => b,
+                        BrushBinding::Layer(i) => &self.layers[*i].binding,
+                    },
+                    &[],
+                );
+                pass.draw(0..4, batch.instances.clone());
+                draws += 1;
+            }
         }
-        Ok(())
+        Ok(draws)
     }
 }
 

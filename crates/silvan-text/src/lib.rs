@@ -7,7 +7,5 @@ mod shaping;
 pub use shaping::Font;
 #[cfg(feature = "raster-text")]
 mod raster;
-#[cfg(test)]
-mod tests;
 #[cfg(feature = "raster-text")]
 pub use raster::{RasterMask, rasterize};

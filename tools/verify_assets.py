@@ -1,0 +1,50 @@
+"""Check the complete bundled asset inventory and the pinned upstream font fixture."""
+import argparse
+import hashlib
+from pathlib import Path
+import tarfile
+
+ROOT = Path(__file__).resolve().parents[1]
+COSMIC_ARCHIVE = "be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73"
+ASSETS = {
+    "fonts/InterVariable.ttf": "4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf",
+    "fonts/Inter-LICENSE": "40dfe0003dcd0bbde5a51ef5df205076e0e2921bd3ba190dae4ef783d74f919b",
+    "leaf.svg": "4f0f8553630962150cf22bb9ed3959f4a30a6c6bbbf4699c16ce754ae22bfcea",
+}
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def canonical(name, data):
+    return data if name.endswith(".ttf") else data.replace(b"\r\n", b"\n")
+
+
+def verify(root=ROOT, upstream=None):
+    assets = root / "assets"
+    names = {p.relative_to(assets).as_posix() for p in assets.rglob("*") if p.is_file()}
+    if names != set(ASSETS) | {"README.md"}:
+        raise ValueError(f"unreviewed or missing asset: {names ^ (set(ASSETS) | {'README.md'})}")
+    for name, expected in ASSETS.items():
+        if digest(canonical(name, (assets / name).read_bytes())) != expected:
+            raise ValueError(f"asset checksum mismatch: {name}")
+    if upstream:
+        if digest(upstream.read_bytes()) != COSMIC_ARCHIVE:
+            raise ValueError("wrong cosmic-text 0.19.0 registry archive")
+        with tarfile.open(upstream) as archive:
+            for name in ASSETS:
+                if name.startswith("fonts/"):
+                    if canonical(name, archive.extractfile("cosmic-text-0.19.0/" + name).read()) != canonical(name, (assets / name).read_bytes()):
+                        raise ValueError(f"font fixture differs from upstream: {name}")
+    license_text = (root / "LICENSE").read_text()
+    for manifest in (root / "crates").glob("*/Cargo.toml"):
+        if (manifest.parent / "LICENSE").read_text() != license_text:
+            raise ValueError(f"license mismatch for {manifest.parent.name}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--upstream", type=Path, help="cosmic-text-0.19.0.crate from the crates.io registry")
+    verify(upstream=parser.parse_args().upstream)
+    print("Verified all bundled assets, the OFL notice and crate MIT notices.")

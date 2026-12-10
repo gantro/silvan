@@ -16,6 +16,9 @@ members = [
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
+license = "MIT"
+repository = "https://github.com/gantro/silvan"
+readme = "README.md"
 
 [workspace.dependencies]
 accesskit = "0.25.2"

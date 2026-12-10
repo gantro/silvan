@@ -4,6 +4,9 @@ description = "Host-side template, stylesheet and vector asset compiler"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
 
 [dependencies]
 cssparser.workspace = true

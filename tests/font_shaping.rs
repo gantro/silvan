@@ -1,5 +1,5 @@
-use super::Font;
-const INTER: &[u8] = include_bytes!("../../../assets/fonts/InterVariable.ttf");
+use silvan_text::Font;
+const INTER: &[u8] = include_bytes!("../assets/fonts/InterVariable.ttf");
 
 #[test]
 fn shaping_preserves_kerning_clusters_spaces_and_size_independent_outlines() {

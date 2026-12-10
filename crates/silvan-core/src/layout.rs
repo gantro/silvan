@@ -24,6 +24,7 @@ struct BoxNode {
 }
 #[derive(Clone, Copy)]
 struct Placed {
+    subtree_end: usize,
     id: NodeId,
     rect: Rect,
     clip: Rect,
@@ -31,6 +32,8 @@ struct Placed {
 enum Leaf {
     Text(Paragraph),
     Image(Arc<Image>),
+    #[cfg(feature = "canvas")]
+    Canvas([f32; 2]),
 }
 impl Leaf {
     fn measure(
@@ -38,19 +41,19 @@ impl Leaf {
         known: tf::Size<Option<f32>>,
         available: tf::Size<tf::AvailableSpace>,
     ) -> tf::Size<f32> {
-        match self {
-            Self::Text(p) => p.measure(known, available),
-            Self::Image(image) => {
-                let [w, h] = image.size().map(|n| n as f32);
-                tf::Size {
-                    width: known
-                        .width
-                        .unwrap_or_else(|| known.height.map_or(w, |height| height * w / h)),
-                    height: known
-                        .height
-                        .unwrap_or_else(|| known.width.map_or(h, |width| width * h / w)),
-                }
-            }
+        let [w, h] = match self {
+            Self::Text(p) => return p.measure(known, available),
+            Self::Image(image) => image.size().map(|n| n as f32),
+            #[cfg(feature = "canvas")]
+            Self::Canvas(size) => *size,
+        };
+        tf::Size {
+            width: known
+                .width
+                .unwrap_or_else(|| known.height.map_or(w, |height| height * w / h)),
+            height: known
+                .height
+                .unwrap_or_else(|| known.width.map_or(h, |width| width * h / w)),
         }
     }
 }
@@ -61,11 +64,15 @@ pub struct LayoutTree<'a> {
     tree: tf::TaffyTree<Leaf>,
     canvas: tf::NodeId,
     images: HashMap<String, Arc<Image>>,
+    #[cfg(feature = "canvas")]
+    drawings: HashMap<NodeId, Arc<[PaintCommand]>>,
     nodes: HashMap<NodeId, BoxNode>,
     root: Option<NodeId>,
     viewport: [f32; 2],
     placed: Vec<Placed>,
     pub(crate) modal: Option<NodeId>,
+    #[cfg(any(feature = "animations", feature = "canvas"))]
+    timeline: crate::transition::OpacityTimeline,
 }
 impl<'a> LayoutTree<'a> {
     pub fn new(cascade: Cascade<'a>, font: Font) -> Self {
@@ -78,11 +85,15 @@ impl<'a> LayoutTree<'a> {
             tree,
             canvas,
             images: HashMap::new(),
+            #[cfg(feature = "canvas")]
+            drawings: HashMap::new(),
             nodes: HashMap::new(),
             viewport: [0.; 2],
             root: None,
             placed: vec![],
             modal: None,
+            #[cfg(any(feature = "animations", feature = "canvas"))]
+            timeline: Default::default(),
         }
     }
     pub fn style(&self, id: NodeId) -> Option<&ComputedStyle> {
@@ -143,8 +154,61 @@ impl<'a> LayoutTree<'a> {
         }
     }
 
+    /// Attach retained local drawing commands to a mounted canvas element.
+    #[cfg(feature = "canvas")]
+    pub fn set_canvas(
+        &mut self,
+        doc: &Document,
+        id: NodeId,
+        drawing: Arc<[PaintCommand]>,
+    ) -> Result<(), &'static str> {
+        if doc.node(id).and_then(crate::Node::tag) != Some("canvas") {
+            return Err("drawing target must be a mounted canvas");
+        }
+        self.drawings.insert(id, drawing);
+        Ok(())
+    }
     /// Refresh styles and intrinsic measurements. Returns true when box layout ran.
     pub fn update(
+        &mut self,
+        doc: &Document,
+        root: NodeId,
+        viewport: [f32; 2],
+        interaction: Interaction,
+    ) -> Result<bool, String> {
+        #[cfg(any(feature = "animations", feature = "canvas"))]
+        self.timeline.advance(self.timeline.epoch.elapsed());
+        self.update_geometry(doc, root, viewport, interaction)
+    }
+    /// Resolve style changes on an explicit monotonic clock for offscreen rendering.
+    #[cfg(any(feature = "animations", feature = "canvas"))]
+    pub fn update_at(
+        &mut self,
+        doc: &Document,
+        root: NodeId,
+        viewport: [f32; 2],
+        interaction: Interaction,
+        now: std::time::Duration,
+    ) -> Result<bool, String> {
+        self.timeline.advance(now);
+        self.update_geometry(doc, root, viewport, interaction)
+    }
+    #[cfg(any(feature = "animations", feature = "canvas"))]
+    pub fn advance_animations_at(&mut self, now: std::time::Duration) -> bool {
+        self.timeline.advance(now)
+    }
+    /// True requests another paint, including the final frame of a transition.
+    pub fn advance_animations(&mut self) -> bool {
+        #[cfg(any(feature = "animations", feature = "canvas"))]
+        {
+            self.timeline.advance(self.timeline.epoch.elapsed())
+        }
+        #[cfg(not(any(feature = "animations", feature = "canvas")))]
+        {
+            false
+        }
+    }
+    fn update_geometry(
         &mut self,
         doc: &Document,
         root: NodeId,
@@ -164,6 +228,8 @@ impl<'a> LayoutTree<'a> {
         };
         let mut live = HashSet::new();
         self.sync(doc, root, None, &ComputedStyle::default(), env, &mut live)?;
+        #[cfg(feature = "canvas")]
+        self.drawings.retain(|id, _| live.contains(id));
         let stale: Vec<_> = self
             .nodes
             .keys()
@@ -171,6 +237,8 @@ impl<'a> LayoutTree<'a> {
             .copied()
             .collect();
         for id in stale {
+            #[cfg(any(feature = "animations", feature = "canvas"))]
+            self.timeline.forget(id);
             let old = self.nodes.remove(&id).unwrap();
             self.tree.remove(old.key).unwrap();
         }
@@ -260,6 +328,8 @@ impl<'a> LayoutTree<'a> {
     ) -> Result<(), String> {
         let dom = doc.node(id).unwrap();
         live.insert(id);
+        #[cfg(any(feature = "animations", feature = "canvas"))]
+        let mounted = self.nodes.contains_key(&id);
         let node = self.nodes.entry(id).or_insert_with(|| BoxNode {
             key: self.tree.new_leaf(tf::Style::default()).unwrap(),
             children: vec![],
@@ -281,6 +351,10 @@ impl<'a> LayoutTree<'a> {
             node.inline.as_ref().map_or(&[][..], |(_, d)| d.as_slice())
         };
         let style = self.cascade.compute(doc, id, inherited, env, inline);
+        #[cfg(any(feature = "animations", feature = "canvas"))]
+        if mounted {
+            self.timeline.resolve(id, node.style.opacity(), &style);
+        }
         if parent.is_none() {
             env.rem = style.font_size();
         }
@@ -319,12 +393,31 @@ impl<'a> LayoutTree<'a> {
                 self.tree.set_node_context(key, None).unwrap();
             }
         }
+        #[cfg(feature = "canvas")]
+        if dom.tag() == Some("canvas") {
+            let dim = |name: &str, default: f32| {
+                dom.attribute(name)
+                    .and_then(|s| s.parse::<f32>().ok())
+                    .filter(|v| v.is_finite() && *v > 0.)
+                    .unwrap_or(default)
+            };
+            let size = [dim("width", 300.), dim("height", 150.)];
+            geometry.item_is_replaced = true;
+            geometry.aspect_ratio = Some(size[0] / size[1]);
+            if !matches!(self.tree.get_node_context(key),Some(Leaf::Canvas(old)) if *old==size) {
+                self.tree
+                    .set_node_context(key, Some(Leaf::Canvas(size)))
+                    .unwrap();
+            }
+        }
         if self.tree.style(key).unwrap() != &geometry {
             self.tree.set_style(key, geometry).unwrap();
         }
         node.parent = parent;
         let mut children = vec![];
-        if dom.tag() != Some("textarea") {
+        if dom.tag() != Some("textarea")
+            && !(cfg!(feature = "canvas") && dom.tag() == Some("canvas"))
+        {
             flatten(doc, dom.children(), &mut children);
         }
         for child in &children {
@@ -396,7 +489,13 @@ impl<'a> LayoutTree<'a> {
             l.size.width,
             l.size.height,
         );
-        out.push(Placed { id, rect, clip });
+        let index = out.len();
+        out.push(Placed {
+            id,
+            rect,
+            clip,
+            subtree_end: 0,
+        });
         let mut inside = clip;
         if style.overflow.x != Overflow::Visible {
             inside = inside.intersect(Rect::new(
@@ -436,6 +535,7 @@ impl<'a> LayoutTree<'a> {
                 self.place_node(c, next, containing, inside, out);
             }
         }
+        out[index].subtree_end = out.len();
     }
 
     pub fn hit_test(&self, point: [f32; 2]) -> Option<NodeId> {
@@ -491,7 +591,9 @@ impl<'a> LayoutTree<'a> {
         mut paint: impl FnMut(NodeId, Rect, &mut Vec<PaintCommand>),
     ) -> DisplayList {
         let mut commands = vec![];
-        for p in &self.placed {
+        let mut layers = vec![];
+        for (index, p) in self.placed.iter().enumerate() {
+            close_layers(index, &mut layers, &mut commands);
             if p.clip.is_empty() {
                 continue;
             }
@@ -503,6 +605,12 @@ impl<'a> LayoutTree<'a> {
                     Rect::new(0., 0., self.viewport[0], self.viewport[1]),
                     Color([16, 25, 35, 140]),
                 ));
+            }
+            let opacity = node.style.opacity();
+            #[cfg(any(feature = "animations", feature = "canvas"))]
+            let opacity = self.timeline.opacity(p.id, opacity);
+            if opacity < 1. {
+                layers.push((p.subtree_end, commands.len(), opacity));
             }
             let start = commands.len();
             commands.push(PaintCommand::PushClip(p.clip));
@@ -539,6 +647,15 @@ impl<'a> LayoutTree<'a> {
                     commands.push(PaintCommand::FillRect(r, c));
                 }
             }
+            let content = || {
+                let pad = self.tree.layout(node.key).unwrap().padding;
+                Rect::new(
+                    rect.x + b.left + pad.left,
+                    rect.y + b.top + pad.top,
+                    (rect.width - b.left - b.right - pad.left - pad.right).max(0.),
+                    (rect.height - b.top - b.bottom - pad.top - pad.bottom).max(0.),
+                )
+            };
             match self.tree.get_node_context(node.key) {
                 Some(Leaf::Text(text)) => text.paint(
                     rect,
@@ -548,14 +665,25 @@ impl<'a> LayoutTree<'a> {
                     &mut commands,
                 ),
                 Some(Leaf::Image(image)) => {
-                    let pad = self.tree.layout(node.key).unwrap().padding;
-                    let area = Rect::new(
-                        rect.x + b.left + pad.left,
-                        rect.y + b.top + pad.top,
-                        (rect.width - b.left - b.right - pad.left - pad.right).max(0.),
-                        (rect.height - b.top - b.bottom - pad.top - pad.bottom).max(0.),
-                    );
-                    commands.push(PaintCommand::DrawImage(area, image.clone()));
+                    commands.push(PaintCommand::DrawImage(content(), image.clone()))
+                }
+                #[cfg(feature = "canvas")]
+                Some(Leaf::Canvas([w, h])) => {
+                    if let Some(drawing) = self.drawings.get(&p.id) {
+                        use silvan_schema::canvas::{Affine, CanvasGroup};
+                        let area = content();
+                        let transform = Affine::translate((area.x as f64, area.y as f64))
+                            * Affine::scale_non_uniform(
+                                (area.width / w) as f64,
+                                (area.height / h) as f64,
+                            );
+                        commands.push(PaintCommand::PushClip(area));
+                        commands.push(PaintCommand::Group(
+                            CanvasGroup::Transform(transform),
+                            drawing.clone(),
+                        ));
+                        commands.push(PaintCommand::PopClip);
+                    }
                 }
                 None => {}
             }
@@ -566,7 +694,25 @@ impl<'a> LayoutTree<'a> {
                 commands.push(PaintCommand::PopClip);
             }
         }
+        close_layers(self.placed.len(), &mut layers, &mut commands);
         DisplayList { clear, commands }
+    }
+}
+// Placed boxes form preorder ranges; isolate the entire subtree, including its descendants.
+fn close_layers(
+    index: usize,
+    layers: &mut Vec<(usize, usize, f32)>,
+    commands: &mut Vec<PaintCommand>,
+) {
+    while layers.last().is_some_and(|&(end, _, _)| end <= index) {
+        let (_, start, opacity) = layers.pop().unwrap();
+        let group = commands.split_off(start);
+        if !group.is_empty() {
+            commands.push(PaintCommand::Group(
+                silvan_schema::canvas::CanvasGroup::Layer { opacity },
+                group.into(),
+            ));
+        }
     }
 }
 fn flatten(doc: &Document, ids: &[NodeId], out: &mut Vec<NodeId>) {

@@ -160,6 +160,12 @@ pub struct ComputedStyle {
     custom: Vars,
 }
 impl ComputedStyle {
+    pub fn opacity(&self) -> f32 {
+        match self.get(&Property::Opacity) {
+            Some(Value::Length(n, Unit::Percent) | Value::Number(n)) => n.clamp(0., 1.),
+            _ => 1.,
+        }
+    }
     pub fn get(&self, property: &Property) -> Option<&Value> {
         self.values.get(property)
     }

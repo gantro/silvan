@@ -2,13 +2,14 @@
 // Slug v1. Each ray visits the monotone quadratics in its band.
 // Integrate the signed crossing over the pixel width; sample the other axis
 // across the footprint as well, so shallow curves and thin stems stay smooth.
-@vertex
-fn slug_vertex(@builtin(vertex_index) corner:u32, @location(0) rect:vec4<f32>,
-               @location(1) color:vec4<f32>) -> Quad {
-    let uv = vec2<f32>(f32(corner & 1u), f32(corner >> 1u));
-    let pad = (uv - 0.5) * viewport.z;
-    let xy = (rect.xy + uv * rect.zw + pad) * viewport.xy + vec2(-1.0,1.0);
-    return Quad(vec4(xy,0.0,1.0), uv + pad / rect.zw, color);
+@vertex fn slug_vertex(@builtin(vertex_index) corner:u32,i:Instance)->Quad{
+    let uv=corner_uv(corner);
+    let m=i.matrix;
+    let determinant=abs(m.x*m.w-m.y*m.z);
+    let footprint=vec2(abs(m.w)+abs(m.z),abs(m.y)+abs(m.x))*viewport.z/determinant;
+    let pad=(uv-0.5)*footprint;
+    let local=i.rect.xy+uv*i.rect.zw+pad;
+    return Quad(position(local,i),uv+pad/i.rect.zw,i.color,local,i.gradient);
 }
 
 fn data(index:u32) -> vec4<f32> {
@@ -56,6 +57,5 @@ fn slug_fragment(quad:Quad) -> @location(0) vec4<f32> {
         coverage += scan(quad.uv+vec2(0.0,pixel.y*delta),pixel,false,header);
         coverage += scan(quad.uv+vec2(pixel.x*delta,0.0),pixel,true,header);
     }
-    let alpha = coverage * 0.125 * quad.color.a;
-    return vec4(quad.color.rgb*alpha,alpha);
+    return paint(quad)*(coverage*0.125);
 }

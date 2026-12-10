@@ -1,5 +1,15 @@
 # Application examples
 
+## Canvas gallery
+
+Activate **Open rosette** to animate sixteen instances of one Bézier path. The other two prints show a procedural external WGPU texture and overlapping shapes composited in an opacity layer. The layout adapts when the window narrows.
+
+```sh
+cargo run --locked -p silvan --example canvas_gallery
+```
+
+Append `-- --smoke` to activate the control and exit after the final frame. The [canvas guide](../docs/canvas.md) describes recording, texture ownership and transitions.
+
 ## Input gallery
 
 Edit a field notebook entry using text, a checkbox, grouped radios, a slider and a select popup. Open **Preview observation** with the mouse, a touch or the keyboard. Escape closes it and returns focus to its opener.
@@ -72,5 +82,4 @@ Build these examples against the `silvan` facade as their milestones land.
 
 | Example | Behavior to demonstrate |
 | --- | --- |
-| `canvas` | Reuse paths, apply transforms and draw into the retained scene. |
 | `multi_window` | Share resources while tracking input, surfaces and redraws per window. |

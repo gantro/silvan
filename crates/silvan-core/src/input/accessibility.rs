@@ -153,6 +153,7 @@ impl InputView<'_> {
             Widget::Button => Role::Button,
             Widget::Select => Role::ComboBox,
             Widget::Other => match dom.tag() {
+                Some("canvas") => Role::Canvas,
                 Some("dialog") => Role::Dialog,
                 Some("option") => Role::ListBoxOption,
                 Some("h1" | "h2" | "h3") => Role::Heading,

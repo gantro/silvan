@@ -1,0 +1,417 @@
+use super::*;
+use silvan_schema::{
+    Outline,
+    canvas::{Affine, CanvasGroup, ClipShape, Paint},
+};
+
+#[derive(Clone, Copy)]
+struct Context {
+    transform: Affine,
+    clip: Option<Rect>,
+}
+impl Context {
+    fn bounds(self, r: Rect) -> Rect {
+        if r.is_empty() {
+            return Rect::default();
+        }
+        let [a, b, c, d, e, f] = self.transform.as_coeffs();
+        let x = a * f64::from(r.x) + c * f64::from(r.y) + e;
+        let y = b * f64::from(r.x) + d * f64::from(r.y) + f;
+        let (ax, bx, cx, dx) = (
+            a * f64::from(r.width),
+            b * f64::from(r.width),
+            c * f64::from(r.height),
+            d * f64::from(r.height),
+        );
+        Rect::new(
+            (x + ax.min(0.) + cx.min(0.)) as f32,
+            (y + bx.min(0.) + dx.min(0.)) as f32,
+            (ax.abs() + cx.abs()) as f32,
+            (bx.abs() + dx.abs()) as f32,
+        )
+    }
+    fn clipped(self, r: Rect) -> Self {
+        Self {
+            clip: Some(self.clip.map_or(r, |old| old.intersect(r))),
+            ..self
+        }
+    }
+}
+
+struct Brush {
+    color: [f32; 4],
+    gradient: [f32; 4],
+    binding: BrushBinding,
+}
+impl Brush {
+    fn solid(c: Color) -> Self {
+        Self {
+            color: linear(c),
+            gradient: [0.; 4],
+            binding: BrushBinding::Solid,
+        }
+    }
+}
+struct Plan {
+    instances: Vec<Instance>,
+    segments: Vec<Segment>,
+    depth: usize,
+    raster: bool,
+}
+impl Plan {
+    fn level(&self) -> usize {
+        self.segments.last().unwrap().level
+    }
+    fn begin_layer(&mut self) {
+        let level = self.level() + 1;
+        self.depth = self.depth.max(level);
+        self.segments.push(Segment {
+            level,
+            clear: true,
+            batches: vec![],
+        });
+    }
+    fn emit(
+        &mut self,
+        ctx: Context,
+        rect: Rect,
+        sample: Sample,
+        brush: &Brush,
+    ) -> Result<(), RenderError> {
+        if sample.kind != Kind::FullLayer
+            && (rect.is_empty()
+                || ctx
+                    .clip
+                    .is_some_and(|clip| clip.intersect(ctx.bounds(rect)).is_empty()))
+        {
+            return Ok(());
+        }
+        let start = u32::try_from(self.instances.len())?;
+        let end = start.checked_add(1).ok_or("too many paint instances")?;
+        let [a, b, c, d, e, f] = ctx.transform.as_coeffs().map(|x| x as f32);
+        self.instances.push(Instance {
+            rect: [rect.x, rect.y, rect.width, rect.height],
+            color: brush.color,
+            uv: sample.uv,
+            matrix: [a, b, c, d],
+            translation: [e, f],
+            gradient: brush.gradient,
+        });
+        let batches = &mut self.segments.last_mut().unwrap().batches;
+        if let Some(batch) = batches.last_mut().filter(|b| {
+            b.clip == ctx.clip
+                && b.brush == brush.binding
+                && b.sample.kind == sample.kind
+                && b.sample.binding == sample.binding
+        }) {
+            batch.instances.end = end;
+        } else {
+            batches.push(Batch {
+                clip: ctx.clip,
+                sample,
+                brush: brush.binding.clone(),
+                instances: start..end,
+            });
+        }
+        Ok(())
+    }
+}
+impl Renderer {
+    pub fn prepare(
+        &mut self,
+        scene: &DisplayList,
+        scale: f32,
+    ) -> Result<PreparedScene, RenderError> {
+        let mut plan = Plan {
+            instances: vec![],
+            segments: vec![Segment {
+                level: 0,
+                clear: true,
+                batches: vec![],
+            }],
+            depth: 0,
+            raster: false,
+        };
+        let mut images = HashMap::new();
+        self.record(
+            &scene.commands,
+            Context {
+                transform: Affine::IDENTITY,
+                clip: None,
+            },
+            scale,
+            &mut images,
+            &mut plan,
+        )?;
+        let bytes = bytemuck::cast_slice(&plan.instances);
+        if bytes.len() as u64 > self.device.limits().max_buffer_size {
+            return Err("scene exceeds the device buffer limit".into());
+        }
+        let instances = self.device.create_buffer_init(&BufferInitDescriptor {
+            label: Some("Silvan quad instances"),
+            contents: bytes,
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let [r, g, b, a] = linear(scene.clear).map(f64::from);
+        Ok(PreparedScene {
+            clear: wgpu::Color {
+                r: r * a,
+                g: g * a,
+                b: b * a,
+                a,
+            },
+            instances,
+            segments: plan.segments,
+            depth: plan.depth,
+            scale,
+            raster_source: plan.raster.then(|| scene.clone()),
+        })
+    }
+    fn brush(&mut self, paint: &Paint) -> Result<Brush, RenderError> {
+        let g = match paint {
+            Paint::Linear(g) => g,
+            Paint::Solid(c) => return Ok(Brush::solid(*c)),
+        };
+        let binding = if let Some(b) = self.gradients.get(g) {
+            b.clone()
+        } else {
+            let width = u32::try_from(g.stops().len())?;
+            self.validate_size([width, 2])?;
+            let mut data: Vec<[f32; 4]> = g
+                .stops()
+                .iter()
+                .map(|s| {
+                    let [r, g, b, a] = linear(s.color);
+                    [r * a, g * a, b * a, a]
+                })
+                .collect();
+            data.extend(g.stops().iter().map(|s| [s.offset, 0., 0., 0.]));
+            let mut desc = texture_desc(
+                "Silvan gradient stops",
+                [width, 2],
+                wgpu::TextureUsages::TEXTURE_BINDING,
+            );
+            desc.format = wgpu::TextureFormat::Rgba32Float;
+            let texture = self.device.create_texture_with_data(
+                &self.queue,
+                &desc,
+                TextureDataOrder::LayerMajor,
+                bytemuck::cast_slice(&data),
+            );
+            let binding = binding(
+                &self.device,
+                &self.texture_layout,
+                &texture.create_view(&Default::default()),
+            );
+            self.gradients.put(g.clone(), binding.clone());
+            binding
+        };
+        let [x, y, z] = g.projection();
+        Ok(Brush {
+            color: [1.; 4],
+            gradient: [x, y, z, 1.],
+            binding: BrushBinding::Gradient(binding),
+        })
+    }
+    fn path_sample(&mut self, path: &Outline) -> Result<Sample, RenderError> {
+        #[cfg(feature = "slug")]
+        {
+            self.glyphs.slug(path)
+        }
+        #[cfg(not(feature = "slug"))]
+        {
+            let _ = path;
+            Err("path painting requires the slug feature".into())
+        }
+    }
+    fn white_sample(&self) -> Sample {
+        Sample::new(Kind::Image, self.white.clone())
+    }
+    fn begin_clip(&self, ctx: Context, shape: &ClipShape, plan: &mut Plan) -> (Context, bool) {
+        let [a, b, c, d, _, _] = ctx.transform.as_coeffs();
+        let rect = match shape {
+            ClipShape::Rect(r) => *r,
+            ClipShape::Path(path) => path.bounds(),
+        };
+        let mask =
+            matches!(shape, ClipShape::Path(_)) || !((b == 0. && c == 0.) || (a == 0. && d == 0.));
+        if mask {
+            plan.begin_layer();
+        }
+        (ctx.clipped(ctx.bounds(rect)), mask)
+    }
+    fn composite(
+        &mut self,
+        plan: &mut Plan,
+        ctx: Context,
+        mask: Option<&ClipShape>,
+        opacity: f32,
+    ) -> Result<(), RenderError> {
+        let level = plan.level() - 1;
+        plan.segments.push(Segment {
+            level,
+            clear: false,
+            batches: vec![],
+        });
+        let (rect, sample) = match mask {
+            None => (
+                Rect::default(),
+                Sample::new(Kind::FullLayer, self.white.clone()),
+            ),
+            Some(ClipShape::Rect(r)) => (*r, self.white_sample()),
+            Some(ClipShape::Path(p)) => (p.bounds(), self.path_sample(p)?),
+        };
+        plan.emit(
+            ctx,
+            rect,
+            sample,
+            &Brush {
+                color: [1., 1., 1., opacity],
+                gradient: [0., 0., 0., 2.],
+                binding: BrushBinding::Layer(level),
+            },
+        )
+    }
+    fn record(
+        &mut self,
+        commands: &[PaintCommand],
+        mut ctx: Context,
+        scale: f32,
+        images: &mut HashMap<*const silvan_schema::Image, wgpu::BindGroup>,
+        plan: &mut Plan,
+    ) -> Result<(), RenderError> {
+        let mut clips = vec![];
+        for command in commands {
+            match command {
+                PaintCommand::Group(group, children) => match group {
+                    CanvasGroup::Transform(matrix) => {
+                        let t = ctx.transform * *matrix;
+                        if !t.as_coeffs().iter().all(|&n| (n as f32).is_finite()) {
+                            return Err("nonfinite canvas transform".into());
+                        }
+                        if t.determinant() != 0. {
+                            self.record(
+                                children,
+                                Context {
+                                    transform: t,
+                                    ..ctx
+                                },
+                                scale,
+                                images,
+                                plan,
+                            )?;
+                        }
+                    }
+                    CanvasGroup::Clip(shape) => {
+                        let (child, mask) = self.begin_clip(ctx, shape, plan);
+                        self.record(children, child, scale, images, plan)?;
+                        if mask {
+                            self.composite(plan, ctx, Some(shape), 1.)?;
+                        }
+                    }
+                    CanvasGroup::Layer { opacity } => {
+                        if !(0.0..=1.0).contains(opacity) {
+                            return Err("layer opacity must be in [0, 1]".into());
+                        }
+                        plan.begin_layer();
+                        self.record(children, ctx, scale, images, plan)?;
+                        self.composite(plan, ctx, None, *opacity)?;
+                    }
+                },
+                PaintCommand::PushClip(rect) => {
+                    let shape = ClipShape::Rect(*rect);
+                    let (next, mask) = self.begin_clip(ctx, &shape, plan);
+                    clips.push((ctx, mask.then_some(shape)));
+                    ctx = next;
+                }
+                PaintCommand::PopClip => {
+                    let (parent, mask) =
+                        clips.pop().ok_or("PopClip without a matching PushClip")?;
+                    ctx = parent;
+                    if mask.is_some() {
+                        self.composite(plan, ctx, mask.as_ref(), 1.)?;
+                    }
+                }
+                PaintCommand::FillRect(rect, c) => {
+                    plan.emit(ctx, *rect, self.white_sample(), &Brush::solid(*c))?
+                }
+                PaintCommand::PaintRect(rect, paint) => {
+                    let brush = self.brush(paint)?;
+                    plan.emit(ctx, *rect, self.white_sample(), &brush)?;
+                }
+                PaintCommand::FillPath(rect, p, c) => {
+                    plan.emit(ctx, *rect, self.path_sample(p)?, &Brush::solid(*c))?
+                }
+                PaintCommand::PaintPath(path, paint) => {
+                    let brush = self.brush(paint)?;
+                    plan.emit(ctx, path.bounds(), self.path_sample(path)?, &brush)?;
+                }
+                PaintCommand::DrawTexture(rect, id) => {
+                    let (alpha, b) = self
+                        .external
+                        .get(id)
+                        .ok_or("external texture has no producer on this renderer")?;
+                    let kind = match alpha {
+                        crate::TextureAlpha::Straight => Kind::Image,
+                        crate::TextureAlpha::Premultiplied => Kind::Premultiplied,
+                    };
+                    plan.emit(
+                        ctx,
+                        *rect,
+                        Sample::new(kind, b.clone()),
+                        &Brush::solid(Color([255; 4])),
+                    )?;
+                }
+                PaintCommand::DrawImage(rect, image) => {
+                    if rect.is_empty()
+                        || ctx
+                            .clip
+                            .is_some_and(|r| r.intersect(ctx.bounds(*rect)).is_empty())
+                    {
+                        continue;
+                    }
+                    self.validate_size(image.size())?;
+                    let b = images.entry(Arc::as_ptr(image)).or_insert_with(|| {
+                        upload(
+                            &self.device,
+                            &self.queue,
+                            &self.texture_layout,
+                            image.size(),
+                            image.pixels(),
+                        )
+                    });
+                    plan.emit(
+                        ctx,
+                        *rect,
+                        Sample::new(Kind::Image, b.clone()),
+                        &Brush::solid(Color([255; 4])),
+                    )?;
+                }
+                #[cfg(any(feature = "slug", feature = "raster-text"))]
+                PaintCommand::DrawGlyphRun {
+                    run,
+                    baseline,
+                    color,
+                    mode,
+                } => {
+                    let brush = Brush::solid(*color);
+                    plan.raster |= *mode == TextRenderMode::Raster;
+                    let [a, b, c, d, _, _] = ctx.transform.as_coeffs();
+                    let effective = scale * a.hypot(b).max(c.hypot(d)) as f32;
+                    self.glyphs
+                        .prepare_run(run, *baseline, *mode, effective, |rect, sample| {
+                            plan.emit(ctx, rect, sample, &brush)
+                        })?;
+                }
+                #[cfg(not(any(feature = "slug", feature = "raster-text")))]
+                PaintCommand::DrawGlyphRun { .. } => {
+                    return Err("text requires raster-text or slug".into());
+                }
+            }
+        }
+        if !clips.is_empty() {
+            return Err("unclosed PushClip in display list".into());
+        }
+        Ok(())
+    }
+}
