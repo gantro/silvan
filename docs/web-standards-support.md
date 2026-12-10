@@ -34,7 +34,7 @@ Silvan sources include [input controls](https://github.com/gantro/silvan/blob/91
 | [`<dialog>`](https://html.spec.whatwg.org/multipage/interactive-elements.html#the-dialog-element) | Partial | Supports modal opening, focus trapping, Escape cancellation and focus restoration. The close command closes the current modal. HTML also supports targeted close requests and a dialog return value. |
 | [`<img>`](https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element) | Partial | Looks up `src` in the application’s image registry and uses the image’s intrinsic size and aspect ratio. URL fetching, `srcset` selection and `alt` fallback text are unavailable. |
 | [`<canvas>`](https://html.spec.whatwg.org/multipage/canvas.html#the-canvas-element) | Partial | The canvas feature scales a retained Rust drawing into the CSS box. Default size is 300 × 150. Silvan accepts positive fractional dimensions and replaces zero with the default. HTML uses nonnegative integers and a drawing context. |
-| Other tag names | Generic only | Names that fit the template grammar can be styled and receive events. For example, `<a>` has no link navigation and `<table>` has no table layout. Inline `<svg>` is generic here. The separate `svg!` macro prepares vector icons. |
+| Other tag names | Generic only | Names that fit the template grammar can be styled and receive events. For example, `<a>` has no link navigation and `<table>` has no table layout. Inline `<svg>` is generic here. Use `svg_icon()` to load a single monochrome path at runtime. |
 
 ## CSS selectors
 
