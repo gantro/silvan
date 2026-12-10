@@ -36,9 +36,11 @@ cargo test --locked -p silvan --no-default-features --features macros --test vir
 
 The native probe opens two windows, samples a producer texture created once on a shared device, changes one scene, then observes both windows for 350 ms after the changed frame. A backend mismatch, additional idle submission, missing frame or timeout fails the probe. Each surface keeps its own presentation size and scene. A second surface can use `SurfaceRenderer::shared_surface` on a compatible adapter and surface format. The probe records Rust heap usage and WGPU's allocation total on drivers exposing it. Driver reservations and compositor memory are outside that total.
 
-### Local release verification
+### Release verification results
 
-The Windows 11 run used an NVIDIA RTX 4060 at 150% display scale. Windows UI Automation exercised text editing, toggling, modal scope and dismissal. D3D12 and Vulkan presented both surfaces and kept the second window idle when the first scene changed. Ubuntu 26.04 under WSLg used Mesa llvmpipe (LLVM 21.1.8) at scale 1. Both Vulkan and OpenGL passed the native probe and offscreen pixel suite. One concurrent Ubuntu Vulkan test process exited with SIGSEGV. Running the GPU cases sequentially with the Mesa software ICD selected passed, including the test that creates two devices. The Linux GPU CI steps run these cases sequentially. Metal verification is configured on the macOS runner and awaits a run on that platform.
+The Windows 11 run used an NVIDIA RTX 4060 at 150% display scale. Windows UI Automation exercised text editing, toggling, modal scope and dismissal. D3D12 and Vulkan presented both surfaces and kept the second window idle when the first scene changed. Ubuntu 26.04 under WSLg used Mesa llvmpipe (LLVM 21.1.8) at scale 1. Both Vulkan and OpenGL passed the native probe and offscreen pixel suite. One concurrent Ubuntu Vulkan test process exited with SIGSEGV. Running the GPU cases sequentially with the Mesa software ICD selected passed, including the test that creates two devices. The Linux GPU CI steps run these cases sequentially.
+
+On December 10, 2026, GitHub Actions verified commit `e2afc42` on macOS 26.7.2 (arm64). WGPU selected Metal on the `Apple Paravirtual device` at scale 1. Both windows presented from one producer device. Updating the first window left the second idle, and the probe observed zero submissions during the 350 ms idle interval. All 16 Canvas, GPU pixel and text tests passed, and the Canvas gallery completed its native smoke run. [Metal CI job and logs](https://github.com/gantro/silvan/actions/runs/48554352563/job/149179425159)
 
 ## Virtualized fixed-height lists
 

@@ -17,6 +17,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       RUSTUP_TOOLCHAIN: stable
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
       WGPU_BACKEND: ${{ matrix.backend }}
     steps:
       - uses: actions/checkout@v7
@@ -41,9 +44,9 @@ jobs:
         run: |
           cargo build --locked -p silvan --example input_gallery
           ./tests/input_uia.ps1
-      - name: Install software Vulkan and a virtual display
+      - name: Install Mesa Vulkan and EGL drivers for Xvfb
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers xvfb xauth libxkbcommon-x11-0
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri xvfb xauth libxkbcommon-x11-0
       - name: Verify native backend, shared surfaces and idle submissions
         if: runner.os != 'Linux'
         run: |
@@ -53,6 +56,7 @@ jobs:
       - name: Verify Linux shared surfaces and OpenGL pixels
         if: runner.os == 'Linux'
         env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
           RUST_TEST_THREADS: '1'
         run: |
           xvfb-run -a cargo run --locked -p silvan-winit --example desktop_probe -- vulkan
