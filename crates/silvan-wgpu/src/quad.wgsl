@@ -16,6 +16,7 @@ struct Quad {
     @location(1) color:vec4<f32>,
     @location(2) local:vec2<f32>,
     @location(3) @interpolate(flat) gradient:vec4<f32>,
+    @location(4) @interpolate(flat) center:vec2<f32>,
 }
 fn corner_uv(corner:u32)->vec2<f32>{return vec2<f32>(f32(corner&1u),f32(corner>>1u));}
 fn position(local:vec2<f32>,i:Instance)->vec4<f32>{
@@ -25,22 +26,32 @@ fn position(local:vec2<f32>,i:Instance)->vec4<f32>{
 @vertex fn vertex(@builtin(vertex_index) corner:u32,i:Instance)->Quad{
     let uv=corner_uv(corner);
     let local=i.rect.xy+uv*i.rect.zw;
-    return Quad(position(local,i),i.region.xy+uv*i.region.zw,i.color,local,i.gradient);
+    return Quad(position(local,i),i.region.xy+uv*i.region.zw,i.color,local,i.gradient,i.rect.xy+0.5*i.rect.zw);
 }
 @vertex fn layer_vertex(@builtin(vertex_index) corner:u32,i:Instance)->Quad{
     let uv=corner_uv(corner);
-    return Quad(vec4(uv*vec2(2.,-2.)+vec2(-1.,1.),0.,1.),uv,i.color,uv,i.gradient);
+    return Quad(vec4(uv*vec2(2.,-2.)+vec2(-1.,1.),0.,1.),uv,i.color,uv,i.gradient,vec2(0.));
 }
 
 // Signed distance from a sample to a circular-cornered rectangle in local pixels.
+fn rounded_distance(point:vec2<f32>, half_size:vec2<f32>, radius:f32)->f32 {
+    let delta=abs(point)-half_size+radius;
+    return length(max(delta,vec2(0.)))+min(max(delta.x,delta.y),0.)-radius;
+}
 fn rounded_coverage(q:Quad)->f32 {
-    let delta=abs(q.uv)-q.gradient.xy+q.gradient.z;
-    let d=length(max(delta,vec2(0.)))+min(max(delta.x,delta.y),0.)-q.gradient.z;
+    let d=rounded_distance(q.uv,q.gradient.xy,q.gradient.z);
     return clamp(0.5-d/max(fwidth(d),0.0001),0.,1.);
 }
 
 // Stops and layer texels both hold premultiplied linear-light colors.
 fn paint(q:Quad)->vec4<f32>{
+    if q.gradient.w < 0. {
+        let shadow=rounded_distance(q.local-q.center,q.gradient.xy,q.gradient.z);
+        let box_edge=rounded_distance(q.local-q.uv,q.gradient.xy,q.gradient.z);
+        let width=max(max(fwidth(shadow)*0.5,0.0001),-1.-q.gradient.w);
+        let alpha=(1.-smoothstep(-width,width,shadow))*clamp(0.5+box_edge/max(fwidth(box_edge),0.0001),0.,1.);
+        return vec4(q.color.rgb*q.color.a,q.color.a)*alpha;
+    }
     if q.gradient.w==3.{return textureLoad(brush_texture,vec2<i32>(q.position.xy),0)*rounded_coverage(q);}
     if q.gradient.w==4.{return vec4(q.color.rgb*q.color.a,q.color.a)*(1.-rounded_coverage(q));}
     if q.gradient.w==2.{return textureLoad(brush_texture,vec2<i32>(q.position.xy),0)*q.color.a;}

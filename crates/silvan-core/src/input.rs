@@ -10,6 +10,8 @@ mod accessibility;
 mod keyboard;
 mod paint;
 mod pointer;
+mod popup;
+mod table;
 mod text_layout;
 
 #[derive(Debug, Clone)]
@@ -232,13 +234,28 @@ impl<'a> InputView<'a> {
     fn eligible(&self, id: NodeId) -> bool {
         self.document.node(id).is_some()
             && self.layout.bounds(id).is_some()
-            && self.attr(id, "disabled").is_none()
+            && !self.disabled(id)
             && self.modal().is_none_or(|m| self.inside(m, id))
+    }
+    fn disabled(&self, id: NodeId) -> bool {
+        self.attr(id, "disabled").is_some() || self.attr(id, "aria-disabled") == Some("true")
+    }
+    fn is_cell(&self, id: NodeId) -> bool {
+        matches!(self.tag(id), Some("td" | "th")) && self.table_cell(id).is_some()
+    }
+    fn custom_action(&self, id: NodeId) -> bool {
+        self.document
+            .custom
+            .get(&id)
+            .is_some_and(|e| e.interactive())
     }
     fn focusable(&self, id: NodeId) -> bool {
         self.eligible(id)
             && (self.widget(id) != Widget::Other
                 || self.attr(id, "tabindex").is_some()
+                || self.is_cell(id)
+                || self.custom_action(id)
+                || self.active_popup() == Some(id)
                 || self.modal() == Some(id))
     }
     fn radio_group(&self, id: NodeId) -> Vec<NodeId> {
@@ -276,6 +293,7 @@ impl<'a> InputView<'a> {
                 self.focusable(id)
                     && Some(id) != self.modal()
                     && self.tabindex(id) >= 0
+                    && !self.is_cell(id)
                     && self.radio_stop(id)
             })
             .collect();
@@ -291,9 +309,32 @@ impl<'a> InputView<'a> {
             .unwrap_or(0)
     }
     fn focus(&mut self, target: Option<NodeId>) {
-        let target = target.filter(|&id| self.focusable(id));
+        let target = target.filter(|&id| self.focusable(id)).map(|id| {
+            if matches!(self.tag(id), Some("td" | "th"))
+                && let Some((root, pos)) = self.table_cell(id)
+            {
+                self.document.tables[&root].select(pos);
+                root
+            } else {
+                if let Some(table) = self.document.tables.get(&id) {
+                    table.request_reveal();
+                }
+                id
+            }
+        });
+        // An explicit focus request (including assistive technology) supersedes
+        // the control saved before this window lost native focus.
+        if target.is_some() {
+            self.restore_focus = None;
+        }
         if target == self.focused() {
             return;
+        }
+        if let Some(panel) = self.active_popup()
+            && self.focused().is_some_and(|id| self.inside(panel, id))
+            && !target.is_some_and(|id| self.inside(panel, id))
+        {
+            self.layout.popup = None;
         }
         if let Some(old) = self.state.focused.take() {
             self.cancel_composition(old);
@@ -360,7 +401,15 @@ impl<'a> InputView<'a> {
                 rows_changed |= list.place(offset, height);
                 true
             });
+            rows_changed |= self.refresh_tables();
             if rows_changed {
+                continue;
+            }
+            if let Some(popup) = self.layout.popup
+                && (!self.focusable(popup.anchor) || self.layout.bounds(popup.panel).is_none())
+            {
+                self.layout.popup = None;
+                self.focus(Some(popup.anchor));
                 continue;
             }
             if let Some(modal) = self.modal()
@@ -415,18 +464,48 @@ impl<'a> InputView<'a> {
         }
         self.shaped_editors
             .retain(|id, _| self.editors.contains_key(id));
+        self.refresh_visual_state()
+    }
+    fn refresh_visual_state(&mut self) -> Result<(), String> {
         self.rebuild_visuals()?;
         #[cfg(feature = "accessibility")]
         self.semantics
             .sync(&self.document, self.root, &self.editors, &self.visuals);
         Ok(())
     }
+    /// Advance the retained scene and the geometry used for IME and AccessKit together.
+    pub fn advance_animations(&mut self) -> Result<bool, String> {
+        let changed = self.layout.advance_animations();
+        if changed {
+            self.refresh_visual_state()?;
+        }
+        Ok(changed)
+    }
+    #[cfg(any(feature = "animations", feature = "canvas"))]
+    pub fn advance_animations_at(&mut self, now: std::time::Duration) -> Result<bool, String> {
+        let changed = self.layout.advance_animations_at(now);
+        if changed {
+            self.refresh_visual_state()?;
+        }
+        Ok(changed)
+    }
     pub fn scene(&self, clear: Color) -> DisplayList {
-        let mut scene = self.layout.paint_controls(clear, self.mode, |id, _, out| {
-            if let Some(v) = self.visuals.get(&id) {
-                out.extend(v.commands.iter().cloned());
-            }
-        });
+        let active = self
+            .focused()
+            .and_then(|root| self.active_cell(root, self.document.tables.get(&root)?.active()));
+        let mut scene = self
+            .layout
+            .paint_controls(clear, self.mode, |id, rect, out| {
+                if active == Some(id) {
+                    out.push(PaintCommand::FillRect(
+                        Rect::new(rect.x, rect.y + rect.height - 2., rect.width, 2.),
+                        Color([50, 130, 225, 255]),
+                    ));
+                }
+                if let Some(v) = self.visuals.get(&id) {
+                    out.extend(v.commands.iter().cloned());
+                }
+            });
         for (_, _, commands) in &self.options {
             scene.commands.extend(commands.iter().cloned());
         }
@@ -448,6 +527,7 @@ impl<'a> InputView<'a> {
             return Ok(false);
         }
         self.cancel_capture();
+        self.dismiss_popup();
         self.dialogs.push((id, self.focused()));
         self.document.set_attr(id, "open", Some(String::new()));
         self.refresh()?;
@@ -504,7 +584,7 @@ impl<'a> InputView<'a> {
         let options: Vec<_> = self
             .options_for(select)
             .into_iter()
-            .filter(|&o| self.attr(o, "disabled").is_none())
+            .filter(|&o| !self.disabled(o))
             .collect();
         if !options.is_empty() {
             let index = options
@@ -516,7 +596,7 @@ impl<'a> InputView<'a> {
         }
     }
     fn select(&mut self, id: NodeId, opt: NodeId) {
-        if self.attr(opt, "disabled").is_some() {
+        if self.disabled(opt) {
             return;
         }
         let value = self.option_value(opt);
@@ -610,6 +690,26 @@ impl<'a> InputView<'a> {
         if !self.inside(id, source) && !self.document.dispatch(id, "click", EventData::None) {
             return Ok(());
         }
+        if self.attr(id, "role") == Some("menuitem")
+            && self
+                .active_popup()
+                .is_some_and(|panel| self.inside(panel, id))
+        {
+            self.dismiss_popup();
+        }
+        if let Some((root, pos)) = self.table_cell(id) {
+            let table = &self.document.tables[&root];
+            table.select(pos);
+            if pos.record.is_none() {
+                table.sort_by_column(pos.column)?;
+            }
+        }
+        if let Some(custom) = self.document.custom.get(&id)
+            && custom.interactive()
+        {
+            custom.activate();
+            return Ok(());
+        }
         match self.widget(id) {
             Widget::Check | Widget::Radio => self.toggle(id),
             Widget::Select => {
@@ -623,6 +723,14 @@ impl<'a> InputView<'a> {
                 }
             }
             Widget::Button => match self.attr(id, "command") {
+                Some("show-popover") => {
+                    if let Some(panel) = self.popup_target(id) {
+                        self.show_popup(id, panel)?;
+                    }
+                }
+                Some("hide-popover") => {
+                    self.dismiss_popup();
+                }
                 Some("show-modal") => {
                     if let Some(d) = self
                         .attr(id, "commandfor")
@@ -722,6 +830,7 @@ impl<'a> InputView<'a> {
                 }
             }
             InputEvent::WindowBlur => {
+                self.dismiss_popup();
                 if self.focused().is_some() {
                     self.restore_focus = self.focused();
                 }

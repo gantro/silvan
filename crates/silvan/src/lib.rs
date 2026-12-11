@@ -6,6 +6,10 @@ mod app;
 pub use app::App;
 #[cfg(feature = "desktop")]
 pub use app::Windows;
+#[cfg(feature = "devtools")]
+pub use silvan_schema::profile::Counter;
+#[cfg(all(feature = "devtools", feature = "desktop"))]
+pub use silvan_winit::Presentation;
 #[cfg(feature = "hot-reload")]
 mod hot_reload;
 #[cfg(feature = "hot-reload")]
@@ -20,22 +24,29 @@ pub mod prelude {
         App, Color, Document, Font, FontRegistry, FontStyle, Signal, TextRenderMode, View, signal,
     };
     #[cfg(feature = "desktop")]
-    pub use crate::{InputWindowEvent, WindowAction, WindowHandle};
+    pub use crate::{FileDialog, FileSelection, InputWindowEvent, WindowAction, WindowHandle};
     #[cfg(feature = "macros")]
-    pub use crate::{css, css_file, html, html_file};
+    pub use crate::{component, css, css_file, html, html_file};
     #[cfg(all(feature = "macros", feature = "svg"))]
     pub use crate::{svg, svg_file};
 }
 
 #[cfg(feature = "macros")]
 mod virtual_list;
+#[cfg(feature = "macros")]
+mod virtual_table;
 pub use silvan_core::{RowWindow, VirtualList};
 #[cfg(feature = "macros")]
+pub use silvan_macros::component;
+#[cfg(feature = "macros")]
 pub use virtual_list::virtual_list;
+#[cfg(feature = "macros")]
+pub use virtual_table::{TableColumn, virtual_table};
 
 pub use silvan_core::{
-    ClickEvent, Document, DomEvent, EventData, InputEvent, InputView, Modifiers, Node, NodeId,
-    Phase, Pointer, PointerPhase, Signal, View, signal,
+    ClickEvent, CustomElement, Document, DomEvent, EventData, InputEvent, InputView,
+    MeasureConstraints, MeasureSpace, Modifiers, Node, NodeId, Phase, Pointer, PointerPhase,
+    Signal, TablePosition, View, VirtualTable, signal,
 };
 
 #[cfg(feature = "macros")]
@@ -131,7 +142,9 @@ macro_rules! svg_file { ($path:literal) => { $crate::__private::expand_svg_file!
 
 pub use silvan_schema::FaceId;
 pub use silvan_schema::{Color, DisplayList, Image, PaintCommand, Rect};
-pub use silvan_schema::{FillRule, GlyphRun, Outline, PositionedGlyph, TextRenderMode};
+pub use silvan_schema::{
+    FillRule, GlyphBitmap, GlyphRun, Outline, PositionedGlyph, TextRenderMode,
+};
 pub use silvan_text::{Font, FontRegistry, FontRequest, FontStyle};
 #[cfg(feature = "canvas")]
 pub mod canvas {
@@ -151,8 +164,8 @@ pub use silvan_wgpu::GlyphCacheStats;
 pub use silvan_wgpu::OffscreenRenderer;
 #[cfg(feature = "desktop")]
 pub use silvan_winit::{
-    InputWindowEvent, SceneEvent, WindowAction, WindowHandle, event, run_input_window,
-    run_input_window_with, run_window, run_window_with_scale,
+    FileDialog, FileSelection, InputWindowEvent, SceneEvent, WindowAction, WindowHandle, event,
+    run_input_window, run_input_window_with, run_window, run_window_with_scale,
 };
 #[cfg(all(feature = "canvas", feature = "desktop"))]
 pub use silvan_winit::{run_input_window_with_textures, run_window_with_textures};

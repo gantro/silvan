@@ -1,0 +1,147 @@
+use super::*;
+
+/// Each context sorts its participants in stable tree order. The geometric parent
+/// chain stays intact when an ordinary wrapper's children participate higher up.
+#[derive(Default)]
+pub(super) struct Order {
+    pub indices: Vec<usize>,
+    #[cfg(feature = "accessibility")]
+    pub ranks: HashMap<NodeId, usize>,
+    pub steps: Vec<Step>,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Scope {
+    Transform,
+    Opacity,
+    Clip,
+}
+pub(super) enum Step {
+    Open(usize, Scope),
+    Close,
+    Backdrop,
+    Shadow(usize),
+    Paint(usize),
+}
+
+impl Order {
+    pub fn new(tree: &LayoutTree<'_>, boxes: &[Placed]) -> Self {
+        let mut order = Self::default();
+        let mut path = Vec::<usize>::new();
+        let mut parents = Vec::with_capacity(boxes.len());
+        let mut members = vec![Vec::new(); boxes.len()];
+        let mut contexts = Vec::with_capacity(boxes.len());
+        let mut roots = vec![];
+        let mut positioned_flow = Vec::with_capacity(boxes.len());
+        for (i, p) in boxes.iter().enumerate() {
+            while path.last().is_some_and(|&n| boxes[n].subtree_end <= i) {
+                path.pop();
+            }
+            let parent = path.last().copied();
+            parents.push(parent);
+            let style = &tree.nodes[&p.id].style;
+            let positioned = matches!(style.word(P::Position), Some("absolute" | "relative"));
+            let flex_or_grid = parent.is_some_and(|j| {
+                matches!(
+                    tree.nodes[&boxes[j].id].style.word(P::Display),
+                    Some("flex" | "grid")
+                )
+            });
+            let level = (positioned || flex_or_grid)
+                .then(|| style.get(&P::ZIndex).and_then(Value::number))
+                .flatten();
+            let context = level.is_some()
+                || matches!(style.get(&P::Transform), Some(Value::List(_)))
+                || p.local != Affine::IDENTITY
+                || tree.opacity(p.id) < 1.;
+            #[cfg(any(feature = "animations", feature = "canvas"))]
+            let context = context || tree.timeline.establishes_context(p.id);
+            let in_positioned_flow = positioned || parent.is_some_and(|j| positioned_flow[j]);
+            positioned_flow.push(parent.is_some() && !context && in_positioned_flow);
+            if let Some(parent) = parent {
+                let owner: usize = contexts[parent];
+                let z = level.unwrap_or(0.) as i32;
+                let phase = if z < 0 {
+                    0
+                } else if z > 0 {
+                    3
+                } else if context || in_positioned_flow {
+                    2
+                } else {
+                    1
+                };
+                members[owner].push(((phase, z), i));
+                contexts.push(if context { i } else { owner });
+            } else {
+                contexts.push(i);
+                roots.push(i);
+            }
+            path.push(i);
+        }
+        fn flatten(i: usize, members: &mut [Vec<((u8, i32), usize)>], order: &mut Vec<usize>) {
+            order.push(i);
+            let mut children = std::mem::take(&mut members[i]);
+            children.sort_by_key(|entry| entry.0);
+            for (_, child) in children {
+                flatten(child, members, order);
+            }
+        }
+        for i in roots {
+            flatten(i, &mut members, &mut order.indices);
+        }
+
+        #[cfg(feature = "accessibility")]
+        for (rank, &i) in order.indices.iter().enumerate() {
+            order.ranks.entry(boxes[i].id).or_insert(rank);
+        }
+
+        // Effects are atomic within a context. An overflow clip on an ordinary
+        // ancestor can close and reopen when another participant paints between its children.
+        let mut active = vec![];
+        let mut desired = vec![];
+        for &i in &order.indices {
+            path.clear();
+            path.extend(std::iter::successors(Some(i), |&n| parents[n]));
+            desired.clear();
+            for &j in path.iter().rev() {
+                let p = &boxes[j];
+                if p.local != Affine::IDENTITY {
+                    desired.push((j, Scope::Transform));
+                }
+                if tree.opacity(p.id) < 1. {
+                    desired.push((j, Scope::Opacity));
+                }
+                if j != i && p.overflow.is_some() {
+                    desired.push((j, Scope::Clip));
+                }
+            }
+            let common = desired
+                .iter()
+                .zip(&active)
+                .take_while(|(a, b)| a == b)
+                .count();
+            order
+                .steps
+                .extend((common..active.len()).map(|_| Step::Close));
+            if tree.modal == Some(boxes[i].id) {
+                order.steps.push(Step::Backdrop);
+            }
+            order
+                .steps
+                .extend(desired[common..].iter().map(|&(j, k)| Step::Open(j, k)));
+            active.clone_from(&desired);
+            if matches!(
+                tree.nodes[&boxes[i].id].style.get(&P::BoxShadow),
+                Some(Value::List(_))
+            ) {
+                order.steps.push(Step::Shadow(i));
+            }
+            if boxes[i].region.radius > 0. && boxes[i].overflow == Some(boxes[i].region) {
+                active.push((i, Scope::Clip));
+                order.steps.push(Step::Open(i, Scope::Clip));
+            }
+            order.steps.push(Step::Paint(i));
+        }
+        order.steps.extend(active.iter().map(|_| Step::Close));
+        order
+    }
+}

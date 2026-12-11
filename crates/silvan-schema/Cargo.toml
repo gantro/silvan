@@ -11,6 +11,9 @@ readme.workspace = true
 [lints]
 workspace = true
 
+[features]
+devtools = []
+
 [dependencies]
 cssparser.workspace = true
 slotmap.workspace = true

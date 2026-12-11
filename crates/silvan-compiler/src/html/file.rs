@@ -29,6 +29,13 @@ struct FileTemplate<'a> {
 }
 
 impl FileTemplate<'_> {
+    fn literal(&mut self, parent: usize, previous: &mut Option<usize>, text: &str) {
+        if !text.is_empty() {
+            let key = self.builder.intern(text.to_owned());
+            let node = self.builder.node(TemplateKind::Literal(key), Some(parent));
+            self.builder.link_child(parent, previous, node);
+        }
+    }
     fn binding(&mut self, value: &str, pos: roxmltree::TextPos) -> Result<Option<Expr>, String> {
         let value = value.trim();
         let Some(name) = value.strip_prefix('{') else {
@@ -83,23 +90,21 @@ impl FileTemplate<'_> {
         self.builder.html.nodes[index].attributes = start..self.builder.html.attributes.len();
         let mut previous: Option<usize> = None;
         for child in element.children() {
-            let child = if child.is_element() {
-                self.element(child, Some(index))?
-            } else if let Some(text) = child
-                .text()
-                .filter(|s| child.is_text() && !s.trim().is_empty())
-            {
+            if child.is_element() {
+                let node = self.element(child, Some(index))?;
+                self.builder.link_child(index, &mut previous, node);
+            } else if let Some(text) = child.text().filter(|_| child.is_text()) {
                 let pos = element.document().text_pos_at(child.range().start);
                 if let Some(expr) = self.binding(text, pos)? {
-                    self.builder.text_slot(index, expr)
+                    let start = text.len() - text.trim_start().len();
+                    self.literal(index, &mut previous, &text[..start]);
+                    let node = self.builder.text_slot(index, expr);
+                    self.builder.link_child(index, &mut previous, node);
+                    self.literal(index, &mut previous, &text[text.trim_end().len()..]);
                 } else {
-                    let text = self.builder.intern(text.to_owned());
-                    self.builder.node(TemplateKind::Literal(text), Some(index))
+                    self.literal(index, &mut previous, text);
                 }
-            } else {
-                continue;
-            };
-            self.builder.link_child(index, &mut previous, child);
+            }
         }
         Ok(index)
     }

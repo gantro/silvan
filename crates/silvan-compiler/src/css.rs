@@ -221,6 +221,7 @@ fn rules<'i>(
     Ok(())
 }
 pub fn compile_css(source: &str) -> Result<Stylesheet, String> {
+    silvan_schema::profile::Counter::StylesheetsCompiled.add(1);
     let mut sheet = Stylesheet::default();
     rules(
         &mut Parser::new(&mut ParserInput::new(source)),
@@ -243,6 +244,17 @@ mod tests {
             "p {float:left}",
             "p {display:table}",
             "p {width:calc(1px + 2%)}",
+            "p {width:calc(50%+ 2px)}",
+            "p {width:calc(50% - 1em)}",
+            "p {width:calc(50% * 2px)}",
+            "p {height:calc(20% + 2px - 1px)}",
+            "p {padding:calc(50% + 1px)}",
+            "p {box-shadow:inset 1px 2px red}",
+            "p {box-shadow:0 0 -1px red}",
+            "p {box-shadow:0 2px red, 0 3px blue}",
+            "p {transition:width 1s}",
+            "p {transition:transform 1s 1s}",
+            "p {transition:color 20ms,}",
             "@media print {p {color:blue}}",
             "@supports (display:grid) {}",
             "p {padding:-1px}",

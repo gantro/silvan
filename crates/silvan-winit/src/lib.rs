@@ -2,13 +2,17 @@
 //!
 //! Schedule frames for windows with pending work and keep surface state per window.
 
+mod files;
 mod input;
 #[cfg(target_os = "linux")]
 mod portal;
 mod scheduler;
 mod windows;
+pub use files::{FileDialog, FileSelection};
 pub use input::{run_input_window, run_input_window_with, run_input_window_with_textures};
 use silvan_wgpu::{DisplayList, RenderError};
+#[cfg(feature = "devtools")]
+pub use windows::Presentation;
 pub use windows::{InputWindowEvent, InputWindows, WindowHandle};
 pub use winit::event;
 

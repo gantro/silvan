@@ -712,6 +712,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1e0e367e4e7da84520dedcac1901e4da967309406d1e51017ae1abfb97adbd38"
 dependencies = [
  "bitflags 2.13.2",
+ "block2 0.6.2",
+ "libc",
  "objc2 0.6.5",
 ]
 
@@ -895,6 +897,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "835ae9d781464a79026cde387f9cbc650c9a4909d7cf7e658b127e3c35d2f35d"
 dependencies = [
  "bytemuck",
+]
+
+[[package]]
+name = "fontdb"
+version = "0.24.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2660c5e9157bf76d2db1294e4a9feba604ef610819a3b591088d0d8392a3290f"
+dependencies = [
+ "log",
+ "memmap2",
+ "slotmap",
+ "tinyvec",
 ]
 
 [[package]]
@@ -1537,6 +1551,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c"
 dependencies = [
  "bitflags 2.13.2",
+ "block2 0.6.2",
  "objc2 0.6.5",
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
@@ -2070,6 +2085,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5da3b0203fd7ee5720aa0b5e790b591aa5d3f41c3ed2c34a3a393382198af2f7"
 
 [[package]]
+name = "pollster"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2f3a9f18d041e6d0e102a0a46750538147e5e8992d3b4873aaafee2520b00ce3"
+
+[[package]]
 name = "polycool"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2223,6 +2244,33 @@ name = "renderdoc-sys"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
+
+[[package]]
+name = "rfd"
+version = "0.17.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20dafead71c16a34e1ff357ddefc8afc11e7d51d6d2b9fbd07eaa48e3e540220"
+dependencies = [
+ "block2 0.6.2",
+ "dispatch2",
+ "js-sys",
+ "libc",
+ "log",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "percent-encoding",
+ "pollster 0.4.0",
+ "raw-window-handle",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "web-sys",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "roxmltree"
@@ -2413,7 +2461,7 @@ dependencies = [
 
 [[package]]
 name = "silvan"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "png",
  "silvan-compiler",
@@ -2424,11 +2472,12 @@ dependencies = [
  "silvan-vector",
  "silvan-wgpu",
  "silvan-winit",
+ "tempfile",
 ]
 
 [[package]]
 name = "silvan-compiler"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "cssparser",
  "precomputed-hash",
@@ -2441,7 +2490,7 @@ dependencies = [
 
 [[package]]
 name = "silvan-core"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "accesskit",
  "kurbo",
@@ -2453,7 +2502,7 @@ dependencies = [
 
 [[package]]
 name = "silvan-macros"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2464,7 +2513,7 @@ dependencies = [
 
 [[package]]
 name = "silvan-schema"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "cssparser",
  "kurbo",
@@ -2473,11 +2522,14 @@ dependencies = [
 
 [[package]]
 name = "silvan-text"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
+ "fontdb",
  "harfrust",
  "kurbo",
  "lru",
+ "png",
+ "read-fonts",
  "silvan-schema",
  "unicode-bidi",
  "unicode-linebreak",
@@ -2487,7 +2539,7 @@ dependencies = [
 
 [[package]]
 name = "silvan-vector"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "kurbo",
  "roxmltree",
@@ -2496,11 +2548,11 @@ dependencies = [
 
 [[package]]
 name = "silvan-wgpu"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "bytemuck",
  "lru",
- "pollster",
+ "pollster 0.2.5",
  "silvan-schema",
  "silvan-text",
  "silvan-vector",
@@ -2509,10 +2561,12 @@ dependencies = [
 
 [[package]]
 name = "silvan-winit"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "accesskit_winit",
  "arboard",
+ "pollster 0.2.5",
+ "rfd",
  "silvan-core",
  "silvan-schema",
  "silvan-wgpu",
@@ -2750,6 +2804,12 @@ dependencies = [
  "bytemuck",
  "strict-num",
 ]
+
+[[package]]
+name = "tinyvec"
+version = "1.13.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tokio"

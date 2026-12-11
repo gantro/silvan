@@ -161,6 +161,9 @@ impl InputView<'_> {
         let Some(dom) = self.document.node(id) else {
             return vec![];
         };
+        if dom.attribute("aria-hidden") == Some("true") {
+            return vec![];
+        }
         if dom.is_fragment() {
             return dom
                 .children()
@@ -183,11 +186,23 @@ impl InputView<'_> {
             Widget::Check => Role::CheckBox,
             Widget::Radio => Role::RadioButton,
             Widget::Range => Role::Slider,
+            Widget::Button if self.attr(id, "role") == Some("menuitem") => Role::MenuItem,
             Widget::Button => Role::Button,
             Widget::Select => Role::ComboBox,
             Widget::Other => match dom.tag() {
+                Some("table") if self.document.tables.contains_key(&id) => Role::Grid,
+                Some("table") => Role::Table,
+                Some("thead" | "tbody" | "tfoot") => Role::RowGroup,
+                Some("tr") => Role::Row,
+                Some("th") if dom.attribute("scope") == Some("row") => Role::RowHeader,
+                Some("th") => Role::ColumnHeader,
+                Some("td") if self.is_cell(id) => Role::GridCell,
+                Some("td") => Role::Cell,
+                _ if self.custom_action(id) => Role::Button,
                 Some("canvas") => Role::Canvas,
                 Some("dialog") => Role::Dialog,
+                Some("menu") => Role::Menu,
+                _ if dom.attribute("popover").is_some() => Role::Dialog,
                 Some("option") => Role::ListBoxOption,
                 Some("h1" | "h2" | "h3" | "h4" | "h5" | "h6") => Role::Heading,
                 Some("p") => Role::Paragraph,
@@ -203,14 +218,64 @@ impl InputView<'_> {
             n.set_level(level);
         }
         n.set_bounds(bounds(rect, scale));
-        let label = self.label(id);
+        if let Some(model) = self.document.tables.get(&id) {
+            n.set_row_count(model.row_count() + 1);
+            n.set_column_count(model.column_count());
+            if let Some(active) = self.active_cell(id, model.active()).filter(|&id| {
+                self.layout
+                    .visible_bounds(id)
+                    .is_some_and(|r| !r.is_empty())
+            }) {
+                n.set_active_descendant(self.aid(active));
+            }
+        } else if role == Role::Row
+            && let Some(model) = self.table_for_row(id)
+        {
+            let key = dom.attribute("data-record").and_then(|s| s.parse().ok());
+            n.set_row_index(key.and_then(|k| model.row_index(k)).map_or(0, |i| i + 1));
+            if let Some(key) = key {
+                n.set_selected(model.selected() == Some(key));
+            }
+        } else if matches!(role, Role::GridCell | Role::ColumnHeader)
+            && let Some((root, pos)) = self.table_cell(id)
+        {
+            let model = &self.document.tables[&root];
+            n.set_row_index(
+                pos.record
+                    .and_then(|k| model.row_index(k))
+                    .map_or(0, |i| i + 1),
+            );
+            n.set_column_index(pos.column);
+            if pos.record.is_none()
+                && let Some((col, asc)) = model.sort()
+                && col == pos.column
+            {
+                n.set_sort_direction(if asc {
+                    accesskit::SortDirection::Ascending
+                } else {
+                    accesskit::SortDirection::Descending
+                });
+            }
+        }
+        if !self.disabled(id) && (self.is_cell(id) || self.custom_action(id)) {
+            n.add_action(Action::Click);
+        }
+        let mut label = self.label(id);
+        if label.is_empty()
+            && matches!(
+                role,
+                Role::ColumnHeader | Role::RowHeader | Role::GridCell | Role::Cell
+            )
+        {
+            label = self.text_content(id);
+        }
         if !label.is_empty() {
             n.set_label(label);
         }
         if let Some(text) = dom.text() {
             n.set_value(text);
         }
-        let enabled = dom.attribute("disabled").is_none();
+        let enabled = !self.disabled(id);
         if !enabled {
             n.set_disabled();
         }
@@ -354,6 +419,25 @@ impl InputView<'_> {
                 }
             }
             Widget::Button => {
+                if let Some(panel) = self.popup_target(id) {
+                    let open = self.active_popup() == Some(panel);
+                    n.set_expanded(open);
+                    n.set_has_popup(if self.tag(panel) == Some("menu") {
+                        accesskit::HasPopup::Menu
+                    } else {
+                        accesskit::HasPopup::Dialog
+                    });
+                    if open {
+                        n.push_controlled(self.aid(panel));
+                    }
+                    if enabled {
+                        n.add_action(if open {
+                            Action::Collapse
+                        } else {
+                            Action::Expand
+                        });
+                    }
+                }
                 if enabled {
                     n.add_action(Action::Click);
                 }
@@ -416,7 +500,7 @@ impl InputView<'_> {
             Widget::Other => {
                 let mut descendants = vec![];
                 self.document_children(id, &mut descendants);
-                descendants.sort_by_key(|&c| self.layout.z_index(c));
+                descendants.sort_by_key(|&c| self.layout.paint_rank(c));
                 for c in descendants {
                     children.extend(self.access_nodes(c, scale, out));
                 }
@@ -440,7 +524,7 @@ impl InputView<'_> {
         else {
             return Ok(false);
         };
-        if self.attr(id, "disabled").is_some() {
+        if self.disabled(id) {
             return Ok(false);
         }
         if let Some(select) = self.popup
@@ -456,14 +540,32 @@ impl InputView<'_> {
         }
         let kind = self.widget(id);
         match (request.action, &request.data) {
+            (Action::Expand | Action::Collapse, _) if let Some(panel) = self.popup_target(id) => {
+                if request.action == Action::Expand {
+                    return self.show_popup(id, panel);
+                }
+                return if self.active_popup() == Some(panel) {
+                    self.close_popup()
+                } else {
+                    Ok(false)
+                };
+            }
             (Action::Focus, _) => self.focus(Some(id)),
             (Action::ScrollIntoView, _) => self.layout.reveal(id),
             (Action::Click, _)
-                if matches!(
-                    kind,
-                    Widget::Button | Widget::Radio | Widget::Check | Widget::Select
-                ) =>
+                if self.is_cell(id)
+                    || self.custom_action(id)
+                    || matches!(
+                        kind,
+                        Widget::Button | Widget::Radio | Widget::Check | Widget::Select
+                    ) =>
             {
+                if self
+                    .popup_target(id)
+                    .is_some_and(|p| self.active_popup() == Some(p))
+                {
+                    return self.close_popup();
+                }
                 self.focus(Some(id));
                 self.activate(id)?;
             }

@@ -7,11 +7,14 @@ use slotmap::DefaultKey;
 use std::sync::Arc;
 pub mod canvas;
 pub mod css;
+pub mod profile;
 pub mod template;
 #[doc(hidden)]
 pub use kurbo::{PathEl, Point};
 mod text;
-pub use text::{FaceId, FillRule, GlyphRun, IconLayer, Outline, PositionedGlyph, TextRenderMode};
+pub use text::{
+    FaceId, FillRule, GlyphBitmap, GlyphRun, IconLayer, Outline, PositionedGlyph, TextRenderMode,
+};
 
 /// A document-scoped arena key. Removing a node invalidates its generation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -124,6 +127,14 @@ pub enum PaintCommand {
         rect: Rect,
         radius: f32,
         width: f32,
+        color: Color,
+    },
+    /// Outer rounded shadow, in logical pixels, with the border box knocked out.
+    BoxShadow {
+        rect: Rect,
+        radius: f32,
+        offset: [f32; 2],
+        blur: f32,
         color: Color,
     },
     DrawImage(Rect, Arc<Image>),

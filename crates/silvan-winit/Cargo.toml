@@ -11,11 +11,14 @@ readme.workspace = true
 [features]
 accessibility = ["dep:accesskit_winit", "silvan-core/accessibility"]
 hot-reload = []
+devtools = ["silvan-core/devtools"]
 
 [dependencies]
 accesskit_winit = { workspace = true, optional = true }
 arboard.workspace = true
 winit.workspace = true
+rfd.workspace = true
+pollster.workspace = true
 silvan-core.workspace = true
 silvan-wgpu.workspace = true
 

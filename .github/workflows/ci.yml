@@ -24,9 +24,25 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - name: Verify installed font discovery and explicit fallback precedence
+        run: cargo test --locked -p silvan-text --all-features
       - run: cargo fmt --all -- --check
+      - name: Verify Windows UI Automation
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          cargo build --locked -p silvan --example input_gallery --example editor_preview --example note_index
+          ./tests/table_uia.ps1
+          ./tests/input_uia.ps1
+          ./tests/window_uia.ps1
+          foreach ($attempt in 1..3) {
+            Write-Host "Native picker round trip $attempt of 3"
+            powershell -NoProfile -File ./tests/editor_files_uia.ps1
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --locked --workspace
+      - run: cargo test --locked -p silvan --example editor_preview
       - run: cargo test --locked -p silvan --no-default-features --features macros --test counter
       - run: cargo test --locked -p silvan --no-default-features --features macros --test css_layout
       - run: cargo test --locked -p silvan --no-default-features --features macros,hot-reload --test window_styles
@@ -35,6 +51,7 @@ jobs:
       - run: cargo check --locked -p silvan --no-default-features
       - run: cargo check --locked -p silvan --no-default-features --features headless
       - run: cargo check --locked -p silvan --no-default-features --features desktop,hot-reload
+      - run: python tests/test_virtual_table.py
       - run: python tests/test_workspace.py
       - run: python tests/test_release.py
       - run: python tools/verify_assets.py
@@ -44,21 +61,19 @@ jobs:
         run: |
           rustup target add i686-pc-windows-msvc
           python tests/test_compiled_assets.py --pixels --present --target i686-pc-windows-msvc
-      - name: Verify Windows UI Automation
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: |
-          cargo build --locked -p silvan --example input_gallery --example editor_preview
-          ./tests/input_uia.ps1
-          ./tests/window_uia.ps1
       - name: Install Mesa Vulkan and EGL drivers for Xvfb
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri xvfb xauth libxkbcommon-x11-0
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri xvfb xauth libxkbcommon-x11-0 openbox
+      - name: Verify headless text provider combinations
+        run: |
+          cargo test --locked -p silvan --no-default-features --features headless --test text_modes
+          cargo test --locked -p silvan --no-default-features --features headless,raster-text --test text_modes
+          cargo test --locked -p silvan --no-default-features --features headless,slug --test text_modes
       - name: Verify native backend, shared surfaces and idle submissions
         if: runner.os != 'Linux'
         run: |
           cargo run --locked -p silvan-winit --example desktop_probe -- ${{ matrix.backend }}
-          cargo test --locked -p silvan --all-features --test gpu_pixels --test text_pixels --test canvas --test multilingual --test vector_boxes
+          cargo test --locked -p silvan --all-features --test gpu_pixels --test text_pixels --test text_modes --test canvas --test multilingual --test vector_boxes
           cargo run --locked -p silvan --example canvas_gallery -- --smoke
           cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
           cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke preview-first
@@ -71,7 +86,7 @@ jobs:
           cargo test --locked -p silvan-winit reads_initial_preference_and_receives_desktop_changes -- --ignored
           xvfb-run -a cargo run --locked -p silvan-winit --example desktop_probe -- vulkan
           WGPU_BACKEND=gl xvfb-run -a cargo run --locked -p silvan-winit --example desktop_probe -- gl
-          WGPU_BACKEND=gl xvfb-run -a cargo test --locked -p silvan --all-features --test gpu_pixels --test text_pixels --test canvas --test multilingual --test vector_boxes
+          WGPU_BACKEND=gl xvfb-run -a cargo test --locked -p silvan --all-features --test gpu_pixels --test text_pixels --test text_modes --test canvas --test multilingual --test vector_boxes
       - name: Verify offscreen pixels and window presentation
         if: runner.os == 'Linux'
         env:
@@ -93,9 +108,32 @@ jobs:
           xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
           xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke preview-first
 
+      - name: Verify retained editor edits and per-window frames
+        if: runner.os != 'Linux'
+        run: python benchmarks/run.py --editor-only --backend ${{ matrix.backend }} --output target/editor-edits.json
+      - name: Verify retained editor edits under Xvfb
+        if: runner.os == 'Linux'
+        # Bare Xvfb places both top-level windows at the origin. A window
+        # manager places them in free space so both can present and settle.
+        run: |
+          xvfb-run -a sh -ec '
+            openbox --sm-disable >"$RUNNER_TEMP/editor-wm.log" 2>&1 &
+            exec python benchmarks/run.py --editor-only --backend vulkan --output target/editor-edits.json
+          '
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: editor-edits-${{ matrix.backend }}
+          path: target/editor-edits.json
+          if-no-files-found: warn
+
       - name: Measure portable release budgets
         if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
-        run: xvfb-run -a python benchmarks/run.py --backend vulkan --output target/benchmark.json
+        run: |
+          xvfb-run -a sh -ec '
+            openbox --sm-disable >"$RUNNER_TEMP/benchmark-wm.log" 2>&1 &
+            exec python benchmarks/run.py --backend vulkan --output target/benchmark.json
+          '
       - uses: actions/upload-artifact@v7
         if: always() && runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
         with:

@@ -11,6 +11,7 @@ fn length(v: &Value, extent: f32) -> f32 {
     match v {
         Value::Length(n, Unit::Percent) => n * extent,
         Value::Length(n, Unit::Px) => *n,
+        Value::Calc { percent, px } => percent * extent + px,
         _ => 0.,
     }
 }
@@ -18,6 +19,9 @@ pub(super) fn transform(style: &ComputedStyle, r: Rect) -> Affine {
     let Some(Value::List(ops)) = style.get(&Property::Transform) else {
         return Affine::IDENTITY;
     };
+    around_center(transform_list(ops, r), r)
+}
+pub(crate) fn transform_list(ops: &[Value], r: Rect) -> Affine {
     let mut m = Affine::IDENTITY;
     for op in ops {
         m *= match op {
@@ -30,6 +34,9 @@ pub(super) fn transform(style: &ComputedStyle, r: Rect) -> Affine {
             _ => continue,
         };
     }
+    m
+}
+pub(crate) fn around_center(m: Affine, r: Rect) -> Affine {
     let center = kurbo_rect(r).center().to_vec2();
     Affine::translate(center) * m * Affine::translate(-center)
 }

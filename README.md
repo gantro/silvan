@@ -17,9 +17,13 @@ The [counter and file-backed component guide](examples/README.md#counter) shows 
 
 The default features enable Winit, both glyph providers, SVG, canvas and accessibility. For a window-independent renderer, use `default-features = false` and enable `headless` plus the drawing features your application uses.
 
+For installed font fallback, enable `system-fonts`, call `fonts.discover_system_fonts()` on a `FontRegistry`, and pass it to `App::font_registry`. Explicit faces take precedence for each grapheme. Without a matching face, Silvan shapes U+FFFD with the preferred explicit face and uses its missing-glyph symbol if necessary. Without discovery, the registry uses only the faces the application supplies.
+
+With `raster-text`, embedded PNG strikes in `sbix` and `CBDT` fonts keep their own colors and follow the text opacity. The decoder selects the highest supported strike up to 1024 × 1024 pixels. Other formats, including COLR, SVG-in-OpenType and raw bitmap strikes, use a monochrome outline when available and otherwise fall through the registry. `App` defaults to `TextRenderMode::Auto`. Applications can select `Raster` or `Slug` explicitly with `App::text_mode`. [Provider measurements](benchmarks/README.md#automatic-text-rendering)
+
 The [HTML and CSS standards comparison](docs/web-standards-support.md) lists supported elements, selectors and properties and explains where Silvan differs from the web standards.
 
-The [v0.2.0 roadmap](docs/roadmap-v0.2.0.md) compares the implementation with the technical architecture and defines the next desktop milestones.
+The [v0.3.0 roadmap](docs/roadmap-v0.3.0.md) reviews the remaining architecture gaps and proposes the next desktop milestones. The [v0.2.0 roadmap](docs/roadmap-v0.2.0.md) records the four milestones behind the editor and preview.
 
 See the [examples](https://github.com/gantro/silvan/tree/main/examples), [CSS support](https://github.com/gantro/silvan/blob/main/docs/css-support.md), [release guide](https://github.com/gantro/silvan/blob/main/docs/release.md) and [performance measurements](https://github.com/gantro/silvan/tree/main/benchmarks).
 

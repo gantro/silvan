@@ -158,3 +158,162 @@ fn rich_spans_preserve_kerning_and_graphemes_and_respect_unicode_breaks() {
         [0, 4, 6]
     );
 }
+
+const TILE: &[u8] = include_bytes!("../assets/fonts/SilvanColorTile.ttf");
+
+#[cfg(feature = "system-fonts")]
+#[test]
+fn installed_face_fills_a_missing_grapheme_and_explicit_faces_win() {
+    use silvan_text::{
+        FontRegistry, FontStyle,
+        paragraph::{ShapedParagraph, Span, TextStyle},
+    };
+    let face = Font::from_bytes(TILE.to_vec(), 0).unwrap();
+    let primary = face.id();
+    let mut fonts = FontRegistry::new("Tile", face);
+    let style = TextStyle {
+        font: Default::default(),
+        size: 20.,
+        line_height: 24.,
+    };
+    let shape = |fonts: &mut FontRegistry, text: &str| {
+        ShapedParagraph::new(
+            fonts,
+            &[Span {
+                text,
+                style: &style,
+            }],
+            false,
+        )
+        .unwrap()
+        .layout(300., true, false)[0]
+            .fragments[0]
+            .run
+            .clone()
+    };
+    assert_eq!(shape(&mut fonts, "B").face, primary);
+    let count = fonts.discover_system_fonts();
+    assert!(count > 0, "desktop test requires an installed font");
+    assert_eq!(count, fonts.discover_system_fonts());
+    let fallback = shape(&mut fonts, "B\u{301}");
+    assert_ne!(fallback.face, primary);
+    assert!(fallback.glyphs.iter().all(|g| g.id != 0));
+    assert_eq!(shape(&mut fonts, "B\u{301}").face, fallback.face);
+    let explicit = fonts.register(
+        "Body",
+        400,
+        FontStyle::Normal,
+        Font::from_bytes(INTER.to_vec(), 0).unwrap(),
+    );
+    assert_eq!(shape(&mut fonts, "B\u{301}").face, explicit);
+    assert_eq!(shape(&mut fonts, "A").face, primary);
+    let missing = shape(&mut fonts, "\u{10ffff}");
+    assert_eq!(missing.face, primary);
+    assert_eq!(missing.glyphs.len(), 1);
+    assert_eq!(missing.glyphs[0].id, 0); // primary has no replacement character
+}
+
+#[cfg(feature = "raster-text")]
+#[test]
+fn color_strike_shares_outline_baseline_logical_advances_and_caret_stops() {
+    use silvan_text::{
+        FontRegistry,
+        paragraph::{ShapedParagraph, Span, TextStyle},
+    };
+    let mut face = Font::from_bytes(TILE.to_vec(), 0).unwrap();
+    let text = "A\u{e042}A";
+    let run = face.shape(text, 16.).unwrap();
+    assert_eq!(
+        run.glyphs.iter().map(|g| g.cluster).collect::<Vec<_>>(),
+        [0, 1, 4]
+    );
+    assert!(run.glyphs[0].outline.is_some());
+    let bitmap = run.glyphs[1].bitmap.as_ref().unwrap();
+    assert_eq!(bitmap.image().size(), [16, 12]);
+    assert_eq!(run.glyphs[1].advance, [16., 0.]);
+    assert_eq!(bitmap.bounds().x, 1. / 16.);
+    assert_eq!(bitmap.bounds().y, -0.75);
+    assert_eq!(
+        face.shape(text, 48.).unwrap().glyphs[1].bitmap.as_ref(),
+        Some(bitmap)
+    );
+    let mut fonts = FontRegistry::new("Tile", face);
+    let style = TextStyle {
+        font: Default::default(),
+        size: 16.,
+        line_height: 22.,
+    };
+    let lines = ShapedParagraph::new(
+        &mut fonts,
+        &[Span {
+            text,
+            style: &style,
+        }],
+        false,
+    )
+    .unwrap()
+    .layout(200., true, false);
+    let line = &lines[0];
+    assert!((line.width - run.advance[0]).abs() < 0.001);
+    let mut expected = vec![(0, 0.)];
+    for (glyph, end) in run.glyphs.iter().zip([1, 4, 5]) {
+        expected.push((end, expected.last().unwrap().1 + glyph.advance[0]));
+    }
+    for (byte, x) in expected {
+        assert!(line.fragments.iter().any(|f| {
+            f.baseline == line.baseline
+                && f.stops
+                    .iter()
+                    .any(|(b, s)| *b == byte && (s - x).abs() < 0.001)
+        }));
+    }
+}
+
+#[cfg(not(feature = "raster-text"))]
+#[test]
+fn bitmap_only_face_has_a_diagnostic_without_raster_support() {
+    let mut face = Font::from_bytes(TILE.to_vec(), 0).unwrap();
+    assert!(
+        face.shape("\u{e042}", 16.)
+            .unwrap_err()
+            .contains("no supported")
+    );
+    assert!(face.shape("A", 16.).unwrap().glyphs[0].outline.is_some());
+}
+
+#[cfg(feature = "raster-text")]
+#[test]
+fn an_unusable_bitmap_strike_falls_through_to_the_next_registered_face() {
+    use silvan_text::{
+        FontRegistry, FontStyle,
+        paragraph::{ShapedParagraph, Span, TextStyle},
+    };
+    let mut malformed = TILE.to_vec();
+    let payload = malformed.windows(4).position(|s| s == b"IDAT").unwrap() + 4;
+    malformed[payload] ^= 0xff;
+    let mut fonts = FontRegistry::new("Broken", Font::from_bytes(malformed, 0).unwrap());
+    let available = fonts.register(
+        "Tile",
+        400,
+        FontStyle::Normal,
+        Font::from_bytes(TILE.to_vec(), 0).unwrap(),
+    );
+    let style = TextStyle {
+        font: Default::default(),
+        size: 16.,
+        line_height: 22.,
+    };
+    let lines = ShapedParagraph::new(
+        &mut fonts,
+        &[Span {
+            text: "\u{e042}",
+            style: &style,
+        }],
+        false,
+    )
+    .unwrap()
+    .layout(100., true, false);
+    let run = &lines[0].fragments[0].run;
+    assert_eq!(run.face, available);
+    assert!(run.glyphs[0].bitmap.is_some());
+}

@@ -39,6 +39,7 @@ fn value(v: &Value) -> TokenStream {
             let nanos = duration.subsec_nanos();
             quote!(Value::Time(::std::time::Duration::new(#secs,#nanos)))
         }
+        Value::Calc { percent, px } => quote!(Value::Calc {percent:#percent, px:#px}),
         Value::Length(n, u) => {
             let u = variant(u);
             quote!(Value::Length(#n,Unit::#u))

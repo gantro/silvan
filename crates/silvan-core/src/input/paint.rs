@@ -78,10 +78,10 @@ impl InputView<'_> {
                 continue;
             };
             let style = self.layout.style(id).unwrap();
-            let color = if self.attr(id, "disabled").is_some() {
+            let color = if self.disabled(id) {
                 colors.muted
             } else {
-                style.color()
+                self.layout.paint_color(id)
             };
             let mut metrics = text_style(style);
             let size = metrics.size.max(1.);
@@ -200,7 +200,7 @@ impl InputView<'_> {
                     },
                 );
                 let text = self.text_content(opt).replace(['\r', '\n'], " ");
-                let ink = if self.attr(opt, "disabled").is_some() {
+                let ink = if self.disabled(opt) {
                     colors.muted
                 } else {
                     colors.ink

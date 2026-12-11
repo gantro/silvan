@@ -39,6 +39,7 @@ fn align(v: Option<&str>) -> AlignItems {
         Some("flex-end") => AlignItems::FLEX_END,
         Some("center") => AlignItems::CENTER,
         Some("stretch") => AlignItems::STRETCH,
+        Some("baseline") => AlignItems::BASELINE,
         _ => AlignItems::NORMAL,
     }
 }

@@ -35,7 +35,11 @@ impl InputView<'_> {
                     return Some(control);
                 }
             }
-            if self.widget(id) != Widget::Other || self.attr(id, "tabindex").is_some() {
+            if self.widget(id) != Widget::Other
+                || self.attr(id, "tabindex").is_some()
+                || self.is_cell(id)
+                || self.document.custom.contains_key(&id)
+            {
                 return Some(id);
             }
             let Some(parent) = self.document.node(id)?.parent() else {
@@ -44,8 +48,24 @@ impl InputView<'_> {
             id = parent;
         }
     }
+    fn custom_pointer(
+        &self,
+        id: NodeId,
+        pointer: Pointer,
+        phase: PointerPhase,
+        p: [f32; 2],
+    ) -> bool {
+        if let Some(element) = self.document.custom.get(&id)
+            && let Some(point) = self.layout.content_point(id, p)
+        {
+            element.pointer(pointer, phase, point);
+            return true;
+        }
+        false
+    }
     pub(super) fn cancel_capture(&mut self) {
         if let Some(c) = self.capture.take() {
+            self.custom_pointer(c.target, c.pointer, PointerPhase::Cancel, c.last);
             self.document.dispatch(
                 c.target,
                 "pointercancel",
@@ -77,6 +97,14 @@ impl InputView<'_> {
                 if self.capture.is_some() {
                     return Ok(false);
                 }
+                if let Some(popup) = self.layout.popup
+                    && !actual.is_some_and(|id| self.inside(popup.panel, id))
+                {
+                    self.dismiss_popup();
+                    if hit == Some(popup.anchor) {
+                        return Ok(true);
+                    }
+                }
                 if let Some(opt) = hit
                     && let Some(select) = self.popup
                     && self.options_for(select).contains(&opt)
@@ -104,6 +132,7 @@ impl InputView<'_> {
                 {
                     return Ok(true);
                 }
+                self.custom_pointer(id, pointer, phase, p);
                 self.focus(Some(id));
                 self.capture = Some(Capture {
                     pointer,
@@ -121,14 +150,17 @@ impl InputView<'_> {
                 let old = self.state.hovered;
                 self.state.hovered = actual;
                 let Some(c) = self.capture else {
-                    if let Some(id) = actual {
-                        self.document.dispatch(id, "pointermove", data);
-                    }
-                    return Ok(old != actual || !self.document.flush().is_empty());
+                    let handled = actual.is_some_and(|id| {
+                        self.document.dispatch(id, "pointermove", data)
+                            && self.eligible(id)
+                            && self.custom_pointer(id, pointer, phase, p)
+                    });
+                    return Ok(handled || old != actual || !self.document.flush().is_empty());
                 };
                 if !self.document.dispatch(c.target, "pointermove", data) {
                     return Ok(true);
                 }
+                self.custom_pointer(c.target, pointer, phase, p);
                 let pan = c.panning
                     || (matches!(pointer, Pointer::Touch(_))
                         && self.widget(c.target) != Widget::Range
@@ -160,7 +192,11 @@ impl InputView<'_> {
                     return Ok(false);
                 };
                 self.state.active = None;
-                if self.document.dispatch(c.target, "pointerup", data) && !c.panning {
+                if self.document.dispatch(c.target, "pointerup", data) {
+                    self.custom_pointer(c.target, pointer, phase, p);
+                    if c.panning {
+                        return Ok(true);
+                    }
                     if let Some(opt) = hit
                         && c.option == Some(opt)
                         && self.popup == Some(c.target)

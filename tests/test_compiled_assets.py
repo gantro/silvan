@@ -67,6 +67,9 @@ def verify(target=None, pixels=False, present=False):
             ("view.html", "{value}", "{unknown}", r"view\.html:2:\d+: unknown template binding"),
             ("icon.svg", "<path ", "<mask ", r"icon\.svg:2:\d+: unsupported SVG element mask"),
             ("icon.svg", 'fill-rule="evenodd"', 'filter="url(#blur)"', r"icon\.svg:2:\d+: unsupported path attribute"),
+            ("style.css", "98px", "\ncalc(50% * 2px)", r"style\.css:2:\d+"),
+            ("style.css", "width: 98px", "\nbox-shadow: inset 0 1px red", r"style\.css:2:\d+"),
+            ("style.css", "width: 98px", "\ntransition: width 1s", r"style\.css:2:\d+"),
             ("style.css", "width", "/* first line */\nunknown-width", r"style\.css:2:\d+"),
         ]:
             edit(name, old, bad)

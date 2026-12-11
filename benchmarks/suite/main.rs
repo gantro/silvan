@@ -1,5 +1,8 @@
 mod heap;
+#[cfg(feature = "devtools")]
+mod qualify;
 mod rendering;
+mod table;
 use silvan::{
     Cascade, Color, DisplayList, Document, Font, InputEvent, InputView, Interaction, LayoutTree,
     TextRenderMode, css, html, signal, virtual_list,
@@ -111,6 +114,13 @@ fn list() -> Result {
     Ok(())
 }
 fn main() -> Result {
+    if std::env::args().nth(1).as_deref() == Some("--table-memory") {
+        return table::measure();
+    }
+    #[cfg(feature = "devtools")]
+    if std::env::args().nth(1).as_deref() == Some("--qualify-text") {
+        return qualify::run();
+    }
     let gpu = rendering::static_scene()?;
     let info = gpu.adapter_info();
     println!("meta\tadapter\t{}", info.name);

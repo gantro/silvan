@@ -2,6 +2,8 @@
 //!
 //! Both providers consume the same positioned glyph runs and logical metrics.
 
+#[cfg(feature = "raster-text")]
+mod bitmap;
 pub mod editor;
 mod shaping;
 pub use shaping::Font;

@@ -29,7 +29,8 @@ fn main() -> ui::Result<()> {
     let doc = &mut view.document;
     let other = doc.mount(second);
     let value = |doc: &Document, root| {
-        let span = doc.node(root).unwrap().children()[0];
+        let span = doc.node(root).unwrap().children().iter().copied()
+            .find(|&id| doc.node(id).unwrap().tag() == Some("span")).unwrap();
         doc.node(span).unwrap().children()[0]
     };
     let a = value(doc, view.root);

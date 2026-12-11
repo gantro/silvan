@@ -337,4 +337,37 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn file_separators_survive_compilation_at_their_original_positions() {
+        let html = compile_html_file(
+            include_str!("../tests/fixtures/inline_separators.html"),
+            &[("word".into(), syn::parse_quote!(word))].into(),
+        )
+        .unwrap();
+        let children = |id: usize| {
+            std::iter::successors(html.nodes[id].first_child, |&i| html.nodes[i].next_sibling)
+                .map(|i| match html.nodes[i].kind {
+                    TemplateKind::Element(k) | TemplateKind::Literal(k) => html.strings[k].as_str(),
+                    TemplateKind::BoundText => "{word}",
+                    TemplateKind::Fragment => unreachable!(),
+                })
+                .collect::<Vec<_>>()
+        };
+        let paragraphs: Vec<_> = html
+            .nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, n)| {
+                matches!(n.kind, TemplateKind::Element(k) if html.strings[k]=="p").then_some(i)
+            })
+            .collect();
+        assert_eq!(children(paragraphs[0]), ["span", " ", "em"]);
+        assert_eq!(
+            children(paragraphs[1]),
+            ["span", " ", "{word}", " ", "span"]
+        );
+        assert_eq!(children(paragraphs[2]), ["span", "span"]);
+        assert_eq!(children(paragraphs[3]), ["span", "\u{a0}", "span"]);
+    }
 }

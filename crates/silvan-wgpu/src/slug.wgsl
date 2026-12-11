@@ -9,7 +9,7 @@
     let footprint=vec2(abs(m.w)+abs(m.z),abs(m.y)+abs(m.x))*viewport.z/determinant;
     let pad=(uv-0.5)*footprint;
     let local=i.rect.xy+uv*i.rect.zw+pad;
-    return Quad(position(local,i),uv+pad/i.rect.zw,i.color,local,i.gradient);
+    return Quad(position(local,i),uv+pad/i.rect.zw,i.color,local,i.gradient,vec2(0.));
 }
 
 fn data(index:u32) -> vec4<f32> {

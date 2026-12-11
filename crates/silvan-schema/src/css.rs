@@ -64,6 +64,7 @@ pub struct Declaration {
 pub enum Value {
     Image(String),
     Gradient { radians: f32, stops: Vec<ColorStop> },
+    Calc { percent: f32, px: f32 },
     Translate(Box<[Value; 2]>),
     Scale([f32; 2]),
     Rotate(f32),
@@ -137,6 +138,7 @@ pub enum Property {
     BackgroundImage,
     Transform,
     BorderRadius,
+    BoxShadow,
     Opacity,
     Transition,
     FontSize,
@@ -206,6 +208,7 @@ impl Property {
             "transition" => Self::Transition,
             "background-image" => Self::BackgroundImage,
             "border-radius" => Self::BorderRadius,
+            "box-shadow" => Self::BoxShadow,
             "transform" => Self::Transform,
             "background" => Self::Background,
             "background-color" => Self::BackgroundColor,
@@ -226,7 +229,59 @@ impl Property {
         })
     }
 }
+/// One outer shadow in logical pixels. An omitted color follows the sampled text color.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OuterShadow {
+    pub offset: [f32; 2],
+    pub blur: f32,
+    pub color: Option<Color>,
+}
+
+fn valid_transition(parts: &[Value]) -> bool {
+    let [property, Value::Time(_), rest @ ..] = parts else {
+        return false;
+    };
+    let supported = matches!(
+        property.word(),
+        Some("opacity" | "color" | "background-color" | "border-color" | "transform")
+    );
+    supported
+        && match rest {
+            [] => true,
+            [ease] => matches!(ease.word(), Some("linear" | "ease" | "ease-in-out")),
+            _ => false,
+        }
+}
 impl Value {
+    pub fn outer_shadow(&self) -> Option<OuterShadow> {
+        let Self::List(parts) = self else {
+            return None;
+        };
+        let [x, y, tail @ ..] = parts.as_slice() else {
+            return None;
+        };
+        let px = |v: &Value| match v {
+            Value::Number(0.) => Some(0.),
+            Value::Length(n, Unit::Px) => Some(*n),
+            _ => None,
+        };
+        let (lengths, color) = match tail.split_last() {
+            Some((ink, rest)) if ink.color().is_some() || ink.word() == Some("currentcolor") => {
+                (rest, ink.color())
+            }
+            _ => (tail, None),
+        };
+        let blur = match lengths {
+            [] => 0.,
+            [blur] => px(blur).filter(|n| *n >= 0.)?,
+            _ => return None,
+        };
+        Some(OuterShadow {
+            offset: [px(x)?, px(y)?],
+            blur,
+            color,
+        })
+    }
     pub fn word(&self) -> Option<&str> {
         if let Self::Word(w) = self {
             Some(w)
@@ -280,6 +335,7 @@ impl Property {
                 .is_some_and(|w| words.split_whitespace().any(|a| a == w))
         };
         match self {
+            Width | Height if matches!(v, Value::Calc { .. }) => true,
             Width | Height | MinWidth | MinHeight | FlexBasis => one_of("auto") || v.length(false),
             MaxWidth | MaxHeight => one_of("none") || v.length(false),
             MarginTop | MarginRight | MarginBottom | MarginLeft | Top | Right | Bottom | Left => {
@@ -298,22 +354,23 @@ impl Property {
                 v.length(false) && !matches!(v, Value::Length(_, Unit::Percent))
             }
             Display => one_of("block inline flex grid none"),
-            Position => one_of("relative absolute"),
+            Position => one_of("static relative absolute"),
             BoxSizing => one_of("content-box border-box"),
             FlexDirection => one_of("row column row-reverse column-reverse"),
             FlexWrap => one_of("wrap nowrap wrap-reverse"),
             FlexGrow | FlexShrink => v.number().is_some_and(|n| n >= 0.),
-            AlignItems => one_of("start end center stretch flex-start flex-end"),
-            AlignSelf => one_of("auto start end center stretch flex-start flex-end"),
+            AlignItems => one_of("start end center stretch baseline flex-start flex-end"),
+            AlignSelf => one_of("auto start end center stretch baseline flex-start flex-end"),
             JustifyContent => one_of(
                 "start end flex-start flex-end center space-between space-around space-evenly",
             ),
             OverflowX | OverflowY => one_of("visible hidden auto scroll"),
             Opacity => matches!(v, Value::Number(_) | Value::Length(_, Unit::Percent)),
+            BoxShadow => one_of("none") || v.outer_shadow().is_some(),
             Transition => {
                 one_of("none")
-                    || matches!(v,Value::List(parts) if matches!(parts.as_slice(),
-                [property,Value::Time(_),rest @ ..] if property.word()==Some("opacity") && (rest.is_empty() || matches!(rest,[v] if matches!(v.word(),Some("linear"|"ease"|"ease-in-out"))))))
+                    || matches!(v, Value::List(parts) if
+                parts.split(|v| *v == Value::Comma).all(valid_transition))
             }
             Color | BackgroundColor | BorderColor => v.color().is_some(),
             BorderStyle => one_of("solid none"),
@@ -372,7 +429,7 @@ impl Property {
                 Transform if !matches!(values,[v] if v.word()==Some("none")) => {
                     vec![Value::List(values.to_vec())]
                 }
-                Transition if values.len() > 1 => vec![Value::List(values.to_vec())],
+                BoxShadow | Transition if values.len() > 1 => vec![Value::List(values.to_vec())],
                 Margin | Padding | Inset => match values {
                     [a] => vec![a, a, a, a],
                     [a, b] => vec![a, b, a, b],
@@ -465,6 +522,29 @@ fn values<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Value>, CssError<'i>> {
             Token::Function(f) if f.eq_ignore_ascii_case("url") => {
                 p.parse_nested_block(|p| Ok(Value::Image(p.expect_string_cloned()?.to_string())))?
             }
+            Token::Function(f) if f.eq_ignore_ascii_case("calc") => p.parse_nested_block(|p| {
+                let percent = p.expect_percentage()?;
+                p.expect_whitespace()?;
+                let sign = match p.next()? {
+                    Token::Delim('+') => 1.,
+                    Token::Delim('-') => -1.,
+                    _ => return Err(p.new_custom_error("expected + or - in calc()")),
+                };
+                p.expect_whitespace()?;
+                match p.next()? {
+                    Token::Dimension { value, unit, .. }
+                        if percent.is_finite()
+                            && value.is_finite()
+                            && unit.eq_ignore_ascii_case("px") =>
+                    {
+                        Ok(Value::Calc {
+                            percent,
+                            px: sign * value,
+                        })
+                    }
+                    _ => Err(p.new_custom_error("expected a pixel length in calc()")),
+                }
+            })?,
             Token::Function(f) if !f.eq_ignore_ascii_case("var") => p.parse_nested_block(|p| {
                 let args = values(p)?;
                 paint::function(&f.to_ascii_lowercase(), &args)

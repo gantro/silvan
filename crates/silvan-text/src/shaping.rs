@@ -4,14 +4,27 @@ use harfrust::{
 };
 use kurbo::{Affine, BezPath, Shape};
 use lru::LruCache;
-use silvan_schema::{FaceId, FillRule, GlyphRun, Outline, PositionedGlyph, Rect};
+use read_fonts::TableProvider;
+use silvan_schema::{FaceId, FillRule, GlyphBitmap, GlyphRun, Outline, PositionedGlyph, Rect};
 use std::num::NonZeroUsize;
 
+#[derive(Clone)]
+struct GlyphInk {
+    outline: Option<Outline>,
+    bitmap: Option<GlyphBitmap>,
+}
+
+pub(crate) fn ignorable(c: char) -> bool {
+    matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}' | '\u{e0100}'..='\u{e01ef}' | '\u{fe00}'..='\u{fe0f}' | '\u{2066}'..='\u{2069}')
+}
 /// One face at an immutable variation location. Runs from it share glyph outlines.
 pub struct Font {
     id: FaceId,
     inner: harfrust::Font,
-    outlines: LruCache<u32, Option<Outline>>,
+    ink: LruCache<u32, GlyphInk>,
+    bitmap_bytes: usize,
+    // Only faces with alternative ink need to probe substituted grapheme glyphs.
+    coverage: Option<LruCache<String, bool>>,
 }
 impl Font {
     pub fn from_bytes(bytes: Vec<u8>, face_index: u32) -> Result<Self, &'static str> {
@@ -27,21 +40,91 @@ impl Font {
         self.id
     }
 
-    pub(crate) fn covers(&self, cluster: &str) -> bool {
+    pub(crate) fn covers(&mut self, cluster: &str) -> bool {
         let shaper = ShaperFont::new(&self.inner);
-        cluster.chars().all(|c| {
-            matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}' | '\u{e0100}'..='\u{e01ef}' | '\u{fe00}'..='\u{fe0f}' | '\u{2066}'..='\u{2069}')
+        if !cluster.chars().all(|c| {
+            ignorable(c)
                 || shaper
                     .nominal_glyph(c as u32)
-                    .is_some_and(|g| g.to_u32() != 0 &&
-                        ((self.inner.color_glyphs().get(g).is_none() && !self.inner.bitmap_strikes().iter().any(|s|s.get(g).is_some())) || outline(&self.inner,g).is_ok()))
-        })
+                    .is_some_and(|id| id.to_u32() != 0)
+        }) {
+            return false;
+        }
+        let Some(cache) = &mut self.coverage else {
+            return true;
+        };
+        if cluster.chars().all(|c| c.is_whitespace() || ignorable(c)) {
+            return true;
+        }
+        if let Some(&covered) = cache.get(cluster) {
+            return covered;
+        }
+        // A variation selector or joiner may substitute a different glyph from
+        // the nominal cmap entry. Test the resulting ink once per grapheme.
+        let covered = self.shape(cluster, 1.).is_ok_and(|run| {
+            run.glyphs.iter().all(|g| g.id != 0)
+                && run
+                    .glyphs
+                    .iter()
+                    .any(|g| g.bitmap.is_some() || g.outline.is_some())
+        });
+        self.coverage
+            .as_mut()
+            .unwrap()
+            .put(cluster.to_owned(), covered);
+        covered
+    }
+    fn glyph_ink(&mut self, id: GlyphId) -> Result<GlyphInk, String> {
+        if let Some(ink) = self.ink.get(&id.to_u32()) {
+            return Ok(ink.clone());
+        }
+        #[cfg(feature = "raster-text")]
+        let bitmap = crate::bitmap::decode(&self.inner, id);
+        #[cfg(not(feature = "raster-text"))]
+        let bitmap = None;
+        let outline = outline(&self.inner, id)?;
+        if bitmap.is_none()
+            && outline.is_none()
+            && (self.inner.color_glyphs().get(id).is_some()
+                || self
+                    .inner
+                    .tables()
+                    .svg()
+                    .is_ok_and(|svg| svg.glyph_data(id).is_some())
+                || self
+                    .inner
+                    .bitmap_strikes()
+                    .iter()
+                    .any(|s| s.get(id).is_some()))
+        {
+            return Err(format!(
+                "no supported outline or bitmap for glyph {}",
+                id.to_u32()
+            ));
+        }
+        let ink = GlyphInk { outline, bitmap };
+        // Runs keep owning their pixels after the CPU lookup cache evicts them.
+        const BITMAP_BUDGET: usize = 8 * 1024 * 1024;
+        let bytes = |ink: &GlyphInk| ink.bitmap.as_ref().map_or(0, |b| b.image().pixels().len());
+        let cost = bytes(&ink);
+        while self.bitmap_bytes + cost > BITMAP_BUDGET || self.ink.len() == self.ink.cap().get() {
+            let (_, evicted) = self.ink.pop_lru().expect("nonempty glyph cache");
+            self.bitmap_bytes -= bytes(&evicted);
+        }
+        self.bitmap_bytes += cost;
+        self.ink.put(id.to_u32(), ink.clone());
+        Ok(ink)
     }
     fn new(inner: harfrust::Font, id: FaceId) -> Self {
+        let has_alternative_ink = !inner.bitmap_strikes().is_empty()
+            || !inner.color_glyphs().is_empty()
+            || inner.tables().svg().is_ok();
         Self {
             id,
             inner,
-            outlines: LruCache::new(NonZeroUsize::new(1024).unwrap()),
+            coverage: has_alternative_ink.then(|| LruCache::new(NonZeroUsize::new(256).unwrap())),
+            bitmap_bytes: 0,
+            ink: LruCache::new(NonZeroUsize::new(1024).unwrap()),
         }
     }
     pub fn with_variations(&self, axes: &[([u8; 4], f32)]) -> Self {
@@ -93,14 +176,7 @@ impl Font {
         let mut pen = [0.0, 0.0];
         let mut glyphs = Vec::with_capacity(buffer.glyph_infos().len());
         for (info, pos) in buffer.glyph_infos().iter().zip(buffer.glyph_positions()) {
-            let outline = match self.outlines.get(&info.glyph_id) {
-                Some(path) => path.clone(),
-                None => {
-                    let path = outline(&self.inner, GlyphId::new(info.glyph_id))?;
-                    self.outlines.put(info.glyph_id, path.clone());
-                    path
-                }
-            };
+            let GlyphInk { outline, bitmap } = self.glyph_ink(GlyphId::new(info.glyph_id))?;
             let advance = [pos.x_advance as f32 * unit, -pos.y_advance as f32 * unit];
             glyphs.push(PositionedGlyph {
                 id: info.glyph_id,
@@ -111,6 +187,7 @@ impl Font {
                 ],
                 advance,
                 outline,
+                bitmap,
             });
             pen[0] += advance[0];
             pen[1] += advance[1];
@@ -175,14 +252,6 @@ fn outline(font: &harfrust::Font, id: GlyphId) -> Result<Option<Outline>, String
         b.height() as f32,
     );
     if bounds.is_empty() {
-        if font.color_glyphs().get(id).is_some()
-            || font.bitmap_strikes().iter().any(|s| s.get(id).is_some())
-        {
-            return Err(format!(
-                "glyph {} has only color or bitmap data; select a monochrome fallback face",
-                id.to_u32()
-            ));
-        }
         return Ok(None);
     }
     Ok(Some(Outline::new(path, bounds, FillRule::NonZero)?))

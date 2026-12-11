@@ -1,0 +1,44 @@
+{
+  "revision": "c167d9d443e5+4b6d7a67c0bee2b0",
+  "machine": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "backend": "CPU retained layout and display-list construction",
+    "scale_factor": 1
+  },
+  "profile": "release, default features plus headless",
+  "workload": {
+    "records": 100000,
+    "columns": 3,
+    "viewport": [
+      530,
+      420
+    ],
+    "row_height": 28,
+    "overscan_each_side": 2,
+    "scroll_steps": 64,
+    "sorts": 4
+  },
+  "method": "Fresh process per run. Baseline after configuring the app and bundled font. Sample requested live Rust heap after each scroll and scene construction. Temporary sort allocations and GPU memory are outside the retained samples.",
+  "runs": [
+    {
+      "table.model_and_template_bytes": 3030025,
+      "table.max_mounted_rows": 19,
+      "table.max_live_nodes": 146,
+      "table.sampled_retained_heap_bytes": 4645304
+    },
+    {
+      "table.model_and_template_bytes": 3030025,
+      "table.max_mounted_rows": 19,
+      "table.max_live_nodes": 146,
+      "table.sampled_retained_heap_bytes": 4645304
+    },
+    {
+      "table.model_and_template_bytes": 3030025,
+      "table.max_mounted_rows": 19,
+      "table.max_live_nodes": 146,
+      "table.sampled_retained_heap_bytes": 4674904
+    }
+  ]
+}

@@ -86,9 +86,29 @@ pub fn canvas() -> Result {
     }
     Ok(())
 }
-pub fn text() -> Result {
+pub(super) fn zoom_run() -> Result<Arc<silvan::GlyphRun>> {
     let run = Arc::new(font()?.shape(&"SilvanText".repeat(10), 5.)?);
     assert_eq!(run.glyphs.len(), 100);
+    Ok(run)
+}
+pub(super) fn zoom_scene(
+    run: &Arc<silvan::GlyphRun>,
+    mode: TextRenderMode,
+    rows: u32,
+) -> DisplayList {
+    let mut scene = empty();
+    for row in 0..rows {
+        scene.commands.push(PaintCommand::DrawGlyphRun {
+            run: run.clone(),
+            baseline: [1., (row * 7 + 6) as f32],
+            color: Color([255; 4]),
+            mode,
+        });
+    }
+    scene
+}
+pub fn text() -> Result {
+    let run = zoom_run()?;
     for (zoom, tag) in [(0.5, "05"), (1., "1"), (2., "2"), (4., "4"), (8., "8")] {
         let w = ((run.advance[0] + 4.) * zoom).ceil() as u32;
         let h = (702. * zoom) as u32;
@@ -98,15 +118,7 @@ pub fn text() -> Result {
             (TextRenderMode::Slug, "slug"),
         ] {
             let mut gpu = OffscreenRenderer::profiled(&empty())?;
-            let mut scene = empty();
-            for row in 0..100 {
-                scene.commands.push(PaintCommand::DrawGlyphRun {
-                    run: run.clone(),
-                    baseline: [1., (row * 7 + 6) as f32],
-                    color: Color([255; 4]),
-                    mode,
-                });
-            }
+            let scene = zoom_scene(&run, mode, 100);
             let key = format!("text.{provider}.{tag}x");
             let cold = Instant::now();
             gpu.set_scene_at_scale(&scene, zoom)?;

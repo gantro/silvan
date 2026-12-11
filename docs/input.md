@@ -52,6 +52,22 @@ A text field's `beforeinput` carries the proposed complete value. Rejecting it p
 
 ## Platform integration and verification
 
+### Menus and anchored popups
+
+A button with `command="show-popover"` and `commandfor="file-menu"` opens the element with that ID and a `popover` attribute. Use a named `<menu popover="" aria-label="File">` with `<button role="menuitem">` children for commands. Use a `<div popover="">` for a panel with ordinary controls. An application can also call `view.show_popup(opener, panel)` and `view.close_popup()`.
+
+The popup is positioned in logical pixels at the visible opener. It can open above the opener and shift inside the viewport. Pointer hit testing and accessibility use its displayed bounds. Opening moves focus into the panel. In a menu, Up and Down cycle through enabled commands and Home and End jump to the first and last. Enter or Space activates one command. Escape restores the opener. Tab leaves a menu or moves between controls in a general popup. An outside press dismisses the panel. A menu item can use `disabled` or a reactive `aria-disabled="true"`. AccessKit exposes the menu name, focused item, disabled state and opener's expansion state.
+
+### Window-owned file selection
+
+Call `handle.pick_file(FileDialog::Open, None)` to open a picker. Use `FileDialog::Save` or `FileDialog::SaveAs` for a destination and pass an optional suggested path. The host allows one outstanding picker per window. A worker waits for completion while the event loop continues serving the other windows. The originating window receives `InputWindowEvent::File(FileSelection { dialog, path })`. A single-file drop delivers the same Open event. A dismissed picker supplies `None`. Closing the owner retires its address and discards subsequent completions.
+
+Windows, macOS and X11 deliver native drops through Winit. On Wayland, use the Open picker. Winit 0.30 does not deliver file-drop events on that backend.
+
+The editor uses the current path for Save and asks for a destination for the first Save or any Save As. Its file worker reads UTF-8, retains the first line-ending convention and stages writes in the destination directory. A successful read or write updates the active path. Errors appear in the editor with the affected path. [Editor file commands](../examples/editor_preview/files.rs)
+
+### Native input and accessibility checks
+
 Pointer coordinates and the caret rectangle use logical pixels. The Winit host translates mouse, touch and wheel positions with the window scale, supplies logical keys and committed text, and sends the visible caret rectangle to the platform IME. Preedit text is temporary and underlined. A commit replaces the selection once. Canceling composition restores the committed text. The keyboard shortcut modifier is Command on macOS and Control on Windows and Linux.
 
 A custom host can feed `InputEvent` to `InputView::handle` and repaint when it returns `true`. For a copy or cut, write `pending_clipboard_text()` to the clipboard and acknowledge the result with `finish_clipboard_write(success)`. A failed transfer preserves the selection.

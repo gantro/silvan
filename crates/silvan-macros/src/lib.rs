@@ -5,9 +5,19 @@
 
 use proc_macro::TokenStream;
 mod asset;
+mod component;
 mod css;
 mod html_file;
 mod svg;
+
+/// Turn named function parameters into a typed properties struct. Rust checks
+/// the field types at each call site, including when the facade is renamed.
+#[proc_macro_attribute]
+pub fn component(args: TokenStream, item: TokenStream) -> TokenStream {
+    component::expand(args.into(), item.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
 
 #[proc_macro]
 pub fn expand_css(input: TokenStream) -> TokenStream {

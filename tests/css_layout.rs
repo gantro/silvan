@@ -26,6 +26,46 @@ fn near(actual: f32, expected: f32) {
 }
 
 #[test]
+fn file_and_inline_templates_preserve_word_boundaries_and_ignore_block_indentation() {
+    let file = silvan::html_file!(
+        "../crates/silvan-compiler/tests/fixtures/inline_separators.html",
+        word = "Second"
+    );
+    let inline = html! {
+        <main>
+            <p id="words"><span>"First"</span>" "<em>{"Second"}</em></p>
+            <p id="bound"><span>"First"</span>" "{"Second"}" "<span>"Third"</span></p>
+            <p id="joined"><span>"First"</span><span>"Second"</span></p>
+            <p id="nbsp"><span>"First"</span>"\u{a0}"<span>"Second"</span></p>
+        </main>
+    };
+    let measure = |view| {
+        let mut doc = Document::new();
+        let root = doc.mount(view);
+        let id = |s| doc.find_id(root, s).unwrap();
+        let content = |node| {
+            doc.subtree(node)
+                .iter()
+                .filter_map(|i| doc.node(*i)?.text())
+                .collect::<String>()
+        };
+        assert_eq!(content(id("words")), "First Second");
+        assert_eq!(content(id("bound")), "First Second Third");
+        assert_eq!(content(id("joined")), "FirstSecond");
+        assert_eq!(content(id("nbsp")), "First\u{a0}Second");
+        let mut tree = layout(&[], &[]);
+        update(&mut tree, &doc, root, [60., 400.]);
+        let rects = ["words", "bound", "joined", "nbsp"].map(|s| tree.bounds(id(s)).unwrap());
+        assert!(rects[0].height > rects[2].height);
+        near(rects[2].height, rects[3].height);
+        assert_eq!(rects[0].y, 0.);
+        near(rects[1].y, rects[0].height);
+        rects
+    };
+    assert_eq!(measure(file), measure(inline));
+}
+
+#[test]
 fn origins_specificity_source_order_and_inline_importance() {
     let defaults = css!("#sample { color: blue; background: blue !important; }");
     let author = css!(
@@ -350,4 +390,104 @@ fn gallery_reverses_the_mounted_swatches_and_preserves_scroll_on_restyle() {
     g.update().unwrap();
     assert_eq!(g.layout.scroll_offset(g.root), Some([0., 100.]));
     assert!(!g.scene().commands.is_empty());
+}
+
+#[test]
+fn calc_uses_the_containing_content_size_across_resize_and_style_changes() {
+    let sheet = css!(
+        "section{width:50%;height:80px;padding:5px} .sized{width:calc(50% - 12px);height:calc(25% + 2px)}"
+    );
+    let mut doc = Document::new();
+    let inline = signal("");
+    let binding = inline.clone();
+    let root=doc.mount(html!{<main><section><div id="child" class="sized" style={move || binding.get()}/></section></main>});
+    let child = doc.find_id(root, "child").unwrap();
+    let mut tree = layout(&[], &[sheet]);
+    for (width, expected) in [(400., 88.), (600., 138.), (20., 0.)] {
+        assert!(update(&mut tree, &doc, root, [width, 100.]));
+        let r = tree.bounds(child).unwrap();
+        near(r.width, expected);
+        near(r.height, 22.);
+        assert!(!update(&mut tree, &doc, root, [width, 100.]));
+    }
+    inline.set("width:calc(50% + 4px)");
+    doc.flush();
+    assert!(update(&mut tree, &doc, root, [20., 100.]));
+    near(tree.bounds(child).unwrap().width, 9.);
+}
+
+#[cfg(feature = "animations")]
+#[test]
+fn color_reaches_inheriting_text_and_transform_functions_use_box_coordinates() {
+    let moving = signal(false);
+    let class = moving.clone();
+    let mut doc = Document::new();
+    let root=doc.mount(html!{<main class={move || if class.get() {"on"}else{""}}><p><span>"Ink"</span></p><div id="tile"/></main>});
+    let tile = doc.find_id(root, "tile").unwrap();
+    let sheet = css!(
+        "main {color:black;transition:color 100ms linear} main.on {color:white}
+        #tile {width:60px;height:20px;transition:transform 100ms linear}
+        .on #tile {transform:translateX(50%) rotate(180deg) scale(2)}"
+    );
+    let mut tree = layout(&[], &[sheet]);
+    let ms = std::time::Duration::from_millis;
+    tree.update_at(&doc, root, [250., 150.], Interaction::default(), ms(0))
+        .unwrap();
+    let initial = tree.bounds(tile).unwrap();
+    moving.set(true);
+    doc.flush();
+    assert!(
+        !tree
+            .update_at(&doc, root, [250., 150.], Interaction::default(), ms(10))
+            .unwrap()
+    );
+    assert!(tree.advance_animations_at(ms(60)));
+    let mid = tree.bounds(tile).unwrap();
+    near(mid.width, 30.);
+    near(mid.height, 90.);
+    near(
+        mid.x + mid.width * 0.5,
+        initial.x + initial.width * 0.5 + 15.,
+    );
+    let ink = tree
+        .display_list(Color([0; 4]), TextRenderMode::Slug)
+        .commands
+        .into_iter()
+        .find_map(|cmd| match cmd {
+            silvan::PaintCommand::DrawGlyphRun { color, .. } => Some(color),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(ink, Color([188, 188, 188, 255]));
+}
+
+#[cfg(feature = "runtime-html")]
+#[test]
+fn runtime_and_compiled_css_accept_the_same_box_effects() {
+    let valid = "section{width:calc(50% - 12px);box-shadow:2px -1px 3px;transition:color 1s,transform 120ms linear}";
+    let compiled = css!(
+        "section{width:calc(50% - 12px);box-shadow:2px -1px 3px;transition:color 1s,transform 120ms linear}"
+    );
+    let runtime = silvan::compile_css(valid).unwrap();
+    for (a, b) in compiled.rules[0]
+        .declarations
+        .iter()
+        .zip(&runtime.rules[0].declarations)
+    {
+        assert_eq!(a.property, b.property);
+        assert_eq!(a.value, b.value);
+    }
+    for property in [
+        "width:calc(50% * 2px)",
+        "box-shadow:inset 0 1px red",
+        "transition:width 1s",
+    ] {
+        let error = silvan::compile_css(&format!("section {{\n  {property}\n}}")).unwrap_err();
+        let mut fields = error.splitn(3, ':');
+        assert_eq!(fields.next(), Some("2"), "{error}");
+        assert!(
+            fields.next().unwrap().parse::<u32>().unwrap() >= 3,
+            "{error}"
+        );
+    }
 }

@@ -22,11 +22,32 @@ python benchmarks/run.py --backend vulkan --output target/vulkan.json
 
 GPU duration comes from WGPU timestamp queries spanning the scene's render passes and excludes the copy to the CPU. The synchronous frame measurements include target creation, queue submission, GPU completion and readback. Offscreen scale is 1× except for the text sweep. A cold resource cache is per renderer. Driver and OS caches retain their ordinary process-to-process behavior. The reported p95 is the nearest-rank percentile within each workload. Five warm text samples give a conservative maximum and do not establish a precise tail distribution.
 
+## Retained editor edits
+
+Run the four native edit workloads from a desktop session. The full desktop benchmark also includes them. Each workload starts a fresh process with the production two-window host, a 1,000-node editor, a retained preview, the editor example's Latin/Hebrew passage and both bundled faces. Only the editor watches the temporary stylesheet. The benchmark enables `devtools` work counters for this executable. [Probe](editor/main.rs)
+
+```sh
+python benchmarks/run.py --editor-only --backend dx12 --output target/editor-edits.json
+```
+
+`mount` measures startup with a cold renderer through presentation of both windows. `cold` is the first application of the edit after both windows settle. The initial scene's resources are already resident. The probe restores the original state, waits for presentations to settle, and repeats the identical edit for `warm`. Each edit measures time from request to the editor's last presentation for that change. A separate 350 ms observation interval detects peer redraws. File-save latency includes the stylesheet watcher's polling interval. Each timing is a single observation.
+
+| Change in the editor | What the probe exercises | Paragraphs shaped | Taffy passes | CSS compilations | Editor / preview frames |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Text color | Change the class on one paragraph | 0 | 0 | 0 | 1 / 0 |
+| One grapheme | Commit a Hebrew letter and combining mark to the focused textarea, then use Backspace to restore the draft | 1 | 0 | 0 | 1 / 0 |
+| Native resize | Request a change from 420 to 320 logical pixels wide and wait for the actual surface size | 0 | 1 | 0 | 1 / 0 |
+| Stylesheet save | Atomically replace the watched file and observe the new 8 px paragraph padding | 0 | 1 | 1 | 1 / 0 |
+
+These counts held on the Ryzen 5 5600X / RTX 4060 at 1.5× under Windows DX12 and Vulkan for both the first edit and the repeat. Each visit count was **1,000**. The cascade computed styles for **999** nodes and traversed one transparent keyed fragment. Each edit allocated one GPU instance buffer. The first grapheme commit uploaded 2,140 raster bytes and the first resize uploaded 5,101. Both warm repeats reused those glyphs. [DX12 records](results/v0.3-m1-windows-dx12.json) · [Vulkan records](results/v0.3-m1-windows-vulkan.json)
+
+The JSON records the source revision, machine, actual backend, adapter, driver, scale per window, operation and cache state. A revision suffix fingerprints local source changes. Counters are process-wide deltas across each isolated interval, including the CSS compiler's worker thread. Node visits count the style traversal including structural fragments, and restyles count cascade evaluations. Paragraph shapes count calls to the shared paragraph shaper, including editor text. GPU bytes count instance payloads, raster masks, Slug geometry, RGBA images, gradient stops and viewport uniforms at their upload sites. They exclude readbacks, empty attachments and writes made by external producers. Frame counts come from successful native presentations.
+
 ## Cache and latency budgets
 
 Cold calibration on the reference desktop measured 595 ms to first readback, 0.30 ms to mount the static document, and 0.55 ms p95 for CPU scroll updates. Those measurements informed a 1,000 ms startup ceiling. The scroll and dynamic canvas synchronous frame ceilings are 16.7 ms. Each provider has an 8 ms warm GPU ceiling across the zoom range. These values apply to the workloads and machine above.
 
-Silvan retains at most four raster atlas pages totaling 4 MiB and 512 Slug geometries totaling 8 MiB per device. Prepared scenes can hold evicted bindings until their last draw. The CPU font outline LRU contains at most 1,024 glyphs per face. The gradient cache holds up to 64 stop textures, and simultaneous offscreen layer attachments have a 256 MiB budget. Mounted style/layout/paragraph data follow DOM lifetime. The virtual-list workload has ceilings of 52 live nodes and 2 MiB of additional live Rust allocations. Counters distinguish texture payload uploaded, live cache bytes, hits and evictions. The text test forces both providers to evict and reuses the previously prepared bindings to check pixel correctness.
+Silvan retains at most four raster atlas pages totaling 4 MiB and 512 Slug geometries totaling 8 MiB per device. Prepared scenes can hold evicted bindings until their last draw. The font glyph cache holds up to 1,024 entries per face instance, including at most 8 MiB of decoded strike pixels. Retained runs own their pixels independently. Color RGBA and grayscale mask pages share the existing raster atlas budget. Raster upload bytes include all four channels for a color glyph. The gradient cache holds up to 64 stop textures, and simultaneous offscreen layer attachments have a 256 MiB budget. Mounted style/layout/paragraph data follow DOM lifetime. The virtual-list workload has ceilings of 52 live nodes and 2 MiB of additional live Rust allocations. Counters distinguish texture payload uploaded, live cache bytes, hits and evictions. The text test forces both providers to evict and reuses the previously prepared bindings to check pixel correctness.
 
 ## Recorded results
 
@@ -40,6 +61,10 @@ Silvan retains at most four raster atlas pages totaling 4 MiB and 512 Slug geome
 
 The [repeat run](results/windows-dx12.json) passed all checks and recorded 98 measurements. An [earlier run](results/windows-dx12-initial.json) took 1,087 ms to first paint against the same 1,000 ms ceiling. Startup varied between launches. The repeat measured 383 ms inside device creation, pipeline initialization and first scene preparation. See the [release guide](../docs/release.md) for the native backend and source-package checks.
 
+### v0.3.0 candidate repeat
+
+Three sequential DX12 desktop runs on the reference machine passed the reference and structural budgets at revision `5a40aae`. First offscreen readback was 650.32 / 496.23 / 569.79 ms. Warm 4× Slug preparation was 1.300 / 1.028 / 1.276 ms p95. Each native probe observed zero idle submissions. The complete records include all launch conditions and the separate editor measurements. [Candidate results](results/v0.3-release-dx12.json) · [Release gates](../docs/roadmap-v0.3.0.md#dx12-performance)
+
 ### v0.2.0 milestone 3 rendering checks
 
 On 10 December 2026 the [vector and box fixtures](../tests/vector_boxes.rs) passed on Windows with a Ryzen 5 5600X and GeForce RTX 4060 using both Vulkan and DX12. A fresh renderer uploaded six host-encoded SVG layers for the 40-pixel marker. The 80-pixel marker hit the cache for all six layers. Re-preparing and reading the scene at 1× and 2× kept the upload count at six. Both backends passed the gradient, rounded border, image, opacity and transformed control probes at both scales.
@@ -51,3 +76,35 @@ On 10 December 2026 the Windows DX12 [editor and preview](../examples/README.md#
 On the same host, both close orders passed on Ubuntu with Vulkan on X11 under WSLg and on Wayland using an isolated Weston 14 headless compositor. The WSLg Wayland compositor itself intermittently disconnected during these checks. The Linux preference test used a private D-Bus session to check the initial dark preference and subsequent light, unspecified and dark notifications.
 
 On the hosted macOS runner, both surfaces used Metal on the Apple Paravirtual device at 1× scale. The probe recorded one producer device and zero idle submissions. The editor and preview passed both close orders, including presentation after shared-device recreation. [Metal job for the four milestone commits](https://github.com/gantro/silvan/actions/runs/48668280186/job/149587157141)
+
+### Automatic text rendering
+
+The v0.3.0 qualification reuses the 10,000-glyph Inter workload on a Windows 11 machine with a Ryzen 5 5600X and a GeForce RTX 4060. One hundred rows share the same 5-logical-pixel shaped run. Each provider draws the rows at 0°, then at 15°, using scales 0.5×, 1×, 2×, 4× and 8× and returning through the same scales. Each forward pose includes one preparation and draw with empty device caches. A separate device retains caches through the round trip. Each step records its first frame and p95 across five warm frames. GPU times use render-pass timestamps. The JSON records also include CPU preparation, provider counts and milestone 1 resource counters. [DX12 record](results/v0.3-m4-windows-dx12.json) · [Vulkan record](results/v0.3-m4-windows-vulkan.json)
+
+Coverage error is the mean absolute alpha difference in the union of ink pixels, on a 0–255 scale. The reference draws one row at four times the target resolution and area-averages each 4 × 4 block. At 0.25°, the smallest sampled tilt, Slug reduced error from 22.75 to 6.79 at 0.5× and from 29.26 to 10.04 at 2× on both backends. The angular sweep also covers 0.5°, 1°, 2°, 4°, 8°, 22.5° and 45°.
+
+| Backend | Rotation | Zoom | Cold CPU prepare, Raster / Slug (ms) | Warm GPU p95, Raster / Slug (ms) | Coverage error, Raster / Slug | Auto on forward zoom |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| DX12 | 0° | 8× | 2.61 / 1.19 | 0.31 / 22.26 | 5.35 / 2.59 | Raster |
+| DX12 | 15° | 4× | 1.85 / 1.29 | 0.11 / 7.24 | 40.69 / 9.35 | Slug |
+| DX12 | 15° | 8× | 2.25 / 1.51 | 1.57 / 23.32 | 27.13 / 6.24 | Raster |
+| Vulkan | 0° | 8× | 4.21 / 1.30 | 0.10 / 5.78 | 5.35 / 2.59 | Raster |
+| Vulkan | 15° | 4× | 1.58 / 5.05 | 0.04 / 3.15 | 40.69 / 9.35 | Slug |
+| Vulkan | 15° | 8× | 5.35 / 1.20 | 0.12 / 6.29 | 27.13 / 6.24 | Slug |
+
+Auto keeps axis-aligned text on Raster. With both providers available, a fresh run tilted at least 0.25° from a pixel axis uses Slug from 2.5 to 20 physical pixels per em on DX12 and from 2.5 to 40 on Vulkan. Those ceilings are the largest forward steps that met the existing 8 ms warm GPU budget for rotated text on this machine. Once active, Slug holds through small changes in angle until alignment. After switching to Raster, re-entry requires at least 0.25° of tilt and a size at or below half the ceiling. On the DX12 reverse sweep, Auto stayed on Raster at 4× and returned to Slug at 2×. Each warm frame used the expected provider for all 10,000 glyphs and uploaded zero glyph bytes. Across the forward and reverse steps, the highest Auto warm GPU p95 was 6.17 ms on DX12 and 6.09 ms on Vulkan.
+
+Metal and GL use Raster in Auto pending qualification. A single-provider build uses its available provider, and an outline too large for a raster mask can use Slug when compiled in. Embedded color bitmaps use their RGBA strike in either outline mode. The thresholds describe this workload on one GPU. Reproduce the comparisons with `python benchmarks/qualify_text.py --backend dx12 --output target/text-dx12.json` or select `vulkan`.
+
+### Virtualized table memory
+
+The field note index keeps a sort order and reverse index for all 100,000 record keys. Each mounted row has three explicit grid tracks and a measured review cell. The release probe counts requested live Rust heap bytes above a baseline taken after app configuration and font loading. It samples after each of 64 scrolls and display-list constructions, with four sorts and jumps to the selected record. The 530 × 420 logical-pixel viewport fits fourteen 28-pixel data rows below the header. A partly visible row and two overscan rows on either side bring the bound to nineteen.
+
+| Metric | Three fresh Windows processes |
+| --- | ---: |
+| Model and unmounted view | 3,030,025 bytes each |
+| Maximum mounted data rows | 19 each |
+| Maximum live DOM nodes, including the header and structural fragments | 146 each |
+| Maximum sampled retained heap, including the model | 4,645,304 / 4,645,304 / 4,674,904 bytes |
+
+These samples cover CPU-side retained state at 1×. Temporary sort scratch space and GPU resources fall outside the measurement. The single-column list has its own 52-node and 2 MiB budgets. Reproduce the table measurement with `cargo run --release --locked -p silvan --features headless --example release_bench -- --table-memory`. [Machine and run records](results/v0.3-m5-windows-table.json) · [Probe](suite/table.rs)

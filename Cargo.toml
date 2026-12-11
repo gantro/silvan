@@ -13,7 +13,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
@@ -31,29 +31,33 @@ unicode-segmentation = "1.13"
 cssparser = "0.37"
 precomputed-hash = "0.1"
 selectors = "0.38"
-taffy = { version = "0.15.1", default-features = false, features = ["std", "taffy_tree", "block_layout", "flexbox", "grid", "content_size"] }
+taffy = { version = "0.15.1", default-features = false, features = ["std", "taffy_tree", "calc", "block_layout", "flexbox", "grid", "content_size"] }
 proc-macro2 = "1.0.107"
 quote = "1.0.47"
 syn = { version = "2.0.119", features = ["full"] }
 slotmap = "1.1.1"
+fontdb = { version = "0.24", default-features = false, features = ["fs", "memmap"] }
 harfrust = "0.16.2"
+read-fonts = { version = "0.47", default-features = false }
 kurbo = "0.13.1"
 lru = "0.16.4"
 roxmltree = "0.21.2"
 wgpu = { version = "31.0.1", default-features = false, features = ["std", "dx12", "metal", "vulkan", "gles", "wgsl"] }
 winit = "0.30.13"
+rfd = "0.17.2"
+tempfile = "3.27"
 zbus = "5.19.0"
 bytemuck = { version = "1.25.2", features = ["derive"] }
 pollster = "0.2.5"
 png = "0.18.1"
-silvan-schema = { version = "0.1.0", path = "crates/silvan-schema" }
-silvan-macros = { version = "0.1.0", path = "crates/silvan-macros" }
-silvan-compiler = { version = "0.1.0", path = "crates/silvan-compiler" }
-silvan-core = { version = "0.1.0", path = "crates/silvan-core", default-features = false }
-silvan-text = { version = "0.1.0", path = "crates/silvan-text", default-features = false }
-silvan-vector = { version = "0.1.0", path = "crates/silvan-vector", default-features = false }
-silvan-wgpu = { version = "0.1.0", path = "crates/silvan-wgpu", default-features = false }
-silvan-winit = { version = "0.1.0", path = "crates/silvan-winit", default-features = false }
+silvan-schema = { version = "0.3.0", path = "crates/silvan-schema" }
+silvan-macros = { version = "0.3.0", path = "crates/silvan-macros" }
+silvan-compiler = { version = "0.3.0", path = "crates/silvan-compiler" }
+silvan-core = { version = "0.3.0", path = "crates/silvan-core", default-features = false }
+silvan-text = { version = "0.3.0", path = "crates/silvan-text", default-features = false }
+silvan-vector = { version = "0.3.0", path = "crates/silvan-vector", default-features = false }
+silvan-wgpu = { version = "0.3.0", path = "crates/silvan-wgpu", default-features = false }
+silvan-winit = { version = "0.3.0", path = "crates/silvan-winit", default-features = false }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

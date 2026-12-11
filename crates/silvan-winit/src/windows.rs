@@ -1,5 +1,5 @@
 use crate::{
-    SceneEvent, WindowAction,
+    FileDialog, FileSelection, SceneEvent, WindowAction,
     input::DesktopInput,
     scheduler::{FrameScheduler, Wake},
 };
@@ -25,6 +25,7 @@ pub enum InputWindowEvent<M> {
     /// The native window and its system theme are available.
     Opened,
     Message(M),
+    File(FileSelection),
     /// Read system_theme() and theme() on the layout for the preference and effective scheme.
     ThemeChanged,
     Presented,
@@ -36,11 +37,25 @@ pub enum InputWindowEvent<M> {
 
 enum Command<M> {
     Message(M),
+    Pick(FileDialog, Option<std::path::PathBuf>),
+    Picked(FileSelection),
     Close,
+    Resize([u32; 2]),
     Theme(Option<ColorScheme>),
     RecreateDevice,
     #[cfg(feature = "hot-reload")]
     Stylesheet(Result<Arc<silvan_core::Stylesheet>, String>),
+}
+
+/// Last successful presentation for this logical window, including native exposes.
+#[cfg(feature = "devtools")]
+#[derive(Clone, Debug)]
+pub struct Presentation {
+    pub frames: u64,
+    pub at: Instant,
+    pub adapter: Arc<wgpu::AdapterInfo>,
+    pub scale: f64,
+    pub physical_size: [u32; 2],
 }
 enum Event<M> {
     Command(u64, Command<M>),
@@ -62,6 +77,8 @@ pub struct WindowHandle<M: Send + 'static> {
     key: u64,
     open: Arc<AtomicBool>,
     proxy: EventLoopProxy<Event<M>>,
+    #[cfg(feature = "devtools")]
+    presentation: Arc<std::sync::Mutex<Option<Presentation>>>,
 }
 impl<M: Send + 'static> Clone for WindowHandle<M> {
     fn clone(&self) -> Self {
@@ -69,6 +86,8 @@ impl<M: Send + 'static> Clone for WindowHandle<M> {
             key: self.key,
             open: self.open.clone(),
             proxy: self.proxy.clone(),
+            #[cfg(feature = "devtools")]
+            presentation: self.presentation.clone(),
         }
     }
 }
@@ -83,8 +102,20 @@ impl<M: Send + 'static> WindowHandle<M> {
     pub fn send(&self, message: M) -> bool {
         self.command(Command::Message(message))
     }
+    /// Queue a picker owned by this window. At most one picker is shown per window.
+    pub fn pick_file(&self, dialog: FileDialog, suggested: Option<std::path::PathBuf>) -> bool {
+        self.command(Command::Pick(dialog, suggested))
+    }
     pub fn close(&self) -> bool {
         self.command(Command::Close)
+    }
+    /// Request a native content size in logical pixels. The compositor decides the actual size.
+    pub fn request_inner_size(&self, size: [u32; 2]) -> bool {
+        !size.contains(&0) && self.command(Command::Resize(size))
+    }
+    #[cfg(feature = "devtools")]
+    pub fn last_presentation(&self) -> Option<Presentation> {
+        self.presentation.lock().unwrap().clone()
     }
     pub fn set_theme_override(&self, theme: Option<ColorScheme>) -> bool {
         self.command(Command::Theme(theme))
@@ -115,6 +146,18 @@ enum Content<'a, M: Send + 'static> {
 struct Surface {
     gpu: SurfaceRenderer,
     generation: u64,
+    #[cfg(feature = "devtools")]
+    adapter: Arc<wgpu::AdapterInfo>,
+}
+impl Surface {
+    fn new(gpu: SurfaceRenderer, generation: u64) -> Self {
+        Self {
+            #[cfg(feature = "devtools")]
+            adapter: Arc::new(gpu.adapter_info()),
+            gpu,
+            generation,
+        }
+    }
 }
 struct Pane<'a, M: Send + 'static> {
     handle: WindowHandle<M>,
@@ -129,10 +172,16 @@ struct Pane<'a, M: Send + 'static> {
     frames: FrameScheduler,
     changed: bool,
     occluded: bool,
+    picking: bool,
 }
 impl<M: Send + 'static> Drop for Pane<'_, M> {
     fn drop(&mut self) {
         self.handle.open.store(false, Ordering::Release);
+        if self.picking
+            && let Some(window) = &self.native
+        {
+            window.set_visible(false);
+        }
     }
 }
 impl<M: Send + 'static> Pane<'_, M> {
@@ -316,6 +365,8 @@ impl<'a, M: Send + 'static> InputWindows<'a, M> {
             key: self.app.panes.len() as u64,
             open: Arc::new(AtomicBool::new(true)),
             proxy: self.events.create_proxy(),
+            #[cfg(feature = "devtools")]
+            presentation: Default::default(),
         };
         self.app.panes.push(Pane {
             handle: handle.clone(),
@@ -327,6 +378,7 @@ impl<'a, M: Send + 'static> InputWindows<'a, M> {
             native: None,
             frames: Default::default(),
             occluded: false,
+            picking: false,
             changed: false,
             #[cfg(feature = "accessibility")]
             adapter: None,
@@ -423,10 +475,7 @@ impl<M: Send + 'static> Desktop<'_, M> {
         let window = pane.native.as_ref().unwrap();
         for other in self.panes.iter().filter_map(|p| p.surface.as_ref()) {
             if let Some(gpu) = other.gpu.try_shared_surface(window.clone(), &pane.scene)? {
-                return Ok(Surface {
-                    gpu,
-                    generation: other.generation,
-                });
+                return Ok(Surface::new(gpu, other.generation));
             }
         }
         let instance =
@@ -441,7 +490,7 @@ impl<M: Send + 'static> Desktop<'_, M> {
         gpu.on_device_lost(move || {
             let _ = proxy.send_event(Event::Lost(generation));
         })?;
-        Ok(Surface { gpu, generation })
+        Ok(Surface::new(gpu, generation))
     }
     fn draw(&mut self, events: &ActiveEventLoop, i: usize) -> Result<bool, RenderError> {
         let pane = &mut self.panes[i];
@@ -466,9 +515,20 @@ impl<M: Send + 'static> Desktop<'_, M> {
             window.pre_present_notify()
         })? {
             FrameStatus::Presented => {
+                #[cfg(feature = "devtools")]
+                {
+                    let mut last = pane.handle.presentation.lock().unwrap();
+                    *last = Some(Presentation {
+                        frames: last.as_ref().map_or(1, |p| p.frames + 1),
+                        at: Instant::now(),
+                        adapter: s.adapter.clone(),
+                        scale: window.scale_factor(),
+                        physical_size: size.into(),
+                    });
+                }
                 let mut action = pane.notify(InputWindowEvent::Presented)?;
                 if let Content::Input(input, _) = &mut pane.content
-                    && input.view.layout.advance_animations()
+                    && input.view.advance_animations()?
                     && matches!(action, WindowAction::Keep)
                 {
                     action = WindowAction::Replace(input.scene());
@@ -501,6 +561,12 @@ impl<M: Send + 'static> Desktop<'_, M> {
             a.process_event(w, event);
         }
         let action = match &mut p.content {
+            Content::Input(_, _) if let Some(file) = FileSelection::from_window_event(event) => {
+                if p.picking {
+                    return Ok(true);
+                }
+                p.notify(InputWindowEvent::File(file))?
+            }
             Content::Input(input, _) => input.dispatch(w, event)?,
             Content::Scene(f) => f(SceneEvent::Window(event), w.scale_factor()),
         };
@@ -529,11 +595,45 @@ impl<M: Send + 'static> Desktop<'_, M> {
     fn command(&mut self, i: usize, c: Command<M>) -> Result<bool, RenderError> {
         let p = &mut self.panes[i];
         match c {
+            Command::Pick(dialog, suggested) => {
+                if p.picking {
+                    return Ok(true);
+                }
+                if let Some(window) = &p.native {
+                    p.picking = true;
+                    let handle = p.handle.clone();
+                    crate::files::show(
+                        window.clone(),
+                        dialog,
+                        suggested.as_deref(),
+                        move |selection| {
+                            handle.command(Command::Picked(selection));
+                        },
+                    );
+                    Ok(true)
+                } else {
+                    let action =
+                        p.notify(InputWindowEvent::File(FileSelection { dialog, path: None }))?;
+                    p.apply(action)
+                }
+            }
+            Command::Picked(selection) => {
+                p.picking = false;
+                let action = p.notify(InputWindowEvent::File(selection))?;
+                p.apply(action)
+            }
             Command::Message(m) => {
                 let action = p.notify(InputWindowEvent::Message(m))?;
                 p.apply(action)
             }
             Command::Close => Ok(false),
+            Command::Resize(size) => {
+                p.size = size;
+                if let Some(window) = &p.native {
+                    let _ = window.request_inner_size(LogicalSize::new(size[0], size[1]));
+                }
+                Ok(true)
+            }
             Command::Theme(value) => p.theme(ThemeSource::Application, value),
             Command::RecreateDevice => {
                 if let Some(s) = &p.surface {
