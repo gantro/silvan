@@ -105,8 +105,37 @@ impl Hash for Outline {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextRenderMode {
+    /// Use the available outline provider. With both enabled, apply the
+    /// qualified size and orientation policy during device preparation.
+    Auto,
     Raster,
     Slug,
+}
+
+/// A decoded straight-alpha sRGB strike and its baseline-relative box in ems.
+#[derive(Clone, Debug)]
+pub struct GlyphBitmap(Arc<(crate::Image, Rect)>);
+impl GlyphBitmap {
+    pub fn new(image: crate::Image, bounds: Rect) -> Self {
+        Self(Arc::new((image, bounds)))
+    }
+    pub fn image(&self) -> &crate::Image {
+        &self.0.0
+    }
+    pub fn bounds(&self) -> Rect {
+        self.0.1
+    }
+}
+impl PartialEq for GlyphBitmap {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for GlyphBitmap {}
+impl Hash for GlyphBitmap {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state);
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -119,6 +148,8 @@ pub struct PositionedGlyph {
     pub advance: [f32; 2],
     /// Unscaled geometry in em units. Spacing glyphs have no ink.
     pub outline: Option<Outline>,
+    /// Embedded strike in its original colors, positioned from the same origin.
+    pub bitmap: Option<GlyphBitmap>,
 }
 
 /// Identity of the registered font face, shared by all its variation instances.

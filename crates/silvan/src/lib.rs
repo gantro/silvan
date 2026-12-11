@@ -135,7 +135,9 @@ macro_rules! svg_file { ($path:literal) => { $crate::__private::expand_svg_file!
 
 pub use silvan_schema::FaceId;
 pub use silvan_schema::{Color, DisplayList, Image, PaintCommand, Rect};
-pub use silvan_schema::{FillRule, GlyphRun, Outline, PositionedGlyph, TextRenderMode};
+pub use silvan_schema::{
+    FillRule, GlyphBitmap, GlyphRun, Outline, PositionedGlyph, TextRenderMode,
+};
 pub use silvan_text::{Font, FontRegistry, FontRequest, FontStyle};
 #[cfg(feature = "canvas")]
 pub mod canvas {

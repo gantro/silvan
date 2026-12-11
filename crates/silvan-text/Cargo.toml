@@ -9,15 +9,19 @@ repository.workspace = true
 readme.workspace = true
 
 [features]
-raster-text = []
+system-fonts = ["dep:fontdb"]
+raster-text = ["dep:png"]
 slug = []
 
 [dependencies]
+fontdb = { workspace = true, optional = true }
+png = { workspace = true, optional = true }
 unicode-bidi.workspace = true
 unicode-linebreak.workspace = true
 unicode-script.workspace = true
 unicode-segmentation.workspace = true
 harfrust.workspace = true
+read-fonts.workspace = true
 kurbo.workspace = true
 lru.workspace = true
 silvan-schema.workspace = true

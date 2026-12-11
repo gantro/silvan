@@ -4,6 +4,7 @@
 | --- | --- | --- |
 | `fonts/InterVariable.ttf` | Unmodified Inter Variable fixture from `cosmic-text` 0.19.0. Copyright 2020 The Inter Project Authors. | SIL Open Font License 1.1. Keep [the complete notice](fonts/Inter-LICENSE) with distributions embedding the font. |
 | `fonts/NotoSansHebrew.ttf` | Unmodified Noto Sans Hebrew from the same pinned archive. | SIL Open Font License 1.1. [Complete notice](fonts/NotoSans-LICENSE) |
+| `fonts/SilvanColorTile.ttf` | Original two-color sbix/PNG fixture. Rebuild with [the fixture generator](../tools/make_bitmap_fixture.py). | [MIT](../LICENSE) |
 | `leaf.svg` | Original Silvan leaf artwork in the Text Rendering commit. | [MIT](../LICENSE) |
 
 The source package contains the fonts, their notices and the leaf icon. The library crates embed their own WGSL paint shaders and control stylesheet. The contour field, rosette and overprint are generated from Silvan code. The Slug encoder and WGSL coverage shader entered the repository as Rust and WGSL sources. The release carries no reference implementation archive or third-party shader file.

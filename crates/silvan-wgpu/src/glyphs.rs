@@ -45,6 +45,7 @@ impl GlyphResources {
         run: &GlyphRun,
         baseline: [f32; 2],
         mode: TextRenderMode,
+        _automatic: bool,
         scale: f32,
         mut emit: impl FnMut(Rect, Sample) -> Result<(), RenderError>,
     ) -> Result<(), RenderError> {
@@ -56,36 +57,56 @@ impl GlyphResources {
         {
             return Err("invalid text baseline, size or device scale".into());
         }
-        let outlines = run.glyphs.iter().filter_map(|g| {
-            Some((
-                g.outline.as_ref()?,
-                [baseline[0] + g.origin[0], baseline[1] + g.origin[1]],
-            ))
-        });
-        match mode {
-            #[cfg(feature = "raster-text")]
-            TextRenderMode::Raster => {
-                for (path, origin) in outlines {
-                    let (rect, sample) = self.raster(path, run.size, origin, scale)?;
-                    emit(rect, sample)?;
+        let mode = match mode {
+            TextRenderMode::Auto if cfg!(feature = "raster-text") => TextRenderMode::Raster,
+            TextRenderMode::Auto => TextRenderMode::Slug,
+            explicit => explicit,
+        };
+        if (mode == TextRenderMode::Raster && !cfg!(feature = "raster-text"))
+            || (mode == TextRenderMode::Slug && !cfg!(feature = "slug"))
+        {
+            return Err(format!("requested {mode:?} text provider is disabled").into());
+        }
+        for g in &run.glyphs {
+            let origin = [baseline[0] + g.origin[0], baseline[1] + g.origin[1]];
+            let destination = |b: Rect| {
+                Rect::new(
+                    origin[0] + b.x * run.size,
+                    origin[1] + b.y * run.size,
+                    b.width * run.size,
+                    b.height * run.size,
+                )
+            };
+            if let Some(bitmap) = &g.bitmap {
+                #[cfg(feature = "raster-text")]
+                {
+                    emit(destination(bitmap.bounds()), self.bitmap(bitmap)?)?;
+                    continue;
+                }
+                #[cfg(not(feature = "raster-text"))]
+                if g.outline.is_none() {
+                    let _ = bitmap;
+                    return Err("bitmap glyph requires raster-text".into());
                 }
             }
-            #[cfg(feature = "slug")]
-            TextRenderMode::Slug => {
-                for (path, origin) in outlines {
-                    let b = path.bounds();
-                    let rect = Rect::new(
-                        origin[0] + b.x * run.size,
-                        origin[1] + b.y * run.size,
-                        b.width * run.size,
-                        b.height * run.size,
-                    );
-                    emit(rect, self.slug(path)?)?;
+            let Some(path) = g.outline.as_ref() else {
+                continue;
+            };
+            match mode {
+                #[cfg(feature = "raster-text")]
+                TextRenderMode::Raster => {
+                    match self.raster(path, run.size, origin, scale) {
+                        Ok((rect, sample)) => emit(rect, sample)?,
+                        // A mask can exceed the atlas limit at large sizes. The
+                        // retained outline remains drawable at the requested scale.
+                        #[cfg(feature = "slug")]
+                        Err(_) if _automatic => emit(destination(path.bounds()), self.slug(path)?)?,
+                        Err(error) => return Err(error),
+                    }
                 }
-            }
-            #[cfg(not(all(feature = "raster-text", feature = "slug")))]
-            disabled => {
-                return Err(format!("requested {disabled:?} text provider is disabled").into());
+                #[cfg(feature = "slug")]
+                TextRenderMode::Slug => emit(destination(path.bounds()), self.slug(path)?)?,
+                _ => unreachable!("provider resolved before glyph preparation"),
             }
         }
         Ok(())
@@ -178,57 +199,113 @@ impl GlyphResources {
         let snapped = origin.map(|p| (p * scale * 4.0).round() * 0.25);
         let baseline = snapped.map(f32::floor);
         let phase = snapped.map(|p| ((p - p.floor()) * 4.0) as u8);
-        let key = RasterKey {
+        let key = RasterKey::Mask {
             outline: outline.clone(),
             ppem: ppem.to_bits(),
             phase,
         };
+        let (slot, sample) = if let Some(hit) = self.cached(&key) {
+            hit
+        } else {
+            let mask = silvan_text::rasterize(outline, ppem, phase)?;
+            self.upload(key, mask.size, mask.bearing, &mask.coverage)?
+        };
+        Ok((
+            Rect::new(
+                (baseline[0] + slot.bearing[0]) / scale,
+                (baseline[1] + slot.bearing[1]) / scale,
+                slot.size[0] as f32 / scale,
+                slot.size[1] as f32 / scale,
+            ),
+            sample,
+        ))
+    }
+
+    #[cfg(feature = "raster-text")]
+    fn bitmap(&mut self, bitmap: &silvan_schema::GlyphBitmap) -> Result<Sample, RenderError> {
+        let key = RasterKey::Color(bitmap.clone());
+        if let Some((_, hit)) = self.cached(&key) {
+            return Ok(hit);
+        }
+        let image = bitmap.image();
+        Ok(self.upload(key, image.size(), [0.; 2], image.pixels())?.1)
+    }
+    #[cfg(feature = "raster-text")]
+    fn cached(&mut self, key: &RasterKey) -> Option<(Slot, Sample)> {
         for page in self.pages.iter().rev() {
-            if let Some(slot) = page.glyphs.get(&key) {
+            if let Some(slot) = page.glyphs.get(key) {
                 self.stats.raster_hits += 1;
-                return Ok(page.draw(slot, baseline, scale));
+                return Some((*slot, page.sample(slot)));
             }
         }
-        let mask = silvan_text::rasterize(outline, ppem, phase)?;
-        let [w, h] = mask.size;
-        let position = self.pages.back_mut().and_then(|page| page.allocate(w, h));
-        let xy = match position {
-            Some(pos) => pos,
-            None => {
-                let side = 512.max(w).max(h);
-                let mut desc = crate::renderer::texture_desc(
-                    "Silvan grayscale atlas",
-                    [side, side],
-                    wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                );
-                desc.format = wgpu::TextureFormat::R8Unorm;
-                let texture = self.device.create_texture(&desc);
-                let binding = self.binding(&texture);
-                // Evict whole pages. Prepared batches keep their old texture alive;
-                // coordinates in a live batch can never alias a recycled slot.
-                let bytes = side as usize * side as usize;
-                // Each individual mask fits in 2048 squared R8 texels.
-                while self.pages.len() >= 4 || self.stats.raster_bytes + bytes > 4 * 1024 * 1024 {
-                    let old = self.pages.pop_front().expect("nonempty atlas");
-                    self.stats.raster_bytes -= old.side as usize * old.side as usize;
-                    self.stats.atlas_evictions += 1;
-                }
-                let mut page = AtlasPage {
-                    side,
-                    texture,
-                    binding,
-                    glyphs: HashMap::new(),
-                    x: 0,
-                    y: 0,
-                    row: 0,
-                };
-                let pos = page.allocate(w, h).expect("new page fits glyph");
-                self.pages.push_back(page);
-                self.stats.raster_bytes += bytes;
-                pos
-            }
+        None
+    }
+    #[cfg(feature = "raster-text")]
+    fn upload(
+        &mut self,
+        key: RasterKey,
+        [w, h]: [u32; 2],
+        bearing: [f32; 2],
+        pixels: &[u8],
+    ) -> Result<(Slot, Sample), RenderError> {
+        let channels = if matches!(key, RasterKey::Color(_)) {
+            4
+        } else {
+            1
         };
-        let page = self.pages.back_mut().unwrap();
+        let side = 512.max(w).max(h);
+        let bytes = u64::from(side)
+            .saturating_pow(2)
+            .saturating_mul(u64::from(channels));
+        const BUDGET: usize = 4 * 1024 * 1024;
+        if bytes > BUDGET as u64 || w == 0 || h == 0 {
+            return Err("glyph exceeds raster atlas budget".into());
+        }
+        let bytes = bytes as usize;
+        let existing = self
+            .pages
+            .iter_mut()
+            .enumerate()
+            .rev()
+            .filter(|(_, p)| p.channels == channels)
+            .find_map(|(i, p)| Some((i, p.allocate(w, h)?)));
+        let (index, xy) = if let Some(slot) = existing {
+            slot
+        } else {
+            let mut desc = crate::renderer::texture_desc(
+                "Silvan glyph atlas",
+                [side, side],
+                wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            );
+            desc.format = if channels == 4 {
+                crate::renderer::SRGB
+            } else {
+                wgpu::TextureFormat::R8Unorm
+            };
+            let texture = self.device.create_texture(&desc);
+            let binding = self.binding(&texture);
+            while self.pages.len() >= 4 || self.stats.raster_bytes + bytes > BUDGET {
+                let old = self.pages.pop_front().expect("nonempty atlas");
+                self.stats.raster_bytes -=
+                    old.side as usize * old.side as usize * old.channels as usize;
+                self.stats.atlas_evictions += 1;
+            }
+            let mut page = AtlasPage {
+                side,
+                channels,
+                texture,
+                binding,
+                glyphs: HashMap::new(),
+                x: 0,
+                y: 0,
+                row: 0,
+            };
+            let xy = page.allocate(w, h).expect("new page fits glyph");
+            self.pages.push_back(page);
+            self.stats.raster_bytes += bytes;
+            (self.pages.len() - 1, xy)
+        };
+        let page = &mut self.pages[index];
         let mut dest = page.texture.as_image_copy();
         dest.origin = wgpu::Origin3d {
             x: xy[0],
@@ -237,10 +314,10 @@ impl GlyphResources {
         };
         self.queue.write_texture(
             dest,
-            &mask.coverage,
+            pixels,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(w),
+                bytes_per_row: Some(w * channels),
                 rows_per_image: None,
             },
             wgpu::Extent3d {
@@ -251,26 +328,30 @@ impl GlyphResources {
         );
         let slot = Slot {
             xy,
-            size: mask.size,
-            bearing: mask.bearing,
+            size: [w, h],
+            bearing,
         };
-        let draw = page.draw(&slot, baseline, scale);
+        let sample = page.sample(&slot);
         page.glyphs.insert(key, slot);
         self.stats.raster_uploads += 1;
-        silvan_schema::profile::Counter::RasterBytes.add(mask.coverage.len() as u64);
-        self.stats.upload_bytes += u64::from(w) * u64::from(h);
-        Ok(draw)
+        silvan_schema::profile::Counter::RasterBytes.add(pixels.len() as u64);
+        self.stats.upload_bytes += pixels.len() as u64;
+        Ok((slot, sample))
     }
 }
 
 #[cfg(feature = "raster-text")]
 #[derive(Hash, PartialEq, Eq)]
-struct RasterKey {
-    outline: Outline,
-    ppem: u32,
-    phase: [u8; 2],
+enum RasterKey {
+    Color(silvan_schema::GlyphBitmap),
+    Mask {
+        outline: Outline,
+        ppem: u32,
+        phase: [u8; 2],
+    },
 }
 #[cfg(feature = "raster-text")]
+#[derive(Clone, Copy)]
 struct Slot {
     xy: [u32; 2],
     size: [u32; 2],
@@ -278,6 +359,7 @@ struct Slot {
 }
 #[cfg(feature = "raster-text")]
 struct AtlasPage {
+    channels: u32,
     side: u32,
     texture: wgpu::Texture,
     binding: wgpu::BindGroup,
@@ -306,16 +388,15 @@ impl AtlasPage {
         self.row = if wrap { h } else { self.row.max(h) };
         Some([x, y])
     }
-    fn draw(&self, slot: &Slot, baseline: [f32; 2], scale: f32) -> (Rect, Sample) {
+    fn sample(&self, slot: &Slot) -> Sample {
         let [w, h] = slot.size.map(|x| x as f32);
-        let rect = Rect::new(
-            (baseline[0] + slot.bearing[0]) / scale,
-            (baseline[1] + slot.bearing[1]) / scale,
-            w / scale,
-            h / scale,
-        );
-        let mut sample = Sample::new(crate::renderer::Kind::Raster, self.binding.clone());
+        let kind = if self.channels == 4 {
+            crate::renderer::Kind::Image
+        } else {
+            crate::renderer::Kind::Raster
+        };
+        let mut sample = Sample::new(kind, self.binding.clone());
         sample.uv = [slot.xy[0] as f32, slot.xy[1] as f32, w, h].map(|v| v / self.side as f32);
-        (rect, sample)
+        sample
     }
 }

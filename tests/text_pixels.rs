@@ -252,3 +252,58 @@ fn cubic_svg_coverage_tracks_area_across_scales()
     assert_eq!(gpu.glyph_cache_stats().slug_uploads, 1);
     Ok(())
 }
+
+#[test]
+fn embedded_color_survives_eviction_and_device_recreation_in_all_modes() -> silvan::Result<()> {
+    let mut font = Font::from_bytes(
+        include_bytes!("../assets/fonts/SilvanColorTile.ttf").to_vec(),
+        0,
+    )?;
+    let run = Arc::new(font.shape("A\u{e042}A", 16.)?);
+    let scene = |mode| DisplayList {
+        clear: Color([0; 4]),
+        commands: vec![PaintCommand::DrawGlyphRun {
+            run: run.clone(),
+            baseline: [2., 18.],
+            mode,
+            color: Color([0, 200, 0, 255]),
+        }],
+    };
+    let pixel = |p: &[u8], x: usize, y: usize| -> [u8; 4] {
+        p[(y * 64 + x) * 4..(y * 64 + x + 1) * 4]
+            .try_into()
+            .unwrap()
+    };
+    for mode in [
+        TextRenderMode::Raster,
+        TextRenderMode::Slug,
+        TextRenderMode::Auto,
+    ] {
+        let initial = scene(mode);
+        let mut gpu = OffscreenRenderer::new(&initial)?;
+        let first = gpu.render(64, 24, 1.)?;
+        assert_eq!(pixel(&first, 16, 10), [255, 64, 32, 255]);
+        assert_eq!(pixel(&first, 24, 10), [32, 128, 255, 255]);
+        assert_eq!(pixel(&first, 7, 14), [0, 200, 0, 255]);
+        let mut crowded = initial.clone();
+        // Draw large masks after the retained color tile, forcing its RGBA page out.
+        for n in 0..8 {
+            crowded.commands.push(PaintCommand::DrawGlyphRun {
+                run: Arc::new(font.shape("A", 1100. + n as f32)?),
+                baseline: [100., 1100.],
+                color: Color([255; 4]),
+                mode: TextRenderMode::Raster,
+            });
+        }
+        gpu.set_scene(&crowded)?;
+        let before = gpu.glyph_cache_stats();
+        assert!(before.atlas_evictions > 0);
+        assert_eq!(gpu.render(64, 24, 1.)?, first);
+        gpu.set_scene(&initial)?;
+        assert!(gpu.glyph_cache_stats().raster_uploads > before.raster_uploads);
+        assert_eq!(gpu.render(64, 24, 1.)?, first);
+        drop(gpu);
+        assert_eq!(OffscreenRenderer::new(&initial)?.render(64, 24, 1.)?, first);
+    }
+    Ok(())
+}

@@ -44,6 +44,12 @@ class WorkspaceBoundaries(unittest.TestCase):
         self.assertIn("silvan-wgpu", target)
         self.assertTrue(target.isdisjoint({"winit", "silvan-winit"}))
 
+    def test_system_fonts_are_opt_in_and_window_independent(self):
+        self.assertNotIn("fontdb", packages("silvan", "--no-default-features"))
+        target = packages("silvan", "--no-default-features", "--features", "system-fonts")
+        self.assertIn("fontdb", target)
+        self.assertTrue(target.isdisjoint({"winit", "silvan-winit", "silvan-wgpu"}))
+
     def test_runtime_loading_opts_in_to_compiler_without_windows(self):
         for feature in ("runtime-html", "hot-reload"):
             with self.subTest(feature=feature):

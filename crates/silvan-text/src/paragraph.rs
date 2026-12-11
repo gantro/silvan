@@ -127,7 +127,7 @@ impl ShapedParagraph {
         let mut script = Script::Common;
         for (i, g) in text.grapheme_indices(true) {
             let span = boundaries.partition_point(|&end| end <= i);
-            let (face, missing) = fonts.resolve(&candidates[span], g);
+            let (face, missing) = fonts.resolve(&candidates[span], &spans[span].style.font, g);
             let hard_break = matches!(
                 g,
                 "\n" | "\r" | "\r\n" | "\u{b}" | "\u{c}" | "\u{85}" | "\u{2028}" | "\u{2029}"
@@ -190,7 +190,7 @@ impl ShapedParagraph {
             && let Some(span) = spans.first()
             && span.style.size > 0.
         {
-            let (face, _) = fonts.resolve(&candidates[0], "…");
+            let (face, _) = fonts.resolve(&candidates[0], &spans[0].style.font, "…");
             Some(Arc::new(
                 fonts
                     .instance(face, span.style.font.weight)

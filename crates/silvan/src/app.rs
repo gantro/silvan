@@ -36,11 +36,7 @@ impl Default for App<'_> {
             #[cfg(feature = "hot-reload")]
             watch: None,
             font: None,
-            mode: if cfg!(all(feature = "slug", not(feature = "raster-text"))) {
-                TextRenderMode::Slug
-            } else {
-                TextRenderMode::Raster
-            },
+            mode: TextRenderMode::Auto,
             sheets: Vec::new(),
             assets: HashMap::new(),
         }

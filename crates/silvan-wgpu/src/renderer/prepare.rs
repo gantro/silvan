@@ -53,6 +53,10 @@ impl Brush {
     }
 }
 struct Plan {
+    #[cfg(all(feature = "raster-text", feature = "slug"))]
+    auto_modes: Vec<(std::sync::Weak<silvan_schema::GlyphRun>, TextRenderMode)>,
+    #[cfg(all(feature = "raster-text", feature = "slug"))]
+    auto_count: usize,
     scale: f32,
     instances: Vec<Instance>,
     segments: Vec<Segment>,
@@ -60,6 +64,45 @@ struct Plan {
     raster: bool,
 }
 impl Plan {
+    #[cfg(all(feature = "raster-text", feature = "slug"))]
+    fn auto_mode(
+        &mut self,
+        run: &Arc<silvan_schema::GlyphRun>,
+        transform: Affine,
+        ppem: f32,
+        max_ppem: f32,
+    ) -> TextRenderMode {
+        let (index, owner) = (self.auto_count, Arc::downgrade(run));
+        self.auto_count += 1;
+        let last = self
+            .auto_modes
+            .get(index)
+            .filter(|(old, _)| old.ptr_eq(&owner))
+            .map(|(_, mode)| *mode);
+        let [a, b, c, d, _, _] = transform.as_coeffs();
+        // Deviation of either transformed basis vector from its nearest pixel axis.
+        let tilt = |x: f64, y: f64| x.abs().min(y.abs()).atan2(x.abs().max(y.abs()));
+        let angle = tilt(a, b).max(tilt(c, d)).to_degrees();
+        // On reversal, re-enter at the next lower measured zoom step. Near
+        // alignment, hold Slug until the transform reaches a pixel axis.
+        let ceiling = if last == Some(TextRenderMode::Raster) {
+            max_ppem / 2.
+        } else {
+            max_ppem
+        };
+        let tilted = angle >= 0.25 || (angle > 1e-6 && last == Some(TextRenderMode::Slug));
+        let mode = if tilted && (2.5..=ceiling).contains(&ppem) {
+            TextRenderMode::Slug
+        } else {
+            TextRenderMode::Raster
+        };
+        if index == self.auto_modes.len() {
+            self.auto_modes.push((owner, mode));
+        } else {
+            self.auto_modes[index] = (owner, mode);
+        }
+        mode
+    }
     fn level(&self) -> usize {
         self.segments.last().unwrap().level
     }
@@ -122,8 +165,13 @@ impl Renderer {
         &mut self,
         scene: &DisplayList,
         scale: f32,
+        _previous: Option<&PreparedScene>,
     ) -> Result<PreparedScene, RenderError> {
         let mut plan = Plan {
+            #[cfg(all(feature = "raster-text", feature = "slug"))]
+            auto_modes: _previous.map_or_else(Vec::new, |s| s.auto_modes.clone()),
+            #[cfg(all(feature = "raster-text", feature = "slug"))]
+            auto_count: 0,
             scale,
             instances: vec![],
             segments: vec![Segment {
@@ -155,7 +203,11 @@ impl Renderer {
         silvan_schema::profile::Counter::InstanceAllocations.add(1);
         silvan_schema::profile::Counter::InstanceBytes.add(bytes.len() as u64);
         let [r, g, b, a] = linear(scene.clear).map(f64::from);
+        #[cfg(all(feature = "raster-text", feature = "slug"))]
+        plan.auto_modes.truncate(plan.auto_count);
         Ok(PreparedScene {
+            #[cfg(all(feature = "raster-text", feature = "slug"))]
+            auto_modes: plan.auto_modes,
             clear: wgpu::Color {
                 r: r * a,
                 g: g * a,
@@ -501,13 +553,36 @@ impl Renderer {
                     mode,
                 } => {
                     let brush = Brush::solid(*color);
-                    plan.raster |= *mode == TextRenderMode::Raster;
+                    let color_glyph = Brush::solid(Color([255, 255, 255, color.0[3]]));
+                    plan.raster |= cfg!(feature = "raster-text")
+                        && matches!(mode, TextRenderMode::Auto | TextRenderMode::Raster);
                     let [a, b, c, d, _, _] = ctx.transform.as_coeffs();
                     let effective = plan.scale * a.hypot(b).max(c.hypot(d)) as f32;
-                    self.glyphs
-                        .prepare_run(run, *baseline, *mode, effective, |rect, sample| {
-                            plan.emit(ctx, rect, sample, &brush)
-                        })?;
+                    let requested = *mode;
+                    #[cfg(all(feature = "raster-text", feature = "slug"))]
+                    let requested = if requested == TextRenderMode::Auto {
+                        self.auto_slug_max_ppem
+                            .map_or(TextRenderMode::Raster, |max| {
+                                plan.auto_mode(run, ctx.transform, effective * run.size, max)
+                            })
+                    } else {
+                        requested
+                    };
+                    self.glyphs.prepare_run(
+                        run,
+                        *baseline,
+                        requested,
+                        *mode == TextRenderMode::Auto,
+                        effective,
+                        |rect, sample| {
+                            let ink = if sample.kind == Kind::Image {
+                                &color_glyph
+                            } else {
+                                &brush
+                            };
+                            plan.emit(ctx, rect, sample, ink)
+                        },
+                    )?;
                 }
                 #[cfg(not(any(feature = "slug", feature = "raster-text")))]
                 PaintCommand::DrawGlyphRun { .. } => {

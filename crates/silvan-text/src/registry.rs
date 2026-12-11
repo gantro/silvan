@@ -1,8 +1,11 @@
 use crate::Font;
+#[cfg(feature = "system-fonts")]
+mod system;
+
 use silvan_schema::FaceId;
 use std::collections::HashMap;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum FontStyle {
     #[default]
     Normal,
@@ -10,7 +13,7 @@ pub enum FontStyle {
     Oblique,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FontRequest {
     pub families: Vec<String>,
     pub weight: u16,
@@ -31,11 +34,14 @@ struct Face {
     weight: u16,
     style: FontStyle,
     font: Font,
+    discovered: bool,
 }
 
 /// Explicit application fonts. Unnamed fallback families are tried in registration order.
 pub struct FontRegistry {
     faces: Vec<Face>,
+    #[cfg(feature = "system-fonts")]
+    system: Option<system::SystemFonts>,
     instances: HashMap<(usize, u16), Font>,
 }
 impl From<Font> for FontRegistry {
@@ -47,10 +53,20 @@ impl FontRegistry {
     pub fn new(family: impl Into<String>, font: Font) -> Self {
         let mut registry = Self {
             faces: vec![],
+            #[cfg(feature = "system-fonts")]
+            system: None,
             instances: HashMap::new(),
         };
         registry.register(family, 400, FontStyle::Normal, font);
         registry
+    }
+    /// Append installed desktop faces as the last fallback tier. Explicit faces
+    /// always have priority. The installed catalog is a snapshot per registry.
+    #[cfg(feature = "system-fonts")]
+    pub fn discover_system_fonts(&mut self) -> usize {
+        self.system
+            .get_or_insert_with(system::SystemFonts::discover)
+            .len()
     }
     pub fn register(
         &mut self,
@@ -65,11 +81,14 @@ impl FontRegistry {
             weight,
             style,
             font,
+            discovered: false,
         });
         id
     }
     pub(crate) fn candidates(&self, request: &FontRequest) -> Vec<usize> {
-        let mut order: Vec<_> = (0..self.faces.len()).collect();
+        let mut order: Vec<_> = (0..self.faces.len())
+            .filter(|&i| !self.faces[i].discovered)
+            .collect();
         order.sort_by_key(|&i| {
             let face = &self.faces[i];
             let family = request
@@ -81,40 +100,28 @@ impl FontRegistry {
                         + self
                             .faces
                             .iter()
-                            .position(|f| f.family == face.family)
+                            .position(|f| !f.discovered && f.family == face.family)
                             .unwrap()
                 });
-            let style = match (request.style, face.style) {
-                (a, b) if a == b => 0,
-                (_, FontStyle::Oblique) | (FontStyle::Oblique, FontStyle::Italic) => 1,
-                _ => 2,
-            };
-            // CSS Fonts weight search prefers 500 over a lighter face for a 400 request.
-            let (w, target) = (face.weight, request.weight);
-            let rank = if target < 400 {
-                (u8::from(w > target), w.abs_diff(target))
-            } else if target > 500 {
-                (u8::from(w < target), w.abs_diff(target))
-            } else {
-                (
-                    if (target..=500).contains(&w) {
-                        0
-                    } else if w < target {
-                        1
-                    } else {
-                        2
-                    },
-                    w.abs_diff(target),
-                )
-            };
-            (family, style, rank)
+            (family, face_rank(request, face.style, face.weight))
         });
         order
     }
-    pub(crate) fn resolve(&self, order: &[usize], cluster: &str) -> (usize, bool) {
+    pub(crate) fn resolve(
+        &mut self,
+        order: &[usize],
+        _request: &FontRequest,
+        cluster: &str,
+    ) -> (usize, bool) {
         if let Some(&i) = order.iter().find(|&&i| self.faces[i].font.covers(cluster)) {
             (i, false)
         } else {
+            #[cfg(feature = "system-fonts")]
+            if let Some(system) = &mut self.system
+                && let Some(index) = system.resolve(&mut self.faces, _request, cluster)
+            {
+                return (index, false);
+            }
             (order[0], true)
         }
     }
@@ -125,4 +132,31 @@ impl FontRegistry {
                 .with_variations(&[(*b"wght", f32::from(weight))])
         })
     }
+}
+
+fn face_rank(request: &FontRequest, style: FontStyle, weight: u16) -> (u8, (u8, u16)) {
+    let style = match (request.style, style) {
+        (a, b) if a == b => 0,
+        (_, FontStyle::Oblique) | (FontStyle::Oblique, FontStyle::Italic) => 1,
+        _ => 2,
+    };
+    // CSS Fonts weight search prefers 500 over a lighter face for a 400 request.
+    let (w, target) = (weight, request.weight);
+    let rank = if target < 400 {
+        (u8::from(w > target), w.abs_diff(target))
+    } else if target > 500 {
+        (u8::from(w < target), w.abs_diff(target))
+    } else {
+        (
+            if (target..=500).contains(&w) {
+                0
+            } else if w < target {
+                1
+            } else {
+                2
+            },
+            w.abs_diff(target),
+        )
+    };
+    (style, rank)
 }

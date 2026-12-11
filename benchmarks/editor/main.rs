@@ -87,7 +87,12 @@ fn settled(
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    Err("timed out waiting for two settled windows at the requested size".into())
+    let observed = handles.each_ref().map(|window| {
+        window
+            .last_presentation()
+            .map(|p| (p.frames, p.physical_size, p.scale))
+    });
+    Err(format!("timed out waiting for two settled windows after editor frame {after}, requested width {target_width:?}, last presentations {observed:?}").into())
 }
 
 fn report(

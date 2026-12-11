@@ -79,9 +79,13 @@ pub(crate) struct PreparedScene {
     depth: usize,
     pub scale: f32,
     raster_source: Option<DisplayList>,
+    #[cfg(all(feature = "raster-text", feature = "slug"))]
+    auto_modes: Vec<(std::sync::Weak<silvan_schema::GlyphRun>, TextRenderMode)>,
 }
 
 pub(crate) struct Renderer {
+    #[cfg(all(feature = "raster-text", feature = "slug"))]
+    auto_slug_max_ppem: Option<f32>,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
@@ -329,6 +333,14 @@ impl Renderer {
         );
         let external = textures.bind(&device, &queue, &texture_layout)?;
         Ok(Self {
+            // Largest measured size within the warm GPU budget in the rotated
+            // 10,000-glyph workload. Other backends await native qualification.
+            #[cfg(all(feature = "raster-text", feature = "slug"))]
+            auto_slug_max_ppem: match adapter.get_info().backend {
+                wgpu::Backend::Dx12 => Some(20.),
+                wgpu::Backend::Vulkan => Some(40.),
+                _ => None,
+            },
             texture_layout,
             external,
             format,
@@ -373,7 +385,7 @@ impl Renderer {
         if scene.scale != scale
             && let Some(source) = &scene.raster_source
         {
-            *scene = self.prepare(source, scale)?;
+            *scene = self.prepare(source, scale, Some(scene))?;
         }
         scene.scale = scale;
         Ok(())

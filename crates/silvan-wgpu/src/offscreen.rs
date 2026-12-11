@@ -48,7 +48,7 @@ impl OffscreenRenderer {
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
         let adapter = renderer::adapter(&instance, None)?;
         let mut renderer = Renderer::new(&adapter, SRGB, textures, profiling)?;
-        let scene = renderer.prepare(scene, 1.0)?;
+        let scene = renderer.prepare(scene, 1.0, None)?;
         let timer = renderer
             .device
             .features()
@@ -87,7 +87,7 @@ impl OffscreenRenderer {
         if !scale.is_finite() || scale <= 0. {
             return Err("invalid device scale".into());
         }
-        self.scene = self.renderer.prepare(scene, scale)?;
+        self.scene = self.renderer.prepare(scene, scale, Some(&self.scene))?;
         Ok(())
     }
 

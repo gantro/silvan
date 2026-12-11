@@ -7,6 +7,7 @@ import tarfile
 ROOT = Path(__file__).resolve().parents[1]
 COSMIC_ARCHIVE = "be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73"
 ASSETS = {
+    "fonts/SilvanColorTile.ttf": "65d17920ec965a2b0d66b400d85a37a2f07d9fddeac945c30021a6dc04f18120",
     "fonts/NotoSans-LICENSE": "5ec4347054089def6904da61d04f0360968f9ef36634b1fe007a5b6ec2f7aa96",
     "fonts/NotoSansHebrew.ttf": "3d4fef85b449ade4d165de982969374fa30b2a5fe7bc679f5a3f5bfc047fb703",
     "fonts/InterVariable.ttf": "4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf",
@@ -36,7 +37,7 @@ def verify(root=ROOT, upstream=None):
             raise ValueError("wrong cosmic-text 0.19.0 registry archive")
         with tarfile.open(upstream) as archive:
             for name in ASSETS:
-                if name.startswith("fonts/"):
+                if name.startswith(("fonts/Inter", "fonts/NotoSans")):
                     if canonical(name, archive.extractfile("cosmic-text-0.19.0/" + name).read()) != canonical(name, (assets / name).read_bytes()):
                         raise ValueError(f"font fixture differs from upstream: {name}")
     license_text = (root / "LICENSE").read_text()

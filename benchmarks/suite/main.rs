@@ -1,4 +1,6 @@
 mod heap;
+#[cfg(feature = "devtools")]
+mod qualify;
 mod rendering;
 use silvan::{
     Cascade, Color, DisplayList, Document, Font, InputEvent, InputView, Interaction, LayoutTree,
@@ -111,6 +113,10 @@ fn list() -> Result {
     Ok(())
 }
 fn main() -> Result {
+    #[cfg(feature = "devtools")]
+    if std::env::args().nth(1).as_deref() == Some("--qualify-text") {
+        return qualify::run();
+    }
     let gpu = rendering::static_scene()?;
     let info = gpu.adapter_info();
     println!("meta\tadapter\t{}", info.name);

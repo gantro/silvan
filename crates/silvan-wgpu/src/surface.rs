@@ -70,7 +70,7 @@ impl SurfaceRenderer {
             .find(wgpu::TextureFormat::has_srgb_suffix)
             .ok_or("surface has no sRGB render format")?;
         let mut renderer = Renderer::new(&adapter, config.format, textures, false)?;
-        let scene = renderer.prepare(scene, 1.0)?;
+        let scene = renderer.prepare(scene, 1.0, None)?;
         Ok(Self {
             surface,
             config,
@@ -121,7 +121,7 @@ impl SurfaceRenderer {
             .renderer
             .lock()
             .map_err(|_| "renderer lock poisoned")?
-            .prepare(scene, 1.)?;
+            .prepare(scene, 1., None)?;
         Ok(Some(Self {
             surface,
             config,
@@ -148,7 +148,7 @@ impl SurfaceRenderer {
             .renderer
             .lock()
             .map_err(|_| "renderer lock poisoned")?
-            .prepare(scene, self.scene.scale)?;
+            .prepare(scene, self.scene.scale, Some(&self.scene))?;
         Ok(())
     }
 
