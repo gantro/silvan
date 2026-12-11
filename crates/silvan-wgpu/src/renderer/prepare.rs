@@ -152,6 +152,8 @@ impl Renderer {
             contents: bytes,
             usage: wgpu::BufferUsages::VERTEX,
         });
+        silvan_schema::profile::Counter::InstanceAllocations.add(1);
+        silvan_schema::profile::Counter::InstanceBytes.add(bytes.len() as u64);
         let [r, g, b, a] = linear(scene.clear).map(f64::from);
         Ok(PreparedScene {
             clear: wgpu::Color {
@@ -204,6 +206,8 @@ impl Renderer {
                 TextureDataOrder::LayerMajor,
                 bytemuck::cast_slice(&data),
             );
+            silvan_schema::profile::Counter::GradientBytes
+                .add(std::mem::size_of_val(data.as_slice()) as u64);
             let binding = binding(
                 &self.device,
                 &self.texture_layout,

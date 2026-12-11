@@ -22,6 +22,27 @@ python benchmarks/run.py --backend vulkan --output target/vulkan.json
 
 GPU duration comes from WGPU timestamp queries spanning the scene's render passes and excludes the copy to the CPU. The synchronous frame measurements include target creation, queue submission, GPU completion and readback. Offscreen scale is 1× except for the text sweep. A cold resource cache is per renderer. Driver and OS caches retain their ordinary process-to-process behavior. The reported p95 is the nearest-rank percentile within each workload. Five warm text samples give a conservative maximum and do not establish a precise tail distribution.
 
+## Retained editor edits
+
+Run the four native edit workloads from a desktop session. The full desktop benchmark also includes them. Each workload starts a fresh process with the production two-window host, a 1,000-node editor, a retained preview, the editor example's Latin/Hebrew passage and both bundled faces. Only the editor watches the temporary stylesheet. The benchmark enables `devtools` work counters for this executable. [Probe](editor/main.rs)
+
+```sh
+python benchmarks/run.py --editor-only --backend dx12 --output target/editor-edits.json
+```
+
+`mount` measures startup with a cold renderer through presentation of both windows. `cold` is the first application of the edit after both windows settle. The initial scene's resources are already resident. The probe restores the original state, waits for presentations to settle, and repeats the identical edit for `warm`. Each edit measures time from request to the editor's last presentation for that change. A separate 350 ms observation interval detects peer redraws. File-save latency includes the stylesheet watcher's polling interval. Each timing is a single observation.
+
+| Change in the editor | What the probe exercises | Paragraphs shaped | Taffy passes | CSS compilations | Editor / preview frames |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Text color | Change the class on one paragraph | 0 | 0 | 0 | 1 / 0 |
+| One grapheme | Commit a Hebrew letter and combining mark to the focused textarea, then use Backspace to restore the draft | 1 | 0 | 0 | 1 / 0 |
+| Native resize | Request a change from 420 to 320 logical pixels wide and wait for the actual surface size | 0 | 1 | 0 | 1 / 0 |
+| Stylesheet save | Atomically replace the watched file and observe the new 8 px paragraph padding | 0 | 1 | 1 | 1 / 0 |
+
+These counts held on the Ryzen 5 5600X / RTX 4060 at 1.5× under Windows DX12 and Vulkan for both the first edit and the repeat. Each visit count was **1,000**. The cascade computed styles for **999** nodes and traversed one transparent keyed fragment. Each edit allocated one GPU instance buffer. The first grapheme commit uploaded 2,140 raster bytes and the first resize uploaded 5,101. Both warm repeats reused those glyphs. [DX12 records](results/v0.3-m1-windows-dx12.json) · [Vulkan records](results/v0.3-m1-windows-vulkan.json)
+
+The JSON records the source revision, machine, actual backend, adapter, driver, scale per window, operation and cache state. A revision suffix fingerprints local source changes. Counters are process-wide deltas across each isolated interval, including the CSS compiler's worker thread. Node visits count the style traversal including structural fragments, and restyles count cascade evaluations. Paragraph shapes count calls to the shared paragraph shaper, including editor text. GPU bytes count instance payloads, raster masks, Slug geometry, RGBA images, gradient stops and viewport uniforms at their upload sites. They exclude readbacks, empty attachments and writes made by external producers. Frame counts come from successful native presentations.
+
 ## Cache and latency budgets
 
 Cold calibration on the reference desktop measured 595 ms to first readback, 0.30 ms to mount the static document, and 0.55 ms p95 for CPU scroll updates. Those measurements informed a 1,000 ms startup ceiling. The scroll and dynamic canvas synchronous frame ceilings are 16.7 ms. Each provider has an 8 ms warm GPU ceiling across the zoom range. These values apply to the workloads and machine above.

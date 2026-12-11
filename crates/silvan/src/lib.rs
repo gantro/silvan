@@ -6,6 +6,10 @@ mod app;
 pub use app::App;
 #[cfg(feature = "desktop")]
 pub use app::Windows;
+#[cfg(feature = "devtools")]
+pub use silvan_schema::profile::Counter;
+#[cfg(all(feature = "devtools", feature = "desktop"))]
+pub use silvan_winit::Presentation;
 #[cfg(feature = "hot-reload")]
 mod hot_reload;
 #[cfg(feature = "hot-reload")]

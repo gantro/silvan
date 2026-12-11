@@ -8,6 +8,7 @@ use crate::{
 use geometry::{Region, Space};
 use kurbo::Affine;
 use silvan_schema::css::ColorScheme;
+use silvan_schema::profile::Counter;
 use silvan_schema::{
     Color, DisplayList, Image, NodeId, PaintCommand, Rect, TextRenderMode,
     css::{Declaration, Property as P, Value, inline_style},
@@ -378,6 +379,7 @@ impl<'a> LayoutTree<'a> {
         }
         let dirty = self.tree.dirty(self.canvas).unwrap();
         if dirty {
+            Counter::LayoutPasses.add(1);
             self.tree
                 .compute_layout_with_measure(
                     self.canvas,
@@ -463,6 +465,8 @@ impl<'a> LayoutTree<'a> {
             }
             node.inline.as_ref().map_or(&[][..], |(_, d)| d.as_slice())
         };
+        Counter::NodesVisited.add(1);
+        Counter::NodesRestyled.add(1);
         let style = self.cascade.compute(doc, id, inherited, env, inline);
         #[cfg(any(feature = "animations", feature = "canvas"))]
         if mounted {
@@ -602,6 +606,15 @@ impl<'a> LayoutTree<'a> {
                 if !block || i == children.len() || !self.inline(doc, children[i]) {
                     break;
                 }
+            }
+            // Formatting between block boxes (or flex/grid items) has no line box.
+            // A separator inside a mixed inline run stays in the paragraph.
+            if !sources.is_empty()
+                && sources
+                    .iter()
+                    .all(|s| s.text.chars().all(crate::paragraph::collapsible_space))
+            {
+                continue;
             }
             let node = self.nodes.get_mut(&id).unwrap();
             let key = if let Some(&key) = node.flows.get(flow_index) {
@@ -1087,6 +1100,7 @@ fn flatten(doc: &Document, ids: &[NodeId], out: &mut Vec<NodeId>) {
     for &id in ids {
         let n = doc.node(id).unwrap();
         if n.is_fragment() {
+            Counter::NodesVisited.add(1);
             flatten(doc, n.children(), out);
         } else {
             out.push(id);

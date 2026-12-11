@@ -93,6 +93,19 @@ jobs:
           xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
           xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke preview-first
 
+      - name: Verify retained editor edits and per-window frames
+        if: runner.os != 'Linux'
+        run: python benchmarks/run.py --editor-only --backend ${{ matrix.backend }} --output target/editor-edits.json
+      - name: Verify retained editor edits under Xvfb
+        if: runner.os == 'Linux'
+        run: xvfb-run -a python benchmarks/run.py --editor-only --backend vulkan --output target/editor-edits.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: editor-edits-${{ matrix.backend }}
+          path: target/editor-edits.json
+          if-no-files-found: warn
+
       - name: Measure portable release budgets
         if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
         run: xvfb-run -a python benchmarks/run.py --backend vulkan --output target/benchmark.json

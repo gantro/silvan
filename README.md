@@ -19,7 +19,7 @@ The default features enable Winit, both glyph providers, SVG, canvas and accessi
 
 The [HTML and CSS standards comparison](docs/web-standards-support.md) lists supported elements, selectors and properties and explains where Silvan differs from the web standards.
 
-The [v0.2.0 roadmap](docs/roadmap-v0.2.0.md) compares the implementation with the technical architecture and defines the next desktop milestones.
+The [v0.3.0 roadmap](docs/roadmap-v0.3.0.md) reviews the remaining architecture gaps and proposes the next desktop milestones. The [v0.2.0 roadmap](docs/roadmap-v0.2.0.md) records the four milestones behind the editor and preview.
 
 See the [examples](https://github.com/gantro/silvan/tree/main/examples), [CSS support](https://github.com/gantro/silvan/blob/main/docs/css-support.md), [release guide](https://github.com/gantro/silvan/blob/main/docs/release.md) and [performance measurements](https://github.com/gantro/silvan/tree/main/benchmarks).
 

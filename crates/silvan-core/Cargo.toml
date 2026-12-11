@@ -12,7 +12,7 @@ readme.workspace = true
 accessibility = ["dep:accesskit"]
 animations = []
 canvas = []
-devtools = []
+devtools = ["silvan-schema/devtools"]
 
 [dependencies]
 accesskit = { workspace = true, optional = true }

@@ -7,6 +7,7 @@ use slotmap::DefaultKey;
 use std::sync::Arc;
 pub mod canvas;
 pub mod css;
+pub mod profile;
 pub mod template;
 #[doc(hidden)]
 pub use kurbo::{PathEl, Point};

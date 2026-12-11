@@ -221,6 +221,7 @@ fn rules<'i>(
     Ok(())
 }
 pub fn compile_css(source: &str) -> Result<Stylesheet, String> {
+    silvan_schema::profile::Counter::StylesheetsCompiled.add(1);
     let mut sheet = Stylesheet::default();
     rules(
         &mut Parser::new(&mut ParserInput::new(source)),

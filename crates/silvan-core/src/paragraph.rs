@@ -69,6 +69,10 @@ pub(crate) struct Paragraph {
     shaped: ShapedParagraph,
     layouts: RefCell<Vec<(u32, Rc<[Line]>)>>,
 }
+pub(crate) fn collapsible_space(c: char) -> bool {
+    matches!(c, ' ' | '\n' | '\r' | '\t' | '\x0c')
+}
+
 impl Paragraph {
     pub fn shape(
         fonts: &mut FontRegistry,
@@ -84,7 +88,7 @@ impl Paragraph {
                 s.text
                     .chars()
                     .filter_map(|c| {
-                        if matches!(c, ' ' | '\n' | '\r' | '\t' | '\x0c') {
+                        if collapsible_space(c) {
                             let emit = !space;
                             space = true;
                             emit.then_some(' ')

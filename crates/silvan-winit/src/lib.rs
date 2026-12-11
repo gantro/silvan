@@ -9,6 +9,8 @@ mod scheduler;
 mod windows;
 pub use input::{run_input_window, run_input_window_with, run_input_window_with_textures};
 use silvan_wgpu::{DisplayList, RenderError};
+#[cfg(feature = "devtools")]
+pub use windows::Presentation;
 pub use windows::{InputWindowEvent, InputWindows, WindowHandle};
 pub use winit::event;
 

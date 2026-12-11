@@ -37,6 +37,19 @@ class ReleaseChecks(unittest.TestCase):
         self.assertTrue(any("list.max_live_nodes" in msg for msg in errors))
         self.assertTrue(any("missing slug 8x" in msg for msg in errors))
 
+    def test_editor_gate_detects_missing_work_and_cross_window_frames(self):
+        sample = dict.fromkeys(runner.EDIT_COUNTS, 0)
+        sample.update(editor_frames=1, present_ms=5, nodes_visited=1000, nodes_restyled=999)
+        self.assertFalse(runner.check_edit("color", "warm", sample))
+        for op, change in [("color", {"paragraphs_shaped": 1}), ("color", {"layout_passes": 1}),
+                           ("resize", {"stylesheets_compiled": 1, "layout_passes": 1}),
+                           ("grapheme", {"paragraphs_shaped": 0}), ("stylesheet", {"stylesheets_compiled": 0}),
+                           ("color", {"preview_frames": 1})]:
+            with self.subTest(op=op, change=change):
+                self.assertTrue(runner.check_edit(op, "cold", sample | change))
+        del sample["instance_bytes"]
+        self.assertTrue(runner.check_edit("color", "warm", sample))
+
 
 if __name__ == "__main__":
     unittest.main()

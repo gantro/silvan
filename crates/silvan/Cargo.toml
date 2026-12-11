@@ -20,7 +20,7 @@ accessibility = ["silvan-core/accessibility", "silvan-winit?/accessibility"]
 runtime-html = ["dep:silvan-compiler"]
 hot-reload = ["runtime-html", "silvan-winit?/hot-reload"]
 headless = ["dep:silvan-wgpu", "silvan-wgpu/headless"]
-devtools = ["silvan-core/devtools"]
+devtools = ["silvan-core/devtools", "silvan-winit?/devtools"]
 animations = ["silvan-core/animations"]
 
 [dependencies]
@@ -113,6 +113,11 @@ required-features = ["macros"]
 name = "release_bench"
 path = "../../benchmarks/suite/main.rs"
 required-features = ["macros", "headless", "svg", "canvas", "raster-text"]
+
+[[example]]
+name = "editor_bench"
+path = "../../benchmarks/editor/main.rs"
+required-features = ["desktop", "macros", "raster-text", "svg", "hot-reload", "devtools"]
 
 [[example]]
 name = "multilingual"

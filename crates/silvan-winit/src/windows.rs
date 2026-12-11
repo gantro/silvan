@@ -37,10 +37,22 @@ pub enum InputWindowEvent<M> {
 enum Command<M> {
     Message(M),
     Close,
+    Resize([u32; 2]),
     Theme(Option<ColorScheme>),
     RecreateDevice,
     #[cfg(feature = "hot-reload")]
     Stylesheet(Result<Arc<silvan_core::Stylesheet>, String>),
+}
+
+/// Last successful presentation for this logical window, including native exposes.
+#[cfg(feature = "devtools")]
+#[derive(Clone, Debug)]
+pub struct Presentation {
+    pub frames: u64,
+    pub at: Instant,
+    pub adapter: Arc<wgpu::AdapterInfo>,
+    pub scale: f64,
+    pub physical_size: [u32; 2],
 }
 enum Event<M> {
     Command(u64, Command<M>),
@@ -62,6 +74,8 @@ pub struct WindowHandle<M: Send + 'static> {
     key: u64,
     open: Arc<AtomicBool>,
     proxy: EventLoopProxy<Event<M>>,
+    #[cfg(feature = "devtools")]
+    presentation: Arc<std::sync::Mutex<Option<Presentation>>>,
 }
 impl<M: Send + 'static> Clone for WindowHandle<M> {
     fn clone(&self) -> Self {
@@ -69,6 +83,8 @@ impl<M: Send + 'static> Clone for WindowHandle<M> {
             key: self.key,
             open: self.open.clone(),
             proxy: self.proxy.clone(),
+            #[cfg(feature = "devtools")]
+            presentation: self.presentation.clone(),
         }
     }
 }
@@ -85,6 +101,14 @@ impl<M: Send + 'static> WindowHandle<M> {
     }
     pub fn close(&self) -> bool {
         self.command(Command::Close)
+    }
+    /// Request a native content size in logical pixels. The compositor decides the actual size.
+    pub fn request_inner_size(&self, size: [u32; 2]) -> bool {
+        !size.contains(&0) && self.command(Command::Resize(size))
+    }
+    #[cfg(feature = "devtools")]
+    pub fn last_presentation(&self) -> Option<Presentation> {
+        self.presentation.lock().unwrap().clone()
     }
     pub fn set_theme_override(&self, theme: Option<ColorScheme>) -> bool {
         self.command(Command::Theme(theme))
@@ -115,6 +139,18 @@ enum Content<'a, M: Send + 'static> {
 struct Surface {
     gpu: SurfaceRenderer,
     generation: u64,
+    #[cfg(feature = "devtools")]
+    adapter: Arc<wgpu::AdapterInfo>,
+}
+impl Surface {
+    fn new(gpu: SurfaceRenderer, generation: u64) -> Self {
+        Self {
+            #[cfg(feature = "devtools")]
+            adapter: Arc::new(gpu.adapter_info()),
+            gpu,
+            generation,
+        }
+    }
 }
 struct Pane<'a, M: Send + 'static> {
     handle: WindowHandle<M>,
@@ -316,6 +352,8 @@ impl<'a, M: Send + 'static> InputWindows<'a, M> {
             key: self.app.panes.len() as u64,
             open: Arc::new(AtomicBool::new(true)),
             proxy: self.events.create_proxy(),
+            #[cfg(feature = "devtools")]
+            presentation: Default::default(),
         };
         self.app.panes.push(Pane {
             handle: handle.clone(),
@@ -423,10 +461,7 @@ impl<M: Send + 'static> Desktop<'_, M> {
         let window = pane.native.as_ref().unwrap();
         for other in self.panes.iter().filter_map(|p| p.surface.as_ref()) {
             if let Some(gpu) = other.gpu.try_shared_surface(window.clone(), &pane.scene)? {
-                return Ok(Surface {
-                    gpu,
-                    generation: other.generation,
-                });
+                return Ok(Surface::new(gpu, other.generation));
             }
         }
         let instance =
@@ -441,7 +476,7 @@ impl<M: Send + 'static> Desktop<'_, M> {
         gpu.on_device_lost(move || {
             let _ = proxy.send_event(Event::Lost(generation));
         })?;
-        Ok(Surface { gpu, generation })
+        Ok(Surface::new(gpu, generation))
     }
     fn draw(&mut self, events: &ActiveEventLoop, i: usize) -> Result<bool, RenderError> {
         let pane = &mut self.panes[i];
@@ -466,6 +501,17 @@ impl<M: Send + 'static> Desktop<'_, M> {
             window.pre_present_notify()
         })? {
             FrameStatus::Presented => {
+                #[cfg(feature = "devtools")]
+                {
+                    let mut last = pane.handle.presentation.lock().unwrap();
+                    *last = Some(Presentation {
+                        frames: last.as_ref().map_or(1, |p| p.frames + 1),
+                        at: Instant::now(),
+                        adapter: s.adapter.clone(),
+                        scale: window.scale_factor(),
+                        physical_size: size.into(),
+                    });
+                }
                 let mut action = pane.notify(InputWindowEvent::Presented)?;
                 if let Content::Input(input, _) = &mut pane.content
                     && input.view.layout.advance_animations()
@@ -534,6 +580,13 @@ impl<M: Send + 'static> Desktop<'_, M> {
                 p.apply(action)
             }
             Command::Close => Ok(false),
+            Command::Resize(size) => {
+                p.size = size;
+                if let Some(window) = &p.native {
+                    let _ = window.request_inner_size(LogicalSize::new(size[0], size[1]));
+                }
+                Ok(true)
+            }
             Command::Theme(value) => p.theme(ThemeSource::Application, value),
             Command::RecreateDevice => {
                 if let Some(s) = &p.surface {

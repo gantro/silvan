@@ -25,10 +25,16 @@ fn clicking_the_example_updates_only_the_bound_text_in_the_original_mount() {
     let root = doc.mount(view);
     let other_root = doc.mount(another);
     let original = subtree(&doc, root);
-    let [_, heading, title, span, value, button, label] = original[..] else {
-        panic!("counter template changed")
-    };
-    let other_value = subtree(&doc, other_root)[4];
+    let heading = original
+        .iter()
+        .copied()
+        .find(|&id| doc.node(id).unwrap().tag() == Some("h1"))
+        .unwrap();
+    let span = doc.find_id(root, "value").unwrap();
+    let button = doc.find_id(root, "increment").unwrap();
+    let first_child = |id| doc.node(id).unwrap().children()[0];
+    let (title, value, label) = (first_child(heading), first_child(span), first_child(button));
+    let other_value = first_child(doc.find_id(other_root, "value").unwrap());
     assert_eq!(doc.node(root).unwrap().attribute("class"), Some("counter"));
     assert_eq!(doc.node(heading).unwrap().tag(), Some("h1"));
     assert_eq!(doc.node(value).unwrap().parent(), Some(span));
@@ -155,8 +161,15 @@ fn unmount_drops_handlers_and_pending_effects_and_invalidates_reused_keys() {
     assert!(doc.node(old_text).is_none());
     assert!(doc.flush().is_empty());
     assert!(doc.click(old_button).is_empty());
-    assert_eq!(doc.node(new_ids[4]).unwrap().text(), Some("0"));
-    assert_eq!(doc.click(new_ids[5]), [new_ids[4]]);
+    let value = doc
+        .node(doc.find_id(new_root, "value").unwrap())
+        .unwrap()
+        .children()[0];
+    assert_eq!(doc.node(value).unwrap().text(), Some("0"));
+    assert_eq!(
+        doc.click(doc.find_id(new_root, "increment").unwrap()),
+        [value]
+    );
 }
 
 #[test]
@@ -164,13 +177,12 @@ fn node_ids_belong_to_one_document() {
     let (mut a, mut b) = (Document::new(), Document::new());
     let ra = a.mount(counter());
     let rb = b.mount(counter());
-    let a_ids = subtree(&a, ra);
-    let b_ids = subtree(&b, rb);
     assert_ne!(ra, rb);
     assert!(b.node(ra).is_none());
-    assert!(b.click(a_ids[5]).is_empty());
+    assert!(b.click(a.find_id(ra, "increment").unwrap()).is_empty());
     assert!(!b.unmount(ra));
-    assert_eq!(b.node(b_ids[4]).unwrap().text(), Some("0"));
+    let value = b.node(b.find_id(rb, "value").unwrap()).unwrap().children()[0];
+    assert_eq!(b.node(value).unwrap().text(), Some("0"));
 }
 
 #[test]

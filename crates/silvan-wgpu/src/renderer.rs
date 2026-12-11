@@ -152,6 +152,7 @@ fn upload(
         TextureDataOrder::LayerMajor,
         pixels,
     );
+    silvan_schema::profile::Counter::ImageBytes.add(pixels.len() as u64);
     let view = texture.create_view(&Default::default());
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("Silvan image"),
@@ -427,6 +428,7 @@ impl Renderer {
         ];
         self.queue
             .write_buffer(&self.viewport, 0, bytemuck::cast_slice(&factors));
+        silvan_schema::profile::Counter::UniformBytes.add(std::mem::size_of_val(&factors) as u64);
         self.layer_targets(size, scene.depth)?;
         let mut draws = 0;
         for (index, segment) in scene.segments.iter().enumerate() {

@@ -26,6 +26,46 @@ fn near(actual: f32, expected: f32) {
 }
 
 #[test]
+fn file_and_inline_templates_preserve_word_boundaries_and_ignore_block_indentation() {
+    let file = silvan::html_file!(
+        "../crates/silvan-compiler/tests/fixtures/inline_separators.html",
+        word = "Second"
+    );
+    let inline = html! {
+        <main>
+            <p id="words"><span>"First"</span>" "<em>{"Second"}</em></p>
+            <p id="bound"><span>"First"</span>" "{"Second"}" "<span>"Third"</span></p>
+            <p id="joined"><span>"First"</span><span>"Second"</span></p>
+            <p id="nbsp"><span>"First"</span>"\u{a0}"<span>"Second"</span></p>
+        </main>
+    };
+    let measure = |view| {
+        let mut doc = Document::new();
+        let root = doc.mount(view);
+        let id = |s| doc.find_id(root, s).unwrap();
+        let content = |node| {
+            doc.subtree(node)
+                .iter()
+                .filter_map(|i| doc.node(*i)?.text())
+                .collect::<String>()
+        };
+        assert_eq!(content(id("words")), "First Second");
+        assert_eq!(content(id("bound")), "First Second Third");
+        assert_eq!(content(id("joined")), "FirstSecond");
+        assert_eq!(content(id("nbsp")), "First\u{a0}Second");
+        let mut tree = layout(&[], &[]);
+        update(&mut tree, &doc, root, [60., 400.]);
+        let rects = ["words", "bound", "joined", "nbsp"].map(|s| tree.bounds(id(s)).unwrap());
+        assert!(rects[0].height > rects[2].height);
+        near(rects[2].height, rects[3].height);
+        assert_eq!(rects[0].y, 0.);
+        near(rects[1].y, rects[0].height);
+        rects
+    };
+    assert_eq!(measure(file), measure(inline));
+}
+
+#[test]
 fn origins_specificity_source_order_and_inline_importance() {
     let defaults = css!("#sample { color: blue; background: blue !important; }");
     let author = css!(

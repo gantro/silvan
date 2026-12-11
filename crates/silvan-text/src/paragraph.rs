@@ -99,6 +99,7 @@ impl ShapedParagraph {
         spans: &[Span<'_>],
         ellipsize: bool,
     ) -> Result<Self, String> {
+        silvan_schema::profile::Counter::ParagraphsShaped.add(1);
         let text: String = spans.iter().map(|s| s.text).collect();
         let bidi = BidiInfo::new(&text, None);
         if spans.iter().any(|s| {

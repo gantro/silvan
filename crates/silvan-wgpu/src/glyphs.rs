@@ -149,6 +149,7 @@ impl GlyphResources {
         let sample = Sample::new(crate::renderer::Kind::Slug, self.binding(&texture));
         self.stats.slug_uploads += 1;
         let bytes = texels.len() * 16;
+        silvan_schema::profile::Counter::SlugBytes.add(bytes as u64);
         self.stats.upload_bytes += bytes as u64;
         const BUDGET: usize = 8 * 1024 * 1024;
         if bytes <= BUDGET {
@@ -256,6 +257,7 @@ impl GlyphResources {
         let draw = page.draw(&slot, baseline, scale);
         page.glyphs.insert(key, slot);
         self.stats.raster_uploads += 1;
+        silvan_schema::profile::Counter::RasterBytes.add(mask.coverage.len() as u64);
         self.stats.upload_bytes += u64::from(w) * u64::from(h);
         Ok(draw)
     }

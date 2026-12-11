@@ -1,7 +1,8 @@
-"""Measure the six release workloads and compare against saved budgets."""
+"""Measure the release workloads and check their timing and work-count budgets."""
 import argparse
 from datetime import datetime, timezone
 from fnmatch import fnmatchcase
+import hashlib
 import json
 import math
 import os
@@ -9,6 +10,7 @@ from pathlib import Path
 import platform
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,6 +29,31 @@ def cpu():
             if line.startswith("model name"):
                 return line.partition(":")[2].strip()
     return platform.processor() or platform.machine()
+
+
+def source_revision():
+    # Source kits have no .git. Identify their inputs, and distinguish uncommitted builds.
+    try:
+        desc = command(["git", "rev-parse", "--short=12", "HEAD"], capture_output=True, text=True).stdout.strip()
+        changes = command(["git", "status", "--porcelain", "--", "Cargo.toml", "Cargo.lock",
+                           "crates", "assets", "examples", "benchmarks", ":(exclude)benchmarks/results"],
+                          capture_output=True, text=True).stdout
+        if not changes:
+            return desc
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        desc = "source"
+    digest = hashlib.sha256()
+    files = [ROOT / "Cargo.toml", ROOT / "Cargo.lock"]
+    for folder in ("crates", "assets", "examples", "benchmarks"):
+        files.extend(p for p in (ROOT / folder).rglob("*") if p.is_file()
+                     and p.suffix in {".rs", ".toml", ".wgsl", ".ttf", ".svg", ".css", ".html", ".py", ".json"}
+                     and not p.is_relative_to(ROOT / "benchmarks/results"))
+    for p in sorted(files):
+        data = p.read_bytes()
+        if p.suffix != ".ttf":
+            data = data.replace(b"\r\n", b"\n")
+        digest.update(p.relative_to(ROOT).as_posix().encode() + b"\0" + hashlib.sha256(data).digest())
+    return desc + "+" + digest.hexdigest()[:16]
 
 
 def evaluate(metrics, budgets, timed, desktop):
@@ -54,47 +81,138 @@ def evaluate(metrics, budgets, timed, desktop):
     return failures
 
 
+EDITS = ("color", "grapheme", "resize", "stylesheet")
+EDIT_COUNTS = ("nodes_visited", "nodes_restyled", "paragraphs_shaped", "layout_passes",
+               "stylesheets_compiled", "instance_allocations", "instance_bytes", "raster_bytes",
+               "slug_bytes", "image_bytes", "gradient_bytes", "uniform_bytes",
+               "editor_frames", "preview_frames")
+
+
+def check_edit(operation, phase, values):
+    errors = []
+    for key in (*EDIT_COUNTS, "present_ms"):
+        value = values.get(key)
+        if value is None or not math.isfinite(value) or value < 0:
+            errors.append(f"invalid or missing {key}")
+        elif key in EDIT_COUNTS and int(value) != value:
+            errors.append(f"fractional {key}")
+    if errors:
+        return errors
+    if values["editor_frames"] < 1:
+        errors.append("editor did not present")
+    if values["nodes_restyled"] > values["nodes_visited"]:
+        errors.append("more style evaluations than node visits")
+    if phase == "mount":
+        if values["nodes_visited"] < 1000 or any(values[k] == 0 for k in (
+                "preview_frames", "paragraphs_shaped", "layout_passes", "nodes_restyled",
+                "stylesheets_compiled", "instance_allocations")):
+            errors.append("missing initial document, stylesheet, layout, buffer or presentation work")
+        if any(values[key] == 0 for key in ("instance_bytes", "raster_bytes", "slug_bytes",
+                                            "image_bytes", "gradient_bytes", "uniform_bytes")):
+            errors.append("a cold scene resource upload was not observed")
+        return errors
+    if values["preview_frames"] != 0:
+        errors.append("settled preview submitted a frame")
+    if values["stylesheets_compiled"] != int(operation == "stylesheet"):
+        errors.append("unexpected stylesheet compilation count")
+    if operation == "color" and (values["paragraphs_shaped"] or values["layout_passes"]):
+        errors.append("color edit shaped a paragraph or ran box layout")
+    if operation == "grapheme" and not values["paragraphs_shaped"]:
+        errors.append("grapheme edit did not shape the changed paragraph")
+    if operation == "resize" and not values["layout_passes"]:
+        errors.append("resize did not run box layout")
+    return errors
+
+
+def parse_probe(output):
+    metrics, metadata, log = {}, {}, []
+    for line in output.splitlines():
+        fields = line.split("\t", 2)
+        if len(fields) == 3 and fields[0] in ("metric", "meta"):
+            kind, key, value = fields
+            dest = metrics if kind == "metric" else metadata
+            if key in dest:
+                raise ValueError(f"duplicate {kind} {key}")
+            dest[key] = float(value) if kind == "metric" else value.strip()
+        else:
+            log.append(line)
+    return metrics, metadata, log
+
+
+def measure_edits(executable, env, backend):
+    samples, failures = [], []
+    with tempfile.TemporaryDirectory(prefix="silvan-edit-") as temp:
+        for op in EDITS:
+            result = command([str(executable), op, str(Path(temp) / (op + ".css"))],
+                             capture_output=True, text=True, env=env, timeout=90)
+            metrics, meta, _ = parse_probe(result.stdout)
+            if int(meta["editor_nodes"]) != 1000:
+                raise ValueError("editor workload must mount exactly 1,000 nodes")
+            scales = {}
+            for window in ("editor", "preview"):
+                if meta[window + "_backend"].lower() != backend:
+                    raise ValueError(f"{window} did not use {backend}")
+                scales[window] = float(meta[window + "_scale"])
+                if not math.isfinite(scales[window]) or scales[window] <= 0:
+                    raise ValueError(f"invalid {window} scale")
+            for phase in ("mount", "cold", "warm"):
+                values = {k.split(".", 1)[1]: v for k, v in metrics.items() if k.startswith(phase + ".")}
+                failures.extend(f"{op}.{phase}: {e}" for e in check_edit(op, phase, values))
+                samples.append({"workload": op, "cache_state": phase, "backend": backend,
+                                "scale": scales, "editor_nodes": 1000,
+                                "adapters": {w: meta[w + "_adapter"] for w in scales},
+                                "drivers": {w: meta[w + "_driver"] for w in scales}, "metrics": values})
+    return samples, failures
+
+
 def run(args):
     budgets = json.loads((ROOT / "benchmarks/budgets.json").read_text())
     env = dict(os.environ, WGPU_BACKEND=args.backend)
     cargo = ["cargo", "build", "--release", "--locked", *(["--offline"] if args.offline else [])]
-    command([*cargo, "-p", "silvan", "--features", "headless", "--example", "release_bench", "--example", "canvas_gallery"])
+    if not args.editor_only:
+        command([*cargo, "-p", "silvan", "--features", "headless", "--example", "release_bench", "--example", "canvas_gallery"])
     if not args.offscreen_only:
-        command([*cargo, "-p", "silvan-winit", "--example", "desktop_probe"])
+        command([*cargo, "-p", "silvan", "--features", "devtools,hot-reload", "--example", "editor_bench"])
+        if not args.editor_only:
+            command([*cargo, "-p", "silvan-winit", "--example", "desktop_probe"])
     # CARGO_TARGET_DIR and project cargo configuration may relocate the executables.
     target = json.loads(command(["cargo", "metadata", "--no-deps", "--format-version=1"], capture_output=True, text=True).stdout)["target_directory"]
     folder = Path(target) / "release/examples"
     suffix = ".exe" if os.name == "nt" else ""
-    metrics = {"gallery.binary_bytes": (folder / ("canvas_gallery" + suffix)).stat().st_size}
+    metrics = {}
     machine = {"cpu": cpu(), "os": platform.platform(), "architecture": platform.machine(),
                "rustc": command(["rustc", "--version"], capture_output=True, text=True).stdout.strip()}
-    probes = [("release_bench", [])]
-    if not args.offscreen_only:
-        probes.append(("desktop_probe", [args.backend]))
+    probes = []
+    if not args.editor_only:
+        metrics["gallery.binary_bytes"] = (folder / ("canvas_gallery" + suffix)).stat().st_size
+        probes.append(("release_bench", []))
+        if not args.offscreen_only:
+            probes.append(("desktop_probe", [args.backend]))
     surface_log = []
     for name, options in probes:
         result = command([str(folder / (name + suffix)), *options], capture_output=True, text=True, env=env, timeout=300)
-        for line in result.stdout.splitlines():
-            fields = line.split("\t", 2)
-            if len(fields) == 3 and fields[0] == "metric":
-                if fields[1] in metrics:
-                    raise ValueError(f"duplicate metric {fields[1]}")
-                metrics[fields[1]] = float(fields[2])
-            elif len(fields) == 3 and fields[0] == "meta":
-                machine[fields[1]] = fields[2].strip()
-            else:
-                surface_log.append(line)
-    if machine["backend"].lower() != args.backend:
+        measured, meta, log = parse_probe(result.stdout)
+        if metrics.keys() & measured.keys():
+            raise ValueError("duplicate metric across release probes")
+        metrics.update(measured)
+        machine.update(meta)
+        surface_log.extend(log)
+    if probes and machine["backend"].lower() != args.backend:
         raise ValueError(f"requested {args.backend}, selected {machine['backend']}")
     if args.reference and (machine["backend"].lower(), machine["adapter"], machine["cpu"]) != (budgets["backend"], budgets["adapter"], budgets["cpu"]):
         raise ValueError("timing budgets require the documented reference machine")
-    failures = evaluate(metrics, budgets, args.reference, not args.offscreen_only)
-    report = {"utc": datetime.now(timezone.utc).isoformat(), "machine": machine, "profile": "release",
+    failures = evaluate(metrics, budgets, args.reference, not args.offscreen_only) if probes else []
+    revision = args.revision or source_revision()
+    report = {"utc": datetime.now(timezone.utc).isoformat(), "revision": revision, "machine": machine, "profile": "release",
               "timing_budgets_checked": args.reference, "desktop": not args.offscreen_only, "surface_log": surface_log,
               "workloads": "benchmarks/README.md", "metrics": metrics, "failures": failures}
+    if not args.offscreen_only:
+        samples, errors = measure_edits(folder / ("editor_bench" + suffix), env, args.backend)
+        report["editor_edits"] = samples
+        failures.extend(errors)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    print(f"{len(metrics)} measurements in {args.output}")
+    print(f"{len(metrics)} release metrics and {len(report.get('editor_edits', []))} editor samples in {args.output}")
     for failure in failures:
         print(failure, file=sys.stderr)
     return int(bool(failures))
@@ -105,10 +223,16 @@ if __name__ == "__main__":
     p.add_argument("--backend", required=True, choices=("dx12", "vulkan", "metal", "gl"))
     p.add_argument("--output", type=Path, default=ROOT / "target/benchmark.json")
     p.add_argument("--reference", action="store_true", help="also enforce reference-machine latency and size budgets")
-    p.add_argument("--offscreen-only", action="store_true", help="omit the two-window presentation and idle checks")
+    scope = p.add_mutually_exclusive_group()
+    scope.add_argument("--offscreen-only", action="store_true", help="omit native window workloads")
+    scope.add_argument("--editor-only", action="store_true", help="only measure edits in the two retained windows")
+    p.add_argument("--revision", help="source revision for a checkout without Git metadata")
     p.add_argument("--offline", action="store_true")
     try:
-        sys.exit(run(p.parse_args()))
+        args = p.parse_args()
+        if args.editor_only and args.reference:
+            p.error("--reference timing ceilings apply to the full or offscreen release suite")
+        sys.exit(run(args))
     except subprocess.CalledProcessError as err:
         if err.stderr:
             print(err.stderr, file=sys.stderr)
