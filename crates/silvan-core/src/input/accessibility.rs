@@ -183,11 +183,14 @@ impl InputView<'_> {
             Widget::Check => Role::CheckBox,
             Widget::Radio => Role::RadioButton,
             Widget::Range => Role::Slider,
+            Widget::Button if self.attr(id, "role") == Some("menuitem") => Role::MenuItem,
             Widget::Button => Role::Button,
             Widget::Select => Role::ComboBox,
             Widget::Other => match dom.tag() {
                 Some("canvas") => Role::Canvas,
                 Some("dialog") => Role::Dialog,
+                Some("menu") => Role::Menu,
+                _ if dom.attribute("popover").is_some() => Role::Dialog,
                 Some("option") => Role::ListBoxOption,
                 Some("h1" | "h2" | "h3" | "h4" | "h5" | "h6") => Role::Heading,
                 Some("p") => Role::Paragraph,
@@ -210,7 +213,7 @@ impl InputView<'_> {
         if let Some(text) = dom.text() {
             n.set_value(text);
         }
-        let enabled = dom.attribute("disabled").is_none();
+        let enabled = !self.disabled(id);
         if !enabled {
             n.set_disabled();
         }
@@ -354,6 +357,25 @@ impl InputView<'_> {
                 }
             }
             Widget::Button => {
+                if let Some(panel) = self.popup_target(id) {
+                    let open = self.active_popup() == Some(panel);
+                    n.set_expanded(open);
+                    n.set_has_popup(if self.tag(panel) == Some("menu") {
+                        accesskit::HasPopup::Menu
+                    } else {
+                        accesskit::HasPopup::Dialog
+                    });
+                    if open {
+                        n.push_controlled(self.aid(panel));
+                    }
+                    if enabled {
+                        n.add_action(if open {
+                            Action::Collapse
+                        } else {
+                            Action::Expand
+                        });
+                    }
+                }
                 if enabled {
                     n.add_action(Action::Click);
                 }
@@ -440,7 +462,7 @@ impl InputView<'_> {
         else {
             return Ok(false);
         };
-        if self.attr(id, "disabled").is_some() {
+        if self.disabled(id) {
             return Ok(false);
         }
         if let Some(select) = self.popup
@@ -456,6 +478,16 @@ impl InputView<'_> {
         }
         let kind = self.widget(id);
         match (request.action, &request.data) {
+            (Action::Expand | Action::Collapse, _) if let Some(panel) = self.popup_target(id) => {
+                if request.action == Action::Expand {
+                    return self.show_popup(id, panel);
+                }
+                return if self.active_popup() == Some(panel) {
+                    self.close_popup()
+                } else {
+                    Ok(false)
+                };
+            }
             (Action::Focus, _) => self.focus(Some(id)),
             (Action::ScrollIntoView, _) => self.layout.reveal(id),
             (Action::Click, _)
@@ -464,6 +496,12 @@ impl InputView<'_> {
                     Widget::Button | Widget::Radio | Widget::Check | Widget::Select
                 ) =>
             {
+                if self
+                    .popup_target(id)
+                    .is_some_and(|p| self.active_popup() == Some(p))
+                {
+                    return self.close_popup();
+                }
                 self.focus(Some(id));
                 self.activate(id)?;
             }

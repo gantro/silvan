@@ -77,6 +77,14 @@ impl InputView<'_> {
                 if self.capture.is_some() {
                     return Ok(false);
                 }
+                if let Some(popup) = self.layout.popup
+                    && !actual.is_some_and(|id| self.inside(popup.panel, id))
+                {
+                    self.dismiss_popup();
+                    if hit == Some(popup.anchor) {
+                        return Ok(true);
+                    }
+                }
                 if let Some(opt) = hit
                     && let Some(select) = self.popup
                     && self.options_for(select).contains(&opt)

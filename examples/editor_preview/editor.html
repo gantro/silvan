@@ -1,6 +1,13 @@
 <main>
     <img class="mark" src="leaf" alt=""/>
     <h1>Field notes</h1>
+    <button id="file" command="show-popover" commandfor="file-menu">File</button>
+    <menu popover="" id="file-menu" aria-label="File">
+        <button id="open" role="menuitem">Open</button>
+        <button id="save" role="menuitem" aria-disabled="{save_disabled}">Save</button>
+        <button id="save-as" role="menuitem">Save As</button>
+    </menu>
+    <p id="file-status">{file_status}</p>
     <label for="draft">Draft</label>
     <textarea id="draft" value="{initial}" on-input="{edit}"/>
     <p class="hint">Send a revision to update the reading copy.</p>

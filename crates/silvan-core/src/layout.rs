@@ -54,6 +54,11 @@ struct Placed {
     overflow: Option<Region>,
     gradient: Option<LinearGradient>,
 }
+#[derive(Clone, Copy)]
+pub(crate) struct AnchoredPopup {
+    pub anchor: NodeId,
+    pub panel: NodeId,
+}
 enum Leaf {
     Text(Paragraph),
     Image(Arc<Image>),
@@ -101,6 +106,7 @@ pub struct LayoutTree<'a> {
     viewport: [f32; 2],
     placed: Vec<Placed>,
     pub(crate) modal: Option<NodeId>,
+    pub(crate) popup: Option<AnchoredPopup>,
     #[cfg(any(feature = "animations", feature = "canvas"))]
     timeline: crate::transition::OpacityTimeline,
 }
@@ -129,6 +135,7 @@ impl<'a> LayoutTree<'a> {
             root: None,
             placed: vec![],
             modal: None,
+            popup: None,
             #[cfg(any(feature = "animations", feature = "canvas"))]
             timeline: Default::default(),
         }
@@ -228,7 +235,7 @@ impl<'a> LayoutTree<'a> {
                     self.place();
                 }
             }
-            if self.modal == Some(p) {
+            if self.modal == Some(p) || self.popup.is_some_and(|popup| popup.panel == p) {
                 break;
             }
             parent = self.nodes[&p].parent;
@@ -476,9 +483,16 @@ impl<'a> LayoutTree<'a> {
             env.rem = style.font_size();
         }
         let mut geometry = box_style(&style);
+        let active_popover = self.popup.is_some_and(|p| p.panel == id);
+        if dom.attribute("popover").is_some() {
+            geometry.position = tf::Position::Absolute;
+            if !active_popover && self.modal != Some(id) {
+                geometry.display = tf::Display::None;
+            }
+        }
         if dom.attribute("hidden").is_some()
             || dom.tag() == Some("option")
-            || (dom.tag() == Some("dialog") && dom.attribute("open").is_none())
+            || (dom.tag() == Some("dialog") && dom.attribute("open").is_none() && !active_popover)
             || (dom.tag() == Some("input") && dom.attribute("type") == Some("hidden"))
         {
             geometry.display = tf::Display::None;
@@ -693,6 +707,35 @@ impl<'a> LayoutTree<'a> {
                 &mut placed,
             );
         }
+        if let Some(popup) = self.popup
+            && let Some(node) = self.nodes.get(&popup.panel)
+            && let Some(anchor) = placed.iter().find(|p| p.id == popup.anchor)
+            && !anchor.space.visible(anchor.region).is_empty()
+            && std::iter::successors(Some(popup.panel), |id| self.nodes[id].parent).all(|id| {
+                self.tree.style(self.nodes[&id].key).unwrap().display != tf::Display::None
+            })
+        {
+            let r = anchor.space.visible(anchor.region);
+            let layout = self.tree.layout(node.key).unwrap();
+            let [w, h] = self.viewport;
+            let below = r.y + r.height;
+            let y = if h - below >= layout.size.height || h - below >= r.y {
+                below
+            } else {
+                r.y - layout.size.height
+            };
+            let base = [
+                r.x.clamp(0., (w - layout.size.width).max(0.)) - layout.location.x,
+                y.clamp(0., (h - layout.size.height).max(0.)) - layout.location.y,
+            ];
+            self.place_node(
+                popup.panel,
+                base,
+                base,
+                &Space::viewport(Rect::new(0., 0., w, h)),
+                &mut placed,
+            );
+        }
         self.placed = placed;
     }
     fn place_node(
@@ -787,7 +830,9 @@ impl<'a> LayoutTree<'a> {
         });
         for item in items {
             match item {
-                Item::Box(c) if self.modal != Some(c) => {
+                Item::Box(c)
+                    if self.modal != Some(c) && !self.popup.is_some_and(|p| p.panel == c) =>
+                {
                     self.place_node(c, next, containing, &inside, out)
                 }
                 Item::Box(_) => {}
@@ -899,7 +944,7 @@ impl<'a> LayoutTree<'a> {
                     delta = [rest.x as f32, rest.y as f32];
                 }
             }
-            if self.modal == Some(id) {
+            if self.modal == Some(id) || self.popup.is_some_and(|p| p.panel == id) {
                 break;
             }
             target = self.nodes[&id].parent;

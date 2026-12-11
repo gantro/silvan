@@ -1,5 +1,5 @@
 use crate::{
-    SceneEvent, WindowAction,
+    FileDialog, FileSelection, SceneEvent, WindowAction,
     input::DesktopInput,
     scheduler::{FrameScheduler, Wake},
 };
@@ -25,6 +25,7 @@ pub enum InputWindowEvent<M> {
     /// The native window and its system theme are available.
     Opened,
     Message(M),
+    File(FileSelection),
     /// Read system_theme() and theme() on the layout for the preference and effective scheme.
     ThemeChanged,
     Presented,
@@ -36,6 +37,8 @@ pub enum InputWindowEvent<M> {
 
 enum Command<M> {
     Message(M),
+    Pick(FileDialog, Option<std::path::PathBuf>),
+    Picked(FileSelection),
     Close,
     Resize([u32; 2]),
     Theme(Option<ColorScheme>),
@@ -98,6 +101,10 @@ impl<M: Send + 'static> WindowHandle<M> {
     /// True means queued. Delivery checks the window address again on the UI thread.
     pub fn send(&self, message: M) -> bool {
         self.command(Command::Message(message))
+    }
+    /// Queue a picker owned by this window. At most one picker is shown per window.
+    pub fn pick_file(&self, dialog: FileDialog, suggested: Option<std::path::PathBuf>) -> bool {
+        self.command(Command::Pick(dialog, suggested))
     }
     pub fn close(&self) -> bool {
         self.command(Command::Close)
@@ -165,10 +172,16 @@ struct Pane<'a, M: Send + 'static> {
     frames: FrameScheduler,
     changed: bool,
     occluded: bool,
+    picking: bool,
 }
 impl<M: Send + 'static> Drop for Pane<'_, M> {
     fn drop(&mut self) {
         self.handle.open.store(false, Ordering::Release);
+        if self.picking
+            && let Some(window) = &self.native
+        {
+            window.set_visible(false);
+        }
     }
 }
 impl<M: Send + 'static> Pane<'_, M> {
@@ -365,6 +378,7 @@ impl<'a, M: Send + 'static> InputWindows<'a, M> {
             native: None,
             frames: Default::default(),
             occluded: false,
+            picking: false,
             changed: false,
             #[cfg(feature = "accessibility")]
             adapter: None,
@@ -547,6 +561,12 @@ impl<M: Send + 'static> Desktop<'_, M> {
             a.process_event(w, event);
         }
         let action = match &mut p.content {
+            Content::Input(_, _) if let Some(file) = FileSelection::from_window_event(event) => {
+                if p.picking {
+                    return Ok(true);
+                }
+                p.notify(InputWindowEvent::File(file))?
+            }
             Content::Input(input, _) => input.dispatch(w, event)?,
             Content::Scene(f) => f(SceneEvent::Window(event), w.scale_factor()),
         };
@@ -575,6 +595,33 @@ impl<M: Send + 'static> Desktop<'_, M> {
     fn command(&mut self, i: usize, c: Command<M>) -> Result<bool, RenderError> {
         let p = &mut self.panes[i];
         match c {
+            Command::Pick(dialog, suggested) => {
+                if p.picking {
+                    return Ok(true);
+                }
+                if let Some(window) = &p.native {
+                    p.picking = true;
+                    let handle = p.handle.clone();
+                    crate::files::show(
+                        window.clone(),
+                        dialog,
+                        suggested.as_deref(),
+                        move |selection| {
+                            handle.command(Command::Picked(selection));
+                        },
+                    );
+                    Ok(true)
+                } else {
+                    let action =
+                        p.notify(InputWindowEvent::File(FileSelection { dialog, path: None }))?;
+                    p.apply(action)
+                }
+            }
+            Command::Picked(selection) => {
+                p.picking = false;
+                let action = p.notify(InputWindowEvent::File(selection))?;
+                p.apply(action)
+            }
             Command::Message(m) => {
                 let action = p.notify(InputWindowEvent::Message(m))?;
                 p.apply(action)

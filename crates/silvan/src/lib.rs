@@ -24,7 +24,7 @@ pub mod prelude {
         App, Color, Document, Font, FontRegistry, FontStyle, Signal, TextRenderMode, View, signal,
     };
     #[cfg(feature = "desktop")]
-    pub use crate::{InputWindowEvent, WindowAction, WindowHandle};
+    pub use crate::{FileDialog, FileSelection, InputWindowEvent, WindowAction, WindowHandle};
     #[cfg(feature = "macros")]
     pub use crate::{css, css_file, html, html_file};
     #[cfg(all(feature = "macros", feature = "svg"))]
@@ -155,8 +155,8 @@ pub use silvan_wgpu::GlyphCacheStats;
 pub use silvan_wgpu::OffscreenRenderer;
 #[cfg(feature = "desktop")]
 pub use silvan_winit::{
-    InputWindowEvent, SceneEvent, WindowAction, WindowHandle, event, run_input_window,
-    run_input_window_with, run_window, run_window_with_scale,
+    FileDialog, FileSelection, InputWindowEvent, SceneEvent, WindowAction, WindowHandle, event,
+    run_input_window, run_input_window_with, run_window, run_window_with_scale,
 };
 #[cfg(all(feature = "canvas", feature = "desktop"))]
 pub use silvan_winit::{run_input_window_with_textures, run_window_with_textures};

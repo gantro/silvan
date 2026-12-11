@@ -123,6 +123,8 @@ For a window smoke test, append `-- --once` to the window command. It exits afte
 
 Edit the multilingual draft in **Field notes**, then choose **Send to preview**. A worker counts the words and sends the revision to **Reading copy**. Older revisions yield to newer ones. Open **About** in the editor and change the type size in the preview to try independent modal and focus scopes. Closing either window leaves the other running. [Example source](editor_preview/main.rs)
 
+Use **File → Open** or drop a UTF-8 note onto **Field notes**. **Save** writes the current path or prompts for an untitled note. **Save As** chooses a destination. The shortcuts are Ctrl+O, Ctrl+S and Ctrl+Shift+S on Windows and Linux, or Command with the same keys on macOS. Focus **File** and press Down to open the menu. Escape returns to **File**. Canceling or encountering a read or write error preserves the current note. The reading copy stays interactive during file selection and updates when you choose **Send to preview**.
+
 ```sh
 cargo run --locked -p silvan --example editor_preview
 cargo run --locked -p silvan --example editor_preview --features hot-reload -- --watch examples/editor_preview/workspace.css
@@ -139,5 +141,6 @@ The native smoke checks open both windows, exercise the controls and worker, rec
 ```sh
 cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
 cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke preview-first
+cargo test --locked -p silvan --example editor_preview
 cargo test --locked -p silvan --no-default-features --features macros,hot-reload --test window_styles
 ```

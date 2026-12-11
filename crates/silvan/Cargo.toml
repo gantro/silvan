@@ -37,6 +37,7 @@ silvan-winit = { workspace = true, optional = true }
 workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 png.workspace = true
 
 [[example]]

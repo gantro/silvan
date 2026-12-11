@@ -17,6 +17,8 @@ devtools = ["silvan-core/devtools"]
 accesskit_winit = { workspace = true, optional = true }
 arboard.workspace = true
 winit.workspace = true
+rfd.workspace = true
+pollster.workspace = true
 silvan-core.workspace = true
 silvan-wgpu.workspace = true
 

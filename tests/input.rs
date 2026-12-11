@@ -55,6 +55,88 @@ fn pointer(v: &mut InputView<'_>, pointer: Pointer, phase: PointerPhase, positio
 fn attr<'a>(v: &'a InputView<'_>, id: NodeId, name: &str) -> Option<&'a str> {
     v.document.node(id)?.attribute(name)
 }
+
+#[test]
+fn anchored_menu_and_popover_share_geometry_focus_and_activation() {
+    let mut v = view(html! {<main>
+        <button id="file" command="show-popover" commandfor="menu">"File"</button>
+        <menu id="menu" aria-label="File" popover="">
+            <button role="menuitem" id="open">"Open"</button>
+            <button role="menuitem" aria-disabled="true">"Save"</button>
+            <button role="menuitem" id="as">"Save As"</button>
+        </menu>
+        <button id="details" command="show-popover" commandfor="panel">"Details"</button>
+        <div popover="" id="panel"><button id="done" command="hide-popover">"Done"</button></div>
+    </main>});
+    let [file, menu, open, save_as, details, panel, done] =
+        ["file", "menu", "open", "as", "details", "panel", "done"].map(|name| id(&v, name));
+    assert!(v.layout.bounds(menu).is_none());
+    let count = Rc::new(std::cell::Cell::new(0));
+    let clicked = count.clone();
+    v.document.listen(save_as, "click", false, move |_| {
+        clicked.set(clicked.get() + 1)
+    });
+    v.focus_node(file).unwrap();
+    key(&mut v, "ArrowDown");
+    assert_eq!(v.focused(), Some(open));
+    let anchor = v.layout.bounds(file).unwrap();
+    let popup = v.layout.bounds(menu).unwrap();
+    assert_eq!((popup.x, popup.y), (anchor.x, anchor.y + anchor.height));
+    key(&mut v, "ArrowDown");
+    assert_eq!(v.focused(), Some(save_as));
+    #[cfg(feature = "accessibility")]
+    {
+        use silvan::accesskit::Role;
+        let tree = v.accessibility_tree(2.);
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(_, n)| n.role() == Role::Menu && n.label() == Some("File"))
+        );
+        assert!(tree.nodes.iter().any(|(_, n)| n.role() == Role::MenuItem
+            && n.label() == Some("Save")
+            && n.is_disabled()));
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(id, n)| *id == tree.focus && n.label() == Some("Save As"))
+        );
+    }
+    key(&mut v, "Enter");
+    assert_eq!(count.get(), 1);
+    assert_eq!(v.focused(), Some(file));
+    assert_eq!(v.active_popup(), None);
+    key(&mut v, "ArrowUp");
+    assert_eq!(v.focused(), Some(save_as));
+    key(&mut v, "Escape");
+    assert_eq!(v.focused(), Some(file));
+    assert_eq!(count.get(), 1);
+    key(&mut v, "Enter");
+    let point = center(&v, save_as);
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Down, point);
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Up, point);
+    assert_eq!(count.get(), 2);
+    assert!(v.show_popup(details, panel).unwrap());
+    assert_eq!(v.focused(), Some(done));
+    key(&mut v, "Escape");
+    assert_eq!(v.focused(), Some(details));
+    assert!(v.layout.bounds(panel).is_none());
+    // A narrower, shorter viewport forces the same menu above its opener.
+    let mut v = view(html! {<main>
+        <button id="anchor" style="position:absolute;left:250px;top:180px" command="show-popover" commandfor="m">"File"</button>
+        <menu id="m" popover=""><button role="menuitem">"Open"</button><button role="menuitem">"Save As"</button></menu>
+    </main>});
+    let anchor = id(&v, "anchor");
+    let panel = id(&v, "m");
+    assert!(v.show_popup(anchor, panel).unwrap());
+    let r = v.layout.bounds(panel).unwrap();
+    assert!(r.y + r.height <= v.layout.bounds(anchor).unwrap().y + 0.01);
+    assert!(r.x + r.width <= 320.01);
+    v.handle(InputEvent::WindowBlur).unwrap();
+    assert!(v.active_popup().is_none());
+    v.handle(InputEvent::WindowFocus).unwrap();
+    assert_eq!(v.focused(), Some(anchor));
+}
 #[test]
 fn events_capture_target_bubble_then_default_and_flush() {
     let value = signal(String::from("off"));

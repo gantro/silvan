@@ -1,6 +1,30 @@
 use super::*;
 use silvan_text::editor::Motion;
 
+/// Resolve an arrow, Home or End within the enabled options of a select or menu.
+pub(super) fn next_item(
+    items: &[NodeId],
+    current: Option<NodeId>,
+    key: &str,
+    wrap: bool,
+) -> Option<NodeId> {
+    let last = items.len().checked_sub(1)?;
+    let i = items
+        .iter()
+        .position(|&id| Some(id) == current)
+        .unwrap_or(0);
+    let next = match key {
+        "Home" => 0,
+        "End" => last,
+        "ArrowUp" if wrap && i == 0 => last,
+        "ArrowDown" if wrap && i == last => 0,
+        "ArrowUp" => i.saturating_sub(1),
+        "ArrowDown" => (i + 1).min(last),
+        _ => return None,
+    };
+    Some(items[next])
+}
+
 impl InputView<'_> {
     pub(super) fn key(
         &mut self,
@@ -32,6 +56,9 @@ impl InputView<'_> {
             }
             return Ok(());
         }
+        if self.popup.is_none() && self.popup_key(target, key, m.shift)? {
+            return Ok(());
+        }
         if key == "Tab" {
             self.traverse(m.shift);
             return Ok(());
@@ -40,6 +67,7 @@ impl InputView<'_> {
             if self.editors.get(&target).is_some_and(Editor::composing) {
                 self.cancel_composition(target);
             } else if self.popup.take().is_none()
+                && !self.dismiss_popup()
                 && let Some(d) = self.modal()
                 && self.document.dispatch(d, "cancel", EventData::None)
             {
@@ -122,28 +150,18 @@ impl InputView<'_> {
             let options: Vec<_> = self
                 .options_for(target)
                 .into_iter()
-                .filter(|&o| self.attr(o, "disabled").is_none())
+                .filter(|&o| !self.disabled(o))
                 .collect();
-            if !options.is_empty() {
-                let current = if self.popup == Some(target) {
-                    self.highlight
-                } else {
-                    self.selected(target)
-                };
-                let i = options
-                    .iter()
-                    .position(|&o| Some(o) == current)
-                    .unwrap_or(0);
-                let next = match key {
-                    "Home" => 0,
-                    "End" => options.len() - 1,
-                    "ArrowUp" => i.saturating_sub(1),
-                    _ => (i + 1).min(options.len() - 1),
-                };
+            let current = if self.popup == Some(target) {
+                self.highlight
+            } else {
+                self.selected(target)
+            };
+            if let Some(next) = next_item(&options, current, key, false) {
                 if self.popup.is_some() {
-                    self.highlight = Some(options[next]);
+                    self.highlight = Some(next);
                 } else {
-                    self.select(target, options[next]);
+                    self.select(target, next);
                 }
             }
         } else if widget == Widget::Radio

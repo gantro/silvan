@@ -10,6 +10,7 @@ mod accessibility;
 mod keyboard;
 mod paint;
 mod pointer;
+mod popup;
 mod text_layout;
 
 #[derive(Debug, Clone)]
@@ -232,13 +233,17 @@ impl<'a> InputView<'a> {
     fn eligible(&self, id: NodeId) -> bool {
         self.document.node(id).is_some()
             && self.layout.bounds(id).is_some()
-            && self.attr(id, "disabled").is_none()
+            && !self.disabled(id)
             && self.modal().is_none_or(|m| self.inside(m, id))
+    }
+    fn disabled(&self, id: NodeId) -> bool {
+        self.attr(id, "disabled").is_some() || self.attr(id, "aria-disabled") == Some("true")
     }
     fn focusable(&self, id: NodeId) -> bool {
         self.eligible(id)
             && (self.widget(id) != Widget::Other
                 || self.attr(id, "tabindex").is_some()
+                || self.active_popup() == Some(id)
                 || self.modal() == Some(id))
     }
     fn radio_group(&self, id: NodeId) -> Vec<NodeId> {
@@ -292,8 +297,19 @@ impl<'a> InputView<'a> {
     }
     fn focus(&mut self, target: Option<NodeId>) {
         let target = target.filter(|&id| self.focusable(id));
+        // An explicit focus request (including assistive technology) supersedes
+        // the control saved before this window lost native focus.
+        if target.is_some() {
+            self.restore_focus = None;
+        }
         if target == self.focused() {
             return;
+        }
+        if let Some(panel) = self.active_popup()
+            && self.focused().is_some_and(|id| self.inside(panel, id))
+            && !target.is_some_and(|id| self.inside(panel, id))
+        {
+            self.layout.popup = None;
         }
         if let Some(old) = self.state.focused.take() {
             self.cancel_composition(old);
@@ -361,6 +377,13 @@ impl<'a> InputView<'a> {
                 true
             });
             if rows_changed {
+                continue;
+            }
+            if let Some(popup) = self.layout.popup
+                && (!self.focusable(popup.anchor) || self.layout.bounds(popup.panel).is_none())
+            {
+                self.layout.popup = None;
+                self.focus(Some(popup.anchor));
                 continue;
             }
             if let Some(modal) = self.modal()
@@ -448,6 +471,7 @@ impl<'a> InputView<'a> {
             return Ok(false);
         }
         self.cancel_capture();
+        self.dismiss_popup();
         self.dialogs.push((id, self.focused()));
         self.document.set_attr(id, "open", Some(String::new()));
         self.refresh()?;
@@ -504,7 +528,7 @@ impl<'a> InputView<'a> {
         let options: Vec<_> = self
             .options_for(select)
             .into_iter()
-            .filter(|&o| self.attr(o, "disabled").is_none())
+            .filter(|&o| !self.disabled(o))
             .collect();
         if !options.is_empty() {
             let index = options
@@ -516,7 +540,7 @@ impl<'a> InputView<'a> {
         }
     }
     fn select(&mut self, id: NodeId, opt: NodeId) {
-        if self.attr(opt, "disabled").is_some() {
+        if self.disabled(opt) {
             return;
         }
         let value = self.option_value(opt);
@@ -610,6 +634,13 @@ impl<'a> InputView<'a> {
         if !self.inside(id, source) && !self.document.dispatch(id, "click", EventData::None) {
             return Ok(());
         }
+        if self.attr(id, "role") == Some("menuitem")
+            && self
+                .active_popup()
+                .is_some_and(|panel| self.inside(panel, id))
+        {
+            self.dismiss_popup();
+        }
         match self.widget(id) {
             Widget::Check | Widget::Radio => self.toggle(id),
             Widget::Select => {
@@ -623,6 +654,14 @@ impl<'a> InputView<'a> {
                 }
             }
             Widget::Button => match self.attr(id, "command") {
+                Some("show-popover") => {
+                    if let Some(panel) = self.popup_target(id) {
+                        self.show_popup(id, panel)?;
+                    }
+                }
+                Some("hide-popover") => {
+                    self.dismiss_popup();
+                }
                 Some("show-modal") => {
                     if let Some(d) = self
                         .attr(id, "commandfor")
@@ -722,6 +761,7 @@ impl<'a> InputView<'a> {
                 }
             }
             InputEvent::WindowBlur => {
+                self.dismiss_popup();
                 if self.focused().is_some() {
                     self.restore_focus = self.focused();
                 }

@@ -1,3 +1,4 @@
+mod files;
 #[path = "../multilingual/passage.rs"]
 mod passage;
 mod smoke;
@@ -13,6 +14,8 @@ use smoke::{Check, Notice, Role};
 use std::{cell::Cell, rc::Rc, sync::mpsc::Sender};
 
 enum Message {
+    FileCommand(FileDialog),
+    FileFinished(files::Finished),
     Revision {
         number: u64,
         text: String,
@@ -21,13 +24,19 @@ enum Message {
     Check(Check),
 }
 
-fn editor(preview: WindowHandle<Message>) -> View {
-    let draft = signal(passage::TEXT.to_owned());
+fn editor(preview: WindowHandle<Message>, note: &files::Note) -> View {
+    let draft = note.draft.clone();
+    let initial = draft.clone();
+    let saved = note.saved.clone();
+    let current = draft.clone();
+    let status = note.status.clone();
     let edited = draft.clone();
     let mut number = 0;
     html_file!(
         "editor.html",
-        initial = passage::TEXT,
+        initial = move || initial.get(),
+        save_disabled = move || saved.get().as_ref() == Some(&current.get()),
+        file_status = move || status.get(),
         edit = move |event| edited.set(event.value().unwrap_or_default().to_owned()),
         publish = move |_| {
             number += 1;
@@ -102,6 +111,10 @@ fn window_event(
         InputWindowEvent::Message(Message::Revision { .. }) => {
             return Err("worker result reached the editor".into());
         }
+        InputWindowEvent::File(_) => {}
+        InputWindowEvent::Message(Message::FileCommand(_) | Message::FileFinished(_)) => {
+            return Err("file command reached the preview".into());
+        }
         InputWindowEvent::ThemeChanged => {
             smoke::notify(observer, Notice::Theme(role, view.layout.theme()))
         }
@@ -118,7 +131,7 @@ fn window_event(
 fn main() -> silvan::Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let app = App::new()
-        .size(420, 430)
+        .size(420, 530)
         .font_registry(passage::fonts()?)
         .icon("leaf", svg_file!("../../assets/leaf.svg"));
     let usage = "usage: editor_preview [--smoke editor-first|preview-first | --watch FILE (requires hot-reload)]";
@@ -186,6 +199,9 @@ fn main() -> silvan::Result<()> {
         },
     )?;
     let target = preview.clone();
+    let mut note = files::Note::new(passage::TEXT);
+    let editor_view = editor(target, &note);
+    let mut bound = false;
     let editor = windows.open(
         |app| {
             let app = app.title("Silvan · Field notes");
@@ -195,9 +211,49 @@ fn main() -> silvan::Result<()> {
             }
             app
         },
-        || editor(target),
+        || editor_view,
         move |event, view, handle| {
-            window_event(event, Role::Editor, view, handle, &print, &observer)
+            let task = match event {
+                InputWindowEvent::Opened if !bound => {
+                    let owner = handle.clone();
+                    files::bind_commands(view, move |command| {
+                        owner.send(Message::FileCommand(command));
+                    });
+                    bound = true;
+                    return window_event(event, Role::Editor, view, handle, &print, &observer);
+                }
+                InputWindowEvent::Message(Message::FileCommand(dialog))
+                    if view.modal().is_none() =>
+                {
+                    view.close_popup()?;
+                    note.request(dialog)
+                }
+                InputWindowEvent::Message(Message::FileCommand(_)) => None,
+                InputWindowEvent::File(mut selection) => {
+                    if view.modal().is_some() {
+                        selection.path = None;
+                    }
+                    note.selected(selection)
+                }
+                InputWindowEvent::Message(Message::FileFinished(result)) => {
+                    note.finish(result);
+                    return Ok(WindowAction::Refresh);
+                }
+                _ => return window_event(event, Role::Editor, view, handle, &print, &observer),
+            };
+            match task {
+                Some(files::FileTask::Pick(dialog, suggested)) => {
+                    handle.pick_file(dialog, suggested);
+                }
+                Some(files::FileTask::Work(job)) => {
+                    let owner = handle.clone();
+                    std::thread::spawn(move || {
+                        owner.send(Message::FileFinished(job.run()));
+                    });
+                }
+                None => {}
+            }
+            Ok(WindowAction::Refresh)
         },
     )?;
     if let Some(first) = first {

@@ -1,0 +1,115 @@
+# Real Windows common dialogs and the AccessKit UI Automation bridge.
+param([string]$Executable = "$PSScriptRoot/../target/debug/examples/editor_preview.exe")
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/uia.ps1"
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class SilvanDialogWindow {
+    [DllImport("user32", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+    [DllImport("user32")] static extern IntPtr GetWindow(IntPtr window, uint command);
+    [DllImport("user32")] public static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32")] static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
+    public static IntPtr Owned(IntPtr owner, string title) {
+        IntPtr w = IntPtr.Zero;
+        while ((w = FindWindowEx(IntPtr.Zero, w, "#32770", title)) != IntPtr.Zero)
+            if (GetWindow(w, 4) == owner && IsWindowVisible(w)) return w;
+        return IntPtr.Zero;
+    }
+    public static void Close(IntPtr w) { PostMessageW(w, 0x10, IntPtr.Zero, IntPtr.Zero); }
+    public static void Accept(IntPtr w) { PostMessageW(w, 0x111, new IntPtr(1), IntPtr.Zero); }
+}
+'@
+
+
+function Invoke-Element($Element) {
+    $Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+function Open-Menu($App, $Window) {
+    $file = Wait-For $App { Find-Control $Window 'File' ([System.Windows.Automation.ControlType]::Button) } 'File menu button'
+    $file.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+    Wait-For $App { Find-Control $Window 'File' ([System.Windows.Automation.ControlType]::Menu) } 'named File menu'
+}
+function Start-Picker($App, $Window, $Command) {
+    Write-Host "Selecting $Command from the editor File menu"
+    $menu = Open-Menu $App $Window
+    Invoke-Element (Wait-For $App { Find-Control $menu $Command ([System.Windows.Automation.ControlType]::MenuItem) } $Command)
+    $owner = [IntPtr]::new($Window.Current.NativeWindowHandle)
+    $hwnd = Wait-For $App {
+        $w = [SilvanDialogWindow]::Owned($owner, $Command)
+        if ($w -ne [IntPtr]::Zero) { $w }
+    } "owned native $Command picker"
+    [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+}
+function Find-ById($Parent, [string]$Id, $type) {
+    $condition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $Id)
+    $typeCondition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty, $type)
+    $condition = [System.Windows.Automation.AndCondition]::new($condition, $typeCondition)
+    $Parent.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+}
+function Choose-File($App, $Dialog, $Path) {
+    $field = Wait-For $App {
+        $edit = [System.Windows.Automation.ControlType]::Edit
+        $field = Find-ById $Dialog '1001' $edit
+        if (!$field) { $field = Find-Control $Dialog 'File name:' $edit }
+        $field
+    } 'native file name field'
+    $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
+    [SilvanDialogWindow]::Accept([IntPtr]::new($Dialog.Current.NativeWindowHandle))
+}
+
+$folder = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ("silvan-note-" + [guid]::NewGuid())))
+$source = Join-Path $folder.FullName 'original.txt'
+$copy = Join-Path $folder.FullName 'copy.txt'
+$original = "Field notes " + [char]0x05e9 + [char]0x05dc + [char]0x05d5 + [char]0x05dd
+$edited = "$original revised"
+try {
+    [IO.File]::WriteAllText($source, $original, [Text.UTF8Encoding]::new($false))
+    Invoke-UiaExample $Executable {
+        param($demo)
+        $editor = Wait-For $demo { Find-Window $demo 'Field notes' } 'editor'
+        $preview = Wait-For $demo { Find-Window $demo 'Reading copy' } 'preview'
+        $field = Wait-For $demo { Find-Control $editor 'Draft' ([System.Windows.Automation.ControlType]::Edit) } 'draft'
+        $value = $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        $before = $value.Current.Value
+        $status = Wait-For $demo { Find-Control $preview 'Original draft' } 'preview status'
+        $normalY = $status.Current.BoundingRectangle.Y
+        $save = Start-Picker $demo $editor 'Save'
+        Invoke-Element (Find-Control $preview 'Change type size')
+        Wait-For $demo { $status.Current.BoundingRectangle.Y -gt $normalY } 'preview redraw while picker is open' | Out-Null
+        $dialogHwnd = [IntPtr]::new($save.Current.NativeWindowHandle)
+        [SilvanDialogWindow]::Close($dialogHwnd)
+        Wait-For $demo { ![SilvanDialogWindow]::IsWindowVisible($dialogHwnd) } 'native cancellation' | Out-Null
+        Wait-For $demo { $editor.Current.IsEnabled -and $value.Current.Value -eq $before } 'draft after cancel' | Out-Null
+        Choose-File $demo (Start-Picker $demo $editor 'Open') $source
+        Write-Host 'Reading the source note'
+        Wait-For $demo { $value.Current.Value -eq $original } 'UTF-8 note from picker' | Out-Null
+        $menu = Open-Menu $demo $editor
+        $item = Find-Control $menu 'Save' ([System.Windows.Automation.ControlType]::MenuItem)
+        if (!$item -or $item.Current.IsEnabled) { throw 'Save must be exposed as disabled for a clean note' }
+        $value.SetValue($edited)
+        Wait-For $demo { $value.Current.Value -ceq $edited } 'changed draft' | Out-Null
+        Choose-File $demo (Start-Picker $demo $editor 'Save As') $copy
+        Write-Host 'Saving the edited copy'
+        Wait-For $demo { [IO.File]::Exists($copy) -and [IO.File]::ReadAllText($copy) -ceq $edited } 'saved text' | Out-Null
+        $value.SetValue('temporary unsaved text')
+        Choose-File $demo (Start-Picker $demo $editor 'Open') $copy
+        Write-Host 'Reopening the edited copy'
+        Wait-For $demo { $value.Current.Value -ceq $edited } 'reopened text' | Out-Null
+        $picker = Start-Picker $demo $editor 'Open'
+        $late = [IntPtr]::new($picker.Current.NativeWindowHandle)
+        $owner = [IntPtr]::new($editor.Current.NativeWindowHandle)
+        [SilvanDialogWindow]::Close($owner)
+        Wait-For $demo { ![SilvanDialogWindow]::IsWindowVisible($owner) } 'retired editor' | Out-Null
+        [SilvanDialogWindow]::Close($late)
+        Wait-For $demo { ![SilvanDialogWindow]::IsWindowVisible($late) } 'dismissed late picker' | Out-Null
+        Invoke-Element (Find-Control $preview 'Change type size')
+        Wait-For $demo { $status.Current.BoundingRectangle.Y -eq $normalY } 'preview redraw after late dismissal' | Out-Null
+        Write-Output 'Verified owned Open, Save and Save As, UTF-8 round trip, cancellation, accessible File menu, late dismissal and surviving preview.'
+    }
+} finally {
+    foreach ($path in @($source, $copy)) { if ([IO.File]::Exists($path)) { [IO.File]::Delete($path) } }
+    $folder.Delete()
+}
