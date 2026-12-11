@@ -12,6 +12,12 @@ public static class SilvanDialogWindow {
     [DllImport("user32")] static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
     [DllImport("user32")] public static extern IntPtr GetDlgItem(IntPtr dialog, int id);
     [DllImport("user32")] public static extern bool IsWindowEnabled(IntPtr window);
+    [DllImport("user32")] public static extern IntPtr GetLastActivePopup(IntPtr window);
+    [DllImport("user32")] static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
+    public static void TypeName(IntPtr edit, string value) {
+        SendMessageW(edit, 0x00b1, IntPtr.Zero, new IntPtr(-1)); // EM_SETSEL
+        foreach (char ch in value) SendMessageW(edit, 0x0102, new IntPtr(ch), new IntPtr(1)); // WM_CHAR
+    }
     public static bool Click(IntPtr button) { return PostMessageW(button, 0x00f5, IntPtr.Zero, IntPtr.Zero); }
     public static IntPtr Owned(IntPtr owner, string title) {
         IntPtr w = IntPtr.Zero;
@@ -19,6 +25,7 @@ public static class SilvanDialogWindow {
             if (GetWindow(w, 4) == owner && IsWindowVisible(w)) return w;
         return IntPtr.Zero;
     }
+    public static IntPtr Prompt(IntPtr picker) { return Owned(picker, null); }
     public static void Close(IntPtr w) { PostMessageW(w, 0x10, IntPtr.Zero, IntPtr.Zero); }
 }
 '@
@@ -71,18 +78,42 @@ function Choose-File($App, $Dialog, $Path, $Suggested = $null) {
         } 'shell to populate the suggested filename' | Out-Null
     }
     $field.SetFocus()
-    $filename.SetValue($Path)
-    Wait-For $App { $filename.Current.Value -ceq $Path } 'chosen filename in the native edit control' | Out-Null
+    if ($Suggested) {
+        # Save As starts in the open note's folder. Edit its suggestion as a user would.
+        $chosen = [IO.Path]::GetFileName($Path)
+        $editHandle = [IntPtr]::new($field.Current.NativeWindowHandle)
+        if ($editHandle -eq [IntPtr]::Zero) { throw 'Missing native filename edit handle' }
+        [SilvanDialogWindow]::TypeName($editHandle, $chosen)
+    } else {
+        $chosen = $Path
+        $filename.SetValue($chosen)
+    }
+    Wait-For $App { $filename.Current.Value -ceq $chosen } 'chosen filename in the native edit control' | Out-Null
     $confirm = Wait-For $App {
         # IDOK can be a split button. BM_CLICK follows the control's native notification path.
         $button = [SilvanDialogWindow]::GetDlgItem($handle, 1)
         if ($button -ne [IntPtr]::Zero -and [SilvanDialogWindow]::IsWindowEnabled($button)) { $button }
     } 'enabled native confirmation button'
     if (![SilvanDialogWindow]::Click($confirm)) { throw 'Failed to click the native confirmation button' }
-    Wait-For $App { ![SilvanDialogWindow]::IsWindowVisible($handle) } 'native dialog to accept the chosen path' | Out-Null
+    try {
+        Wait-For $App { ![SilvanDialogWindow]::IsWindowVisible($handle) } 'native dialog to accept the chosen path' | Out-Null
+    } catch {
+        Write-Host "Picker still open. Filename field: $($filename.Current.Value)"
+        $popup = [SilvanDialogWindow]::Prompt($handle)
+        if ($popup -eq [IntPtr]::Zero) { $popup = [SilvanDialogWindow]::GetLastActivePopup($handle) }
+        if ($popup -ne $handle -and $popup -ne [IntPtr]::Zero) {
+            $message = [System.Windows.Automation.AutomationElement]::FromHandle($popup)
+            Write-Host "Shell prompt: $($message.Current.Name)"
+            $message.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+                ForEach-Object { Write-Host "$($_.Current.ControlType.ProgrammaticName) $($_.Current.Name)" }
+        }
+        throw
+    }
 }
 
-$folder = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ("silvan-note-" + [guid]::NewGuid())))
+# Keep the disposable note inside the build directory on both developer and hosted desktops.
+$fixtureRoot = (Resolve-Path -LiteralPath "$PSScriptRoot/../target").Path
+$folder = [IO.Directory]::CreateDirectory((Join-Path $fixtureRoot ("silvan-note-" + [guid]::NewGuid())))
 $source = Join-Path $folder.FullName 'original.txt'
 $copy = Join-Path $folder.FullName 'copy.txt'
 $original = "Field notes " + [char]0x05e9 + [char]0x05dc + [char]0x05d5 + [char]0x05dd
