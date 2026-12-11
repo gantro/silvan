@@ -28,6 +28,7 @@ fn editor(preview: WindowHandle<Message>, note: &files::Note) -> View {
     let draft = note.draft.clone();
     let initial = draft.clone();
     let saved = note.saved.clone();
+    let pending = note.pending.clone();
     let current = draft.clone();
     let status = note.status.clone();
     let edited = draft.clone();
@@ -35,6 +36,7 @@ fn editor(preview: WindowHandle<Message>, note: &files::Note) -> View {
     html_file!(
         "editor.html",
         initial = move || initial.get(),
+        file_disabled = move || pending.get().busy(),
         save_disabled = move || saved.get().as_ref() == Some(&current.get()),
         file_status = move || status.get(),
         edit = move |event| edited.set(event.value().unwrap_or_default().to_owned()),

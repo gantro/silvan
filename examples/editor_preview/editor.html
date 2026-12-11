@@ -1,7 +1,7 @@
 <main>
     <img class="mark" src="leaf" alt=""/>
     <h1>Field notes</h1>
-    <button id="file" command="show-popover" commandfor="file-menu">File</button>
+    <button id="file" aria-disabled="{file_disabled}" command="show-popover" commandfor="file-menu">File</button>
     <menu popover="" id="file-menu" aria-label="File">
         <button id="open" role="menuitem">Open</button>
         <button id="save" role="menuitem" aria-disabled="{save_disabled}">Save</button>

@@ -2461,7 +2461,7 @@ dependencies = [
 
 [[package]]
 name = "silvan"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "png",
  "silvan-compiler",
@@ -2477,7 +2477,7 @@ dependencies = [
 
 [[package]]
 name = "silvan-compiler"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "cssparser",
  "precomputed-hash",
@@ -2490,7 +2490,7 @@ dependencies = [
 
 [[package]]
 name = "silvan-core"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "accesskit",
  "kurbo",
@@ -2502,7 +2502,7 @@ dependencies = [
 
 [[package]]
 name = "silvan-macros"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2513,7 +2513,7 @@ dependencies = [
 
 [[package]]
 name = "silvan-schema"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "cssparser",
  "kurbo",
@@ -2522,7 +2522,7 @@ dependencies = [
 
 [[package]]
 name = "silvan-text"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "fontdb",
  "harfrust",
@@ -2539,7 +2539,7 @@ dependencies = [
 
 [[package]]
 name = "silvan-vector"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "kurbo",
  "roxmltree",
@@ -2548,7 +2548,7 @@ dependencies = [
 
 [[package]]
 name = "silvan-wgpu"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "bytemuck",
  "lru",
@@ -2561,7 +2561,7 @@ dependencies = [
 
 [[package]]
 name = "silvan-winit"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "accesskit_winit",
  "arboard",

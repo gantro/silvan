@@ -11,13 +11,20 @@ pub struct Note {
     pub status: Signal<String>,
     path: Option<PathBuf>,
     line_ending: &'static str,
-    pending: Pending,
+    pub(super) pending: Signal<Pending>,
 }
 
-enum Pending {
+#[derive(Clone)]
+pub(super) enum Pending {
     Idle,
     Picker(FileDialog),
-    Working(String),
+    Working(std::rc::Rc<str>),
+}
+
+impl Pending {
+    pub(super) fn busy(&self) -> bool {
+        !matches!(self, Self::Idle)
+    }
 }
 
 pub enum FileTask {
@@ -97,11 +104,11 @@ impl Note {
             status: signal("Untitled".into()),
             path: None,
             line_ending: "\n",
-            pending: Pending::Idle,
+            pending: signal(Pending::Idle),
         }
     }
     pub fn request(&mut self, dialog: FileDialog) -> Option<FileTask> {
-        if !matches!(self.pending, Pending::Idle) {
+        if self.pending.get().busy() {
             return None;
         }
         if dialog == FileDialog::Save
@@ -115,19 +122,21 @@ impl Note {
                 path: Some(path),
             });
         }
-        self.pending = Pending::Picker(dialog);
+        self.pending.set(Pending::Picker(dialog));
         Some(FileTask::Pick(dialog, self.path.clone()))
     }
     pub fn selected(&mut self, selection: FileSelection) -> Option<FileTask> {
-        match self.pending {
+        match self.pending.get() {
             Pending::Working(_) => return None,
             Pending::Picker(dialog) if selection.dialog != dialog => return None,
             _ => {}
         }
-        self.pending = Pending::Idle;
-        let path = selection.path?;
+        let Some(path) = selection.path else {
+            self.pending.set(Pending::Idle);
+            return None;
+        };
         let text = self.draft.get();
-        self.pending = Pending::Working(text.clone());
+        self.pending.set(Pending::Working(text.as_str().into()));
         Some(FileTask::Work(Job {
             dialog: selection.dialog,
             path,
@@ -136,11 +145,12 @@ impl Note {
         }))
     }
     pub fn finish(&mut self, result: Finished) {
-        let Pending::Working(original) = std::mem::replace(&mut self.pending, Pending::Idle) else {
+        let Pending::Working(original) = self.pending.get() else {
             return;
         };
+        self.pending.set(Pending::Idle);
         match result.result {
-            Ok(_) if result.dialog == FileDialog::Open && self.draft.get() != original => {
+            Ok(_) if result.dialog == FileDialog::Open && self.draft.get() != original.as_ref() => {
                 self.status
                     .set("Open canceled because the draft changed.".into());
             }
@@ -260,12 +270,14 @@ mod tests {
         assert_ne!(edited, original);
         for dialog in [FileDialog::Open, FileDialog::SaveAs] {
             assert!(matches!(note.request(dialog), Some(FileTask::Pick(..))));
+            assert!(note.pending.get().busy());
             let selection = view.editor(field).unwrap().selection();
             view.handle(InputEvent::WindowBlur).unwrap();
             assert!(
                 note.selected(FileSelection { dialog, path: None })
                     .is_none()
             );
+            assert!(!note.pending.get().busy());
             view.handle(InputEvent::WindowFocus).unwrap();
             assert_eq!(view.focused(), Some(field));
             assert_eq!(view.editor(field).unwrap().selection(), selection);

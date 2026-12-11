@@ -26,7 +26,11 @@ function Invoke-Element($Element) {
     $Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 function Open-Menu($App, $Window) {
-    $file = Wait-For $App { Find-Control $Window 'File' ([System.Windows.Automation.ControlType]::Button) } 'File menu button'
+    # Native dialog visibility can change before the UI thread consumes the result.
+    $file = Wait-For $App {
+        $trigger = Find-Control $Window 'File' ([System.Windows.Automation.ControlType]::Button)
+        if ($trigger -and $trigger.Current.IsEnabled) { $trigger }
+    } 'editor ready for a file command'
     $file.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
     Wait-For $App { Find-Control $Window 'File' ([System.Windows.Automation.ControlType]::Menu) } 'named File menu'
 }
@@ -76,13 +80,14 @@ try {
         $before = $value.Current.Value
         $status = Wait-For $demo { Find-Control $preview 'Original draft' } 'preview status'
         $normalY = $status.Current.BoundingRectangle.Y
+        $fileButton = Find-Control $editor 'File' ([System.Windows.Automation.ControlType]::Button)
         $save = Start-Picker $demo $editor 'Save'
         Invoke-Element (Find-Control $preview 'Change type size')
         Wait-For $demo { $status.Current.BoundingRectangle.Y -gt $normalY } 'preview redraw while picker is open' | Out-Null
         $dialogHwnd = [IntPtr]::new($save.Current.NativeWindowHandle)
         [SilvanDialogWindow]::Close($dialogHwnd)
         Wait-For $demo { ![SilvanDialogWindow]::IsWindowVisible($dialogHwnd) } 'native cancellation' | Out-Null
-        Wait-For $demo { $editor.Current.IsEnabled -and $value.Current.Value -eq $before } 'draft after cancel' | Out-Null
+        Wait-For $demo { $fileButton.Current.IsEnabled -and $value.Current.Value -ceq $before } 'draft after cancel' | Out-Null
         Choose-File $demo (Start-Picker $demo $editor 'Open') $source
         Write-Host 'Reading the source note'
         Wait-For $demo { $value.Current.Value -eq $original } 'UTF-8 note from picker' | Out-Null

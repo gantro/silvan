@@ -50,6 +50,14 @@ class WorkspaceBoundaries(unittest.TestCase):
         self.assertIn("fontdb", target)
         self.assertTrue(target.isdisjoint({"winit", "silvan-winit", "silvan-wgpu"}))
 
+    def test_dialogs_follow_desktop_and_devtools_preserves_headless(self):
+        desktop = packages("silvan", "--no-default-features", "--features", "desktop")
+        self.assertTrue({"silvan-winit", "rfd"} <= desktop)
+        for features in ("headless", "devtools", "headless,devtools", "accessibility,devtools"):
+            with self.subTest(features=features):
+                target = packages("silvan", "--no-default-features", "--features", features)
+                self.assertTrue(target.isdisjoint({"rfd", "winit", "silvan-winit", "silvan-compiler"}))
+
     def test_runtime_loading_opts_in_to_compiler_without_windows(self):
         for feature in ("runtime-html", "hot-reload"):
             with self.subTest(feature=feature):

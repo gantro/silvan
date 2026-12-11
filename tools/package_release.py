@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -10,11 +11,13 @@ import tarfile
 import tempfile
 import tomllib
 import zipfile
+from urllib.parse import unquote, urlsplit
 
 from verify_assets import ROOT, verify
 
 SOURCE_DIRS = ("assets", "benchmarks", "crates", "docs", "examples", "tests", "tools")
-SOURCE_FILES = ("Cargo.toml", "Cargo.lock", "LICENSE", "README.md", ".gitattributes")
+SOURCE_FILES = ("Cargo.toml", "Cargo.lock", "LICENSE", "README.md", "AGENTS.md", ".gitattributes",
+                "silvan_technical_architecture.docx", ".github/workflows/ci.yml")
 EXTENSIONS = {".rs", ".toml", ".wgsl", ".html", ".css", ".svg", ".ttf", ".py", ".ps1", ".md", ".json"}
 
 
@@ -32,12 +35,23 @@ def source_kit(path, prefix):
             member = zipfile.ZipInfo(prefix + "/" + p.relative_to(ROOT).as_posix())
             member.external_attr = 0o100644 << 16
             data = p.read_bytes()
-            if p.suffix != ".ttf" and p.name != "Inter-LICENSE":
+            if p.suffix not in {".ttf", ".docx"} and p.name != "Inter-LICENSE":
                 data = data.replace(b"\r\n", b"\n")
             archive.writestr(member, data, zipfile.ZIP_DEFLATED)
 
 
-def verify_crates(archives, work, target, offline):
+def verify_document_links(root):
+    for page in root.rglob("*.md"):
+        for dest in re.findall(r"\[[^\]\n]*\]\(([^)\s]+)\)", page.read_text(encoding="utf-8")):
+            url = urlsplit(dest)
+            if url.scheme or url.netloc or not url.path:
+                continue
+            linked = (page.parent / unquote(url.path)).resolve()
+            if not linked.is_relative_to(root.resolve()) or not linked.exists():
+                raise ValueError(f"{page.relative_to(root)}: missing source-kit link {dest}")
+
+
+def verify_crates(archives, work, target, offline, consumer_target, version):
     members = []
     patches = []
     for archive in archives:
@@ -56,13 +70,28 @@ def verify_crates(archives, work, target, offline):
     # Cargo prunes workspace-only targets/dev dependencies from normalized manifests.
     cargo(["test", "--workspace", "--all-features", "--lib", "--target-dir", str(target)], work, offline)
     cargo(["test", "--workspace", "--all-features", "--doc", "--locked", "--target-dir", str(target)], work, offline)
+    consumer = work / "consumer"
+    consumer.mkdir()
+    (consumer / "src").mkdir()
+    (consumer / "Cargo.toml").write_text(
+        '[workspace]\n[package]\nname = "archive-consumer"\nversion = "0.0.0"\nedition = "2024"\n'
+        f'[dependencies]\nsilvan = "={version}"\n[patch.crates-io]\n'
+        + "\n".join(line.replace('path = "', 'path = "../') for line in patches), encoding="utf-8")
+    (consumer / "src/main.rs").write_text(
+        'use silvan::{Document, html};\nfn main() {\n'
+        '    let mut doc = Document::new();\n    let id = doc.mount(html! { <p id="note">"Field note"</p> });\n'
+        '    assert_eq!(doc.find_id(id, "note"), Some(id));\n}\n', encoding="utf-8")
+    shutil.copyfile(work / "Cargo.lock", consumer / "Cargo.lock")
+    cargo(["run", "--target-dir", str(target)], consumer, offline)
+    if consumer_target:
+        cargo(["build", "--locked", "--target", consumer_target, "--target-dir", str(target)], consumer, offline)
     def registry_pins(lock):
         return {(p["name"], p["version"], p["checksum"]) for p in tomllib.loads(lock.read_text())["package"] if "checksum" in p}
-    if not registry_pins(work / "Cargo.lock") <= registry_pins(ROOT / "Cargo.lock"):
+    if not (registry_pins(work / "Cargo.lock") | registry_pins(consumer / "Cargo.lock")) <= registry_pins(ROOT / "Cargo.lock"):
         raise ValueError("archive verification resolved dependencies outside the workspace lock")
 
 
-def package(offline):
+def package(offline, consumer_target):
     verify()
     config = tomllib.loads((ROOT / "Cargo.toml").read_text())
     version = config["workspace"]["package"]["version"]
@@ -81,9 +110,12 @@ def package(offline):
         with zipfile.ZipFile(source) as z:
             z.extractall(work)
         verify(work / prefix)
+        verify_document_links(work / prefix)
+        if (work / prefix / "silvan_technical_architecture.docx").read_bytes() != (ROOT / "silvan_technical_architecture.docx").read_bytes():
+            raise ValueError("source kit changed the architecture document")
         cargo(["check", "--workspace", "--all-targets", "--all-features", "--locked", "--target-dir", str(target)], work / prefix, offline)
         cargo(["build", "-p", "silvan", "--example", "counter", "--locked", "--target-dir", str(target)], work / prefix, offline)
-        verify_crates(archives, work / "crates-check", target, offline)
+        verify_crates(archives, work / "crates-check", target, offline, consumer_target, version)
         sums = work / "SHA256SUMS"
         files = [*archives, source]
         sums.write_text("".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in files), encoding="ascii")
@@ -97,4 +129,5 @@ def package(offline):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true")
-    package(parser.parse_args().offline)
+    parser.add_argument("--consumer-target", help="also build the archive-only consumer for this installed target")
+    package(**vars(parser.parse_args()))
