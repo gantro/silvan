@@ -129,7 +129,11 @@ jobs:
 
       - name: Measure portable release budgets
         if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
-        run: xvfb-run -a python benchmarks/run.py --backend vulkan --output target/benchmark.json
+        run: |
+          xvfb-run -a sh -ec '
+            openbox --sm-disable >"$RUNNER_TEMP/benchmark-wm.log" 2>&1 &
+            exec python benchmarks/run.py --backend vulkan --output target/benchmark.json
+          '
       - uses: actions/upload-artifact@v7
         if: always() && runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
         with:
