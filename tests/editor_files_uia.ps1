@@ -10,6 +10,9 @@ public static class SilvanDialogWindow {
     [DllImport("user32")] static extern IntPtr GetWindow(IntPtr window, uint command);
     [DllImport("user32")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32")] static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
+    [DllImport("user32")] public static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+    [DllImport("user32")] public static extern bool IsWindowEnabled(IntPtr window);
+    public static bool Click(IntPtr button) { return PostMessageW(button, 0x00f5, IntPtr.Zero, IntPtr.Zero); }
     public static IntPtr Owned(IntPtr owner, string title) {
         IntPtr w = IntPtr.Zero;
         while ((w = FindWindowEx(IntPtr.Zero, w, "#32770", title)) != IntPtr.Zero)
@@ -17,7 +20,6 @@ public static class SilvanDialogWindow {
         return IntPtr.Zero;
     }
     public static void Close(IntPtr w) { PostMessageW(w, 0x10, IntPtr.Zero, IntPtr.Zero); }
-    public static void Accept(IntPtr w) { PostMessageW(w, 0x111, new IntPtr(1), IntPtr.Zero); }
 }
 '@
 
@@ -53,15 +55,31 @@ function Find-ById($Parent, [string]$Id, $type) {
     $condition = [System.Windows.Automation.AndCondition]::new($condition, $typeCondition)
     $Parent.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
 }
-function Choose-File($App, $Dialog, $Path) {
+function Choose-File($App, $Dialog, $Path, $Suggested = $null) {
+    $handle = [IntPtr]::new($Dialog.Current.NativeWindowHandle)
     $field = Wait-For $App {
         $edit = [System.Windows.Automation.ControlType]::Edit
         $field = Find-ById $Dialog '1001' $edit
         if (!$field) { $field = Find-Control $Dialog 'File name:' $edit }
         $field
     } 'native file name field'
-    $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
-    [SilvanDialogWindow]::Accept([IntPtr]::new($Dialog.Current.NativeWindowHandle))
+    $filename = $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    if ($Suggested) {
+        # The shell applies the suggested name after creating the edit control.
+        Wait-For $App {
+            [IO.Path]::GetFileNameWithoutExtension($filename.Current.Value) -eq [IO.Path]::GetFileNameWithoutExtension($Suggested)
+        } 'shell to populate the suggested filename' | Out-Null
+    }
+    $field.SetFocus()
+    $filename.SetValue($Path)
+    Wait-For $App { $filename.Current.Value -ceq $Path } 'chosen filename in the native edit control' | Out-Null
+    $confirm = Wait-For $App {
+        # IDOK can be a split button. BM_CLICK follows the control's native notification path.
+        $button = [SilvanDialogWindow]::GetDlgItem($handle, 1)
+        if ($button -ne [IntPtr]::Zero -and [SilvanDialogWindow]::IsWindowEnabled($button)) { $button }
+    } 'enabled native confirmation button'
+    if (![SilvanDialogWindow]::Click($confirm)) { throw 'Failed to click the native confirmation button' }
+    Wait-For $App { ![SilvanDialogWindow]::IsWindowVisible($handle) } 'native dialog to accept the chosen path' | Out-Null
 }
 
 $folder = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ("silvan-note-" + [guid]::NewGuid())))
@@ -96,9 +114,15 @@ try {
         if (!$item -or $item.Current.IsEnabled) { throw 'Save must be exposed as disabled for a clean note' }
         $value.SetValue($edited)
         Wait-For $demo { $value.Current.Value -ceq $edited } 'changed draft' | Out-Null
-        Choose-File $demo (Start-Picker $demo $editor 'Save As') $copy
+        Choose-File $demo (Start-Picker $demo $editor 'Save As') $copy $source
         Write-Host 'Saving the edited copy'
-        Wait-For $demo { [IO.File]::Exists($copy) -and [IO.File]::ReadAllText($copy) -ceq $edited } 'saved text' | Out-Null
+        Wait-For $demo { $fileButton.Current.IsEnabled } 'editor to complete Save As' | Out-Null
+        if (![IO.File]::Exists($copy)) {
+            $editor.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+                ForEach-Object { Write-Host "$($_.Current.ControlType.ProgrammaticName) $($_.Current.Name)" }
+            throw "Save As completed without the chosen file. Fixture directory contains: $([IO.Directory]::GetFiles($folder.FullName) -join ', ')"
+        }
+        if ([IO.File]::ReadAllText($copy) -cne $edited) { throw 'The chosen file differs from the edited UTF-8 draft.' }
         $value.SetValue('temporary unsaved text')
         Choose-File $demo (Start-Picker $demo $editor 'Open') $copy
         Write-Host 'Reopening the edited copy'
@@ -116,5 +140,5 @@ try {
     }
 } finally {
     foreach ($path in @($source, $copy)) { if ([IO.File]::Exists($path)) { [IO.File]::Delete($path) } }
-    $folder.Delete()
+    if (![IO.Directory]::GetFileSystemEntries($folder.FullName).Length) { $folder.Delete() }
 }

@@ -16,6 +16,12 @@ ASSETS = {
 }
 
 
+SOURCE_FIXTURES = {
+    "examples/vector_gallery/marker.svg": "5a4f85f6622b3e98fbce7c86ca0d8b99f1213f78b20f821c831e64264e8cdde4",
+    "tests/downstream_assets/icon.svg": "2543fa1632a7aba8b1b9a038c6b0cabc013dee5aa2553b782a79aec0bc139bcf",
+}
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -32,6 +38,13 @@ def verify(root=ROOT, upstream=None):
     for name, expected in ASSETS.items():
         if digest(canonical(name, (assets / name).read_bytes())) != expected:
             raise ValueError(f"asset checksum mismatch: {name}")
+    fixtures = {p.relative_to(root).as_posix() for folder in ("examples", "tests", "crates")
+                for p in (root / folder).rglob("*") if p.is_file() and p.suffix in {".ttf", ".svg"}}
+    if fixtures != SOURCE_FIXTURES.keys():
+        raise ValueError(f"unreviewed or missing source fixture: {fixtures ^ SOURCE_FIXTURES.keys()}")
+    for name, expected in SOURCE_FIXTURES.items():
+        if digest(canonical(name, (root / name).read_bytes())) != expected:
+            raise ValueError(f"source fixture checksum mismatch: {name}")
     if upstream:
         if digest(upstream.read_bytes()) != COSMIC_ARCHIVE:
             raise ValueError("wrong cosmic-text 0.19.0 registry archive")

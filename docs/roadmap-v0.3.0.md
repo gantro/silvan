@@ -2,7 +2,7 @@
 
 **Proposed release outcome.** A user can open a local field note by picker or drop, edit it in the existing two-window application, save it from the keyboard, and navigate a large, accessible index of notes. Each window keeps its own focus and selection as display scale changes. Start by fixing a lost word separator in file templates and measuring the cost of one edit.
 
-**Baseline.** Reviewed `main` at `997a455` on 10 December 2026. All four v0.2.0 feature milestones have code, examples and acceptance fixtures. The workspace and internal dependency versions still say `0.1.0`. Here, v0.2.0 names the implemented roadmap, and v0.3.0 is a proposal. Section numbers refer to the design baseline. [Technical architecture](../silvan_technical_architecture.docx) · [v0.2.0 roadmap](roadmap-v0.2.0.md) · [Workspace manifest](../Cargo.toml)
+**Baseline.** Reviewed `main` at `997a455` on 10 December 2026. All four v0.2.0 feature milestones have code, examples and acceptance fixtures. At review time, the workspace and internal dependencies used `0.1.0`. The release-gate results below apply to the subsequent `0.3.0` candidate. Section numbers refer to the design baseline. [Technical architecture](../silvan_technical_architecture.docx) · [v0.2.0 roadmap](roadmap-v0.2.0.md) · [Workspace manifest](../Cargo.toml)
 
 ## What landed and what carries forward
 
@@ -64,16 +64,41 @@ Use explicit grid tracks and the fixed-height list for a semantic data table. Th
 
 The 100,000-record table peaked at 19 mounted data rows and 146 DOM nodes. Three release runs retained at most 4.46 MiB of sampled Rust heap including the full key index. The benchmark records the table independently of the single-column list. [Memory measurements](../benchmarks/README.md#virtualized-table-memory)
 
-## Release gates carried forward
+## Release gates — 11 December 2026
 
-| Gate | Evidence and action |
-| --- | --- |
-| Performance (§11) | Three fresh-process DX12 offscreen runs at the reviewed revision measured **1,033 / 668 / 701 ms** to first readback against **1,000 ms**. Warm 4× Slug preparation measured **5.085 / 1.124 / 1.422 ms p95** against **5 ms**. Only the first run exceeded those budgets and it overlapped a downstream build. Repeat under controlled load, retaining every launch. Preserve the 16.7 ms list/canvas readback ceilings, 52 live list nodes, zero warm glyph uploads and zero idle submissions. Measure desktop idle separately from offscreen latency. [All three run records and conditions](../benchmarks/results/v0.3-roadmap-dx12-offscreen.json) · [Budgets](../benchmarks/budgets.json) |
-| Compatibility (§§2–3, 10) | Keep Rust 1.95, additive features, the host-only default compiler and a window-independent renderer. Extend the dependency checks for discovery, dialogs and development tooling. Test defaults, minimal and headless builds, each text provider alone, accessibility without desktop, CSS reload opt-in, and a packaged downstream consumer for a second target. [Dependency checks](../tests/test_workspace.py) · [Consumer fixture](../tests/downstream_assets/main.rs) |
-| Native behavior (§§6, 10–12) | Existing evidence includes Windows hardware and UI Automation, Linux WSLg/X11 and headless Weston, and hosted paravirtual Metal. Run the new workflows on Windows DX12/Vulkan, Linux Vulkan/capable GL and macOS Metal. Record physical Linux/macOS IME candidate placement and screen-reader focus alongside Windows checks. Cover picker cancellation, drop routing, mixed DPI, modal isolation, both close orders and texture recovery. Record adapter, driver, scale and cache state. [Recorded window checks](../benchmarks/README.md) · [CI matrix](../.github/workflows/ci.yml) |
-| Distribution and claims (§§5, 10–12) | At release cut, align the workspace version, internal constraints, lockfile and release guide. Build the nine crate archives and source kit, verify them in a clean consumer, and inventory each new font/icon fixture and its notice. Refresh the versioned HTML/CSS standards comparison, which still describes v0.1.0, and document the exact SVG, font and CSS subsets tested. Verify source-kit documentation links, including links to the architecture DOCX currently outside the packager's include list. [Standards snapshot](web-standards-support.md) · [Packager](../tools/package_release.py) · [Release guide](release.md) |
+### DX12 performance
 
-**Review evidence.** On Windows, formatting, all-target/all-feature Clippy, the default workspace suite and the repository's isolated feature checks passed. All 10 all-feature multilingual, vector-box and window-style tests, five dependency-boundary tests, two release-gate tests and the asset verifier passed. The downstream check exercised DX12 offscreen pixels, single-asset rebuilds, located errors and an i686 Windows build. Native presentation and non-Windows results cited above come from the repository's recorded runs. [Test configuration](../crates/silvan/Cargo.toml) · [Release checks](../tests/test_release.py)
+**Passed on the reference machine.** Three fresh release launches at `5a40aae` each reported 98 metrics and twelve editor samples with zero budget failures. The Ryzen 5 5600X / GeForce RTX 4060 ran Windows 11 with driver 32.0.16.1088. All binaries were built first. The runs were serial with no concurrent project builds or tests. The record includes prelaunch CPU, GPU utilization and clock, the actual backend, desktop scale and every launch. The offscreen workload creates fresh devices and renderer caches. Driver and OS caches were left in their normal state. [Full measurement records](../benchmarks/results/v0.3-release-dx12.json) · [Earlier runs](../benchmarks/results/v0.3-roadmap-dx12-offscreen.json) · [Budgets](../benchmarks/budgets.json)
+
+| Measurement | Launch 1 | Launch 2 | Launch 3 | Ceiling |
+| --- | ---: | ---: | ---: | ---: |
+| First offscreen readback, ms | 650.32 | 496.23 | 569.79 | 1,000 |
+| Warm 4× Slug preparation, p95 ms | 1.300 | 1.028 | 1.276 | 5 |
+| List scroll to readback, p95 ms | 0.952 | 0.833 | 2.405 | 16.7 |
+| Canvas frame through readback, p95 ms | 6.174 | 6.828 | 7.662 | 16.7 |
+| Maximum live list nodes | 52 | 52 | 52 | 52 |
+| Warm glyph upload bytes, every provider and zoom | 0 | 0 | 0 | 0 |
+| Idle submissions across two native windows | 0 | 0 | 0 | 0 |
+
+The separate desktop probes used two 1.5× windows sharing one producer device. Each reported 2/1 presentations and zero submissions during its 350 ms idle interval. The list retained 533,702 bytes in each launch against 2 MiB. The two earlier timing overruns did not recur in this series.
+
+### Compatibility and distribution
+
+**Passed locally with Rust 1.95.0.** The workspace, eight internal dependency constraints, nine lockfile entries and release guide now identify 0.3.0. The packager built nine Cargo archives and a source ZIP. An independent application used the extracted crates, ran a compiled template on x86-64 Windows and built for i686 Windows. The archive workspace passed all-feature library and documentation tests. Its external dependency pins and the consumer's pins matched the source lockfile. The extracted source kit passed its all-target check and counter build. [Release procedure](release.md) · [Packager](../tools/package_release.py) · [Hosted Rust 1.95 packaging job](https://github.com/gantro/silvan/actions/runs/48718560758/job/149759049914)
+
+The seven resolver tests cover the build-host compiler, minimal facade, headless renderer, desktop dialogs, system fonts, devtools, accessibility and opt-in CSS reload. The provider matrix exercises Raster alone, Slug alone and the unavailable-provider diagnostic. The source kit carries the architecture DOCX byte-for-byte, its linked workflow and the contributor guide. The asset inventory covers all three fonts and three SVGs with their notices. The two upstream fonts and OFL notices matched the pinned registry archive. [Dependency checks](../tests/test_workspace.py) · [Asset inventory](../assets/README.md) · [0.3.0 HTML, CSS, SVG and font comparison](web-standards-support.md)
+
+### Native behavior and remaining blockers
+
+**Windows picker.** The previous hosted test observed the Save dialog disappear, then timed out waiting for Open. Dismissal and native owner re-enablement can precede delivery of the result to the editor. The File trigger now exposes the editor’s pending operation through its accessible disabled state. Automation waits for command readiness before opening the menu. The test still requires an owned native dialog and checks cancellation, UTF-8 Open/Save As/reopen, the preview responding while the picker is open, and closing the owner before its picker returns. Drop routing is covered by the editor fixture that sends a Winit file-drop event and checks the same application operation as the picker. [Earlier failure](https://github.com/gantro/silvan/actions/runs/48713475202) · [Native picker test](../tests/editor_files_uia.ps1) · [Drop and cancellation tests](../examples/editor_preview/files.rs)
+
+On the first candidate run, the hosted editor canceled Save and opened the UTF-8 source, then timed out during Save As. The fixture now waits for the shell to populate the proposed filename, confirms the edit value, clicks the native confirmation button and observes dismissal before checking the saved file. The complete round trip passed locally. [First candidate Windows log](https://github.com/gantro/silvan/actions/runs/48718560758/job/149759050105)
+
+Hosted Ubuntu passed Vulkan and OpenGL on llvmpipe (LLVM 22.1.2) at 1×. Each two-window probe reported one producer, 2/1 presentations and zero idle submissions. Hosted macOS passed Metal on the Apple Paravirtual device at 1× with 3/2 presentations and zero idle submissions. Both jobs exercised editor-first and preview-first shutdown, recovered two texture generations and recorded twelve retained-editor samples. [Linux verification](https://github.com/gantro/silvan/actions/runs/48718560758/job/149759050037) · [macOS verification](https://github.com/gantro/silvan/actions/runs/48718560758/job/149759050174)
+
+On the local RTX 4060, Windows Vulkan passed all 30 GPU, text, canvas, multilingual and vector-box tests. Both native close orders passed, including isolated modal input, two shared texture generations across recovery and a responsive surviving window. Moving the editor across two physical displays changed the 110-logical-pixel draft’s UI Automation height from 110 to 165 to 110 physical pixels at 96/144/96 DPI. The draft kept focus, selection and content while the preview stayed at 96 DPI. [Physical mixed-DPI fixture](../tests/window_dpi_uia.ps1) · [Editor and preview](../examples/README.md#editor-and-preview)
+
+**Physical acceptance still open.** Exercise OS IME candidate placement and screen-reader focus during composition, popup navigation and modal dismissal on physical Linux and macOS desktops. Record the OS, compositor or window server, IME, screen reader, adapter and scale with the result. Hosted graphics, AccessKit trees and synthetic IME geometry cover different observations. The archives are release candidates pending this sign-off.
 
 ## Later work and its decision points
 

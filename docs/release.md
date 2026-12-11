@@ -7,7 +7,7 @@ python tools/verify_assets.py
 python tools/package_release.py
 ```
 
-The packaging command reads the current workspace, including local changes. It builds the normalized Cargo archives, unpacks them into a clean workspace with local patches for the nine sibling crates, and runs their unit and documentation tests with all features. It verifies that their external dependencies match the source lockfile. It also unpacks the source ZIP, checks every Cargo target there, and verifies the three font fixtures, the icon and their notices. Use `--offline` with a populated Cargo cache.
+The packaging command reads the current workspace, including local changes. It builds the normalized Cargo archives, unpacks them into a clean workspace with local patches for the nine sibling crates, and runs their unit and documentation tests with all features. A standalone consumer depends on the archived facade and runs a compiled template. Pass `--consumer-target i686-pc-windows-msvc` on a Windows host with that target installed to build the same consumer for a second architecture. Verification checks external pins against the source lockfile and resolves relative documentation links inside the extracted kit. It also unpacks the source ZIP, checks every Cargo target there, and verifies the three font fixtures, the three SVG assets and their notices. Use `--offline` with a populated Cargo cache.
 
 The verified artifacts and their SHA-256 manifest are written under `target/dist/silvan-0.3.0/`. The source kit contains the lockfile, test fixtures, galleries, workloads and guides. Each crate contains an MIT notice, a README and redistributable Rust sources. Embedded WGSL and the default stylesheet travel with their owning crates. The galleries use the fonts and copyright notices supplied together in the source kit. A downstream application embedding the font must distribute its OFL notice alongside its executable. Registry publishing and crate-name ownership are separate release operations.
 
@@ -35,6 +35,8 @@ cargo test --locked -p silvan --no-default-features --features macros --test vir
 | macOS | `metal` | Actual Metal adapter, offscreen pixels and native window presentation. |
 
 The native probe opens two windows, samples a producer texture created once on a shared device, changes one scene, then observes both windows for 350 ms after the changed frame. A backend mismatch, additional idle submission, missing frame or timeout fails the probe. Each surface keeps its own presentation size and scene. A second surface can use `SurfaceRenderer::shared_surface` on a compatible adapter and surface format. The probe records Rust heap usage and WGPU's allocation total on drivers exposing it. Driver reservations and compositor memory are outside that total.
+
+For the Windows picker test, build `editor_preview` with its default features and run `powershell -NoProfile -File tests/editor_files_uia.ps1`. On a physical Windows desktop with different scales on its first two displays, `tests/window_dpi_uia.ps1` moves the editor between them and verifies the draft's accessible bounds, focus and selected text. The preview remains on the first display. [0.3.0 release gates](roadmap-v0.3.0.md#native-behavior-and-remaining-blockers)
 
 ### Release verification results
 

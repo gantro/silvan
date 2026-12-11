@@ -8,7 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from verify_assets import verify
+from verify_assets import SOURCE_FIXTURES, verify
 
 spec = importlib.util.spec_from_file_location("benchmarks_run", ROOT / "benchmarks/run.py")
 runner = importlib.util.module_from_spec(spec)
@@ -20,6 +20,9 @@ class ReleaseChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             shutil.copytree(ROOT / "assets", root / "assets")
+            for name in SOURCE_FIXTURES:
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / name, root / name)
             shutil.copyfile(ROOT / "LICENSE", root / "LICENSE")
             verify(root)
             extra = root / "assets/unreviewed.svg"
