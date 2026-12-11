@@ -189,6 +189,8 @@ fn variables(raw: &Vars) -> Vars {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ComputedStyle {
+    #[cfg(any(feature = "animations", feature = "canvas"))]
+    pub(crate) inherits_color: bool,
     scheme: ColorScheme,
     values: HashMap<Property, Value>,
     custom: Vars,
@@ -433,6 +435,8 @@ impl<'a> Cascade<'a> {
             .filter(|(p, _)| inherited(p))
             .map(|(p, v)| (p.clone(), v.clone()))
             .collect();
+        #[cfg(any(feature = "animations", feature = "canvas"))]
+        let mut inherits_color = true;
         for (_, d) in matched {
             if matches!(d.property, Property::Custom(_)) {
                 continue;
@@ -447,6 +451,10 @@ impl<'a> Cascade<'a> {
                         .collect()
                 });
             for (k, v) in expanded {
+                #[cfg(any(feature = "animations", feature = "canvas"))]
+                if k == Property::Color {
+                    inherits_color = matches!(v.word(), Some("inherit" | "unset"));
+                }
                 match v.word() {
                     Some("inherit") | Some("unset")
                         if v.word() == Some("inherit") || inherited(&k) =>
@@ -488,6 +496,8 @@ impl<'a> Cascade<'a> {
             }
         }
         ComputedStyle {
+            #[cfg(any(feature = "animations", feature = "canvas"))]
+            inherits_color,
             values,
             custom,
             scheme,

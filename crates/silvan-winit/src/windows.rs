@@ -528,7 +528,7 @@ impl<M: Send + 'static> Desktop<'_, M> {
                 }
                 let mut action = pane.notify(InputWindowEvent::Presented)?;
                 if let Content::Input(input, _) = &mut pane.content
-                    && input.view.layout.advance_animations()
+                    && input.view.advance_animations()?
                     && matches!(action, WindowAction::Keep)
                 {
                     action = WindowAction::Replace(input.scene());

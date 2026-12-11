@@ -81,7 +81,7 @@ impl InputView<'_> {
             let color = if self.disabled(id) {
                 colors.muted
             } else {
-                style.color()
+                self.layout.paint_color(id)
             };
             let mut metrics = text_style(style);
             let size = metrics.size.max(1.);

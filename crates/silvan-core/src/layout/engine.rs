@@ -1,0 +1,228 @@
+//! Taffy's high-level tree owns topology, styles, leaf contexts and the dirty
+//! cache. Its default layout view resolves every calc handle to zero, so supply
+//! the layout traits here to resolve against the basis chosen by each algorithm.
+use super::{ComputedStyle, Leaf, P, Value};
+use std::{
+    collections::HashMap,
+    ops::{Deref, DerefMut},
+};
+use taffy::{compute::BlockContext, *};
+
+pub(super) struct Engine {
+    tree: TaffyTree<Leaf>,
+    layouts: HashMap<NodeId, Layout>,
+    grids: HashMap<NodeId, DetailedLayoutInfo>,
+    handles: HashMap<(NodeId, usize), usize>,
+    expressions: HashMap<usize, (f32, f32)>,
+    next_handle: usize,
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        Self {
+            tree: TaffyTree::new(),
+            layouts: HashMap::new(),
+            grids: HashMap::new(),
+            handles: HashMap::new(),
+            expressions: HashMap::new(),
+            next_handle: 0,
+        }
+    }
+}
+impl Deref for Engine {
+    type Target = TaffyTree<Leaf>;
+    fn deref(&self) -> &Self::Target {
+        &self.tree
+    }
+}
+impl DerefMut for Engine {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.tree
+    }
+}
+
+impl Engine {
+    pub fn apply_calc(&mut self, node: NodeId, css: &ComputedStyle, style: &mut Style) {
+        for (axis, (prop, dim)) in [
+            (P::Width, &mut style.size.width),
+            (P::Height, &mut style.size.height),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if let Some(Value::Calc { percent, px }) = css.get(&prop) {
+                let handle = *self.handles.entry((node, axis)).or_insert_with(|| {
+                    // Taffy reserves the low three bits. This is an opaque index, never dereferenced.
+                    self.next_handle = self
+                        .next_handle
+                        .checked_add(8)
+                        .expect("calc handle exhausted");
+                    self.next_handle
+                });
+                if self.expressions.insert(handle, (*percent, *px)) != Some((*percent, *px)) {
+                    self.tree.mark_dirty(node).unwrap();
+                }
+                *dim = Dimension::calc(std::ptr::without_provenance(handle));
+            } else if let Some(handle) = self.handles.remove(&(node, axis)) {
+                self.expressions.remove(&handle);
+            }
+        }
+    }
+    pub fn remove(&mut self, node: NodeId) -> tree::TaffyResult<NodeId> {
+        self.layouts.remove(&node);
+        self.grids.remove(&node);
+        for axis in 0..2 {
+            if let Some(handle) = self.handles.remove(&(node, axis)) {
+                self.expressions.remove(&handle);
+            }
+        }
+        self.tree.remove(node)
+    }
+    pub fn layout(&self, node: NodeId) -> tree::TaffyResult<&Layout> {
+        self.layouts
+            .get(&node)
+            .map_or_else(|| self.tree.layout(node), Ok)
+    }
+    pub fn compute(&mut self, root: NodeId, viewport: [f32; 2]) {
+        compute_root_layout(
+            self,
+            root,
+            Size {
+                width: AvailableSpace::Definite(viewport[0]),
+                height: AvailableSpace::Definite(viewport[1]),
+            },
+        );
+    }
+    fn child_layout(
+        &mut self,
+        node: NodeId,
+        input: LayoutInput,
+        block: Option<&mut BlockContext<'_>>,
+    ) -> LayoutOutput {
+        if input.run_mode == RunMode::PerformHiddenLayout {
+            return compute_hidden_layout(self, node);
+        }
+        compute_cached_layout(self, node, input, |tree, node, input| {
+            let display = tree.style(node).unwrap().display;
+            let mut output = match (display, tree.child_count(node) > 0) {
+                (Display::None, _) => compute_hidden_layout(tree, node),
+                (Display::Block, true) => compute_block_layout(tree, node, input, block),
+                (Display::FlowRoot, true) => compute_block_layout(tree, node, input, None),
+                (Display::Flex, true) => compute_flexbox_layout(tree, node, input),
+                (Display::Grid, true) => compute_grid_layout(tree, node, input),
+                (_, false) => {
+                    let leaf = tree.get_node_context(node);
+                    let mut out = compute_leaf_layout(
+                        input,
+                        tree.style(node).unwrap(),
+                        |handle, basis| tree.resolve_calc_value(handle, basis),
+                        |known, space| leaf.map_or(Size::ZERO, |l| l.measure(known, space)),
+                    );
+                    if let Some(Leaf::Text(p)) = leaf {
+                        (out.baselines.first, out.baselines.last) = p.baselines(out.size.width);
+                    }
+                    out
+                }
+            };
+            if input.run_mode == RunMode::PerformLayout {
+                compute_oof_layout(tree, node, &mut output);
+            }
+            output
+        })
+    }
+}
+impl TraversePartialTree for Engine {
+    type ChildIter<'a> = <TaffyTree<Leaf> as TraversePartialTree>::ChildIter<'a>;
+    fn child_ids(&self, node: NodeId) -> Self::ChildIter<'_> {
+        self.tree.child_ids(node)
+    }
+    fn child_count(&self, node: NodeId) -> usize {
+        self.tree.child_count(node)
+    }
+    fn get_child_id(&self, node: NodeId, index: usize) -> NodeId {
+        self.tree.get_child_id(node, index)
+    }
+}
+impl CacheTree for Engine {
+    fn cache_get(&mut self, node: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
+        self.tree.cache_get(node, input)
+    }
+    fn cache_store(&mut self, node: NodeId, input: &LayoutInput, out: LayoutOutput) {
+        self.tree.cache_store(node, input, out);
+    }
+    fn cache_clear(&mut self, node: NodeId) {
+        self.tree.cache_clear(node);
+    }
+}
+impl LayoutPartialTree for Engine {
+    type CustomIdent = String;
+    type CoreContainerStyle<'a> = &'a Style;
+    fn get_core_container_style(&self, node: NodeId) -> &Style {
+        self.style(node).unwrap()
+    }
+    fn set_unrounded_layout(&mut self, node: NodeId, layout: &Layout) {
+        self.layouts.insert(node, *layout);
+    }
+    fn resolve_calc_value(&self, handle: *const (), basis: f32) -> f32 {
+        let (percent, px) = self.expressions[&handle.addr()];
+        percent.mul_add(basis, px).max(0.)
+    }
+    fn compute_child_layout(&mut self, node: NodeId, input: LayoutInput) -> LayoutOutput {
+        self.child_layout(node, input, None)
+    }
+}
+impl LayoutContainingBlock for Engine {
+    type OofItemStyle<'a> = &'a Style;
+    fn get_oof_item_style(&self, node: NodeId) -> &Style {
+        self.style(node).unwrap()
+    }
+    // Silvan keeps fractional layouts and paints from its fragment tree. These
+    // lists are only consumed by Taffy's optional rounding traversal.
+    fn clear_hoisted_children(&mut self, _: NodeId) {}
+    fn add_hoisted_children(&mut self, _: NodeId, _: &[NodeId]) {}
+    fn get_detailed_layout_info(&self, node: NodeId) -> &DetailedLayoutInfo {
+        self.grids.get(&node).unwrap_or(&DetailedLayoutInfo::None)
+    }
+}
+impl LayoutBlockContainer for Engine {
+    type BlockContainerStyle<'a> = &'a Style;
+    type BlockItemStyle<'a> = &'a Style;
+    fn get_block_container_style(&self, node: NodeId) -> &Style {
+        self.style(node).unwrap()
+    }
+    fn get_block_child_style(&self, node: NodeId) -> &Style {
+        self.style(node).unwrap()
+    }
+    fn compute_block_child_layout(
+        &mut self,
+        node: NodeId,
+        input: LayoutInput,
+        block: Option<&mut BlockContext<'_>>,
+    ) -> LayoutOutput {
+        self.child_layout(node, input, block)
+    }
+}
+impl LayoutFlexboxContainer for Engine {
+    type FlexboxContainerStyle<'a> = &'a Style;
+    type FlexboxItemStyle<'a> = &'a Style;
+    fn get_flexbox_container_style(&self, node: NodeId) -> &Style {
+        self.style(node).unwrap()
+    }
+    fn get_flexbox_child_style(&self, node: NodeId) -> &Style {
+        self.style(node).unwrap()
+    }
+}
+impl LayoutGridContainer for Engine {
+    type GridContainerStyle<'a> = &'a Style;
+    type GridItemStyle<'a> = &'a Style;
+    fn get_grid_container_style(&self, node: NodeId) -> &Style {
+        self.style(node).unwrap()
+    }
+    fn get_grid_child_style(&self, node: NodeId) -> &Style {
+        self.style(node).unwrap()
+    }
+    fn set_detailed_grid_info(&mut self, node: NodeId, info: DetailedGridInfo) {
+        self.grids
+            .insert(node, DetailedLayoutInfo::Grid(Box::new(info)));
+    }
+}

@@ -328,3 +328,190 @@ fn transformed_control_shares_scroll_clip_paint_input_ime_and_accessibility() ->
     view.handle(css(PointerPhase::Up, outside))?;
     Ok(())
 }
+
+#[test]
+fn nested_stacking_contexts_change_pixels_and_clicks_together() -> silvan::Result<()> {
+    let sheet=css!("main {position:relative} button {position:absolute;left:0;top:0;width:30px;height:24px;border:none;padding:0}
+        #front {z-index:5;background:red} #back {z-index:2;background:blue}
+        .level {position:relative;z-index:0} .matrix {transform:translateX(0px)} .group {opacity:0.8}");
+    for wrapper in [
+        None,
+        Some("plain"),
+        Some("level"),
+        Some("matrix"),
+        Some("group"),
+    ] {
+        let clicked = signal("");
+        let (front, back) = (clicked.clone(), clicked.clone());
+        let mut view=App::new().size(60,40).font(font()?).stylesheet(sheet).mount(||{
+            if let Some(class)=wrapper {
+                html!{<main><div class={class}><button id="front" on:click={move |_| front.set("front")}/></div>
+                    <button id="back" on:click={move |_| back.set("back")}/></main>}
+            }else{
+                html!{<main><button id="front" on:click={move |_| front.set("front")}/>
+                    <button id="back" on:click={move |_| back.set("back")}/></main>}
+            }
+        })?;
+        let (expected, ink) = if matches!(wrapper, None | Some("plain")) {
+            ("front", [255, 0, 0, 255])
+        } else {
+            ("back", [0, 0, 255, 255])
+        };
+        let scene = view
+            .layout
+            .display_list(Color([0; 4]), TextRenderMode::Slug);
+        let mut gpu = OffscreenRenderer::new(&scene)?;
+        assert_eq!(
+            pixel(&gpu.render(60, 40, 1.)?, 60, 10, 10),
+            ink,
+            "{wrapper:?}"
+        );
+        assert_eq!(
+            view.layout.hit_test([10., 10.]),
+            view.document.find_id(view.root, expected)
+        );
+        for phase in [PointerPhase::Down, PointerPhase::Up] {
+            view.handle(InputEvent::Pointer {
+                pointer: Pointer::Mouse,
+                phase,
+                position: [10., 10.],
+            })?;
+        }
+        assert_eq!(clicked.get(), expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn outer_shadow_keeps_ancestor_clips_and_excludes_the_owner_and_hit_region() -> silvan::Result<()> {
+    let view=App::new().size(60,40).font(font()?).stylesheet(css!("main {width:60px;height:40px}
+        section {position:relative;overflow:hidden;width:30px;height:32px}
+        #tile {position:absolute;left:8px;top:5px;width:16px;height:16px;border:none;padding:0;border-radius:3px;
+               z-index:4;background:transparent;box-shadow:10px 2px 3px red} aside{position:absolute;z-index:2;left:50px;top:0;width:5px;height:5px;background:blue}"))
+        .mount(||html!{<main><section><div id="tile"/></section><aside/></main>})?;
+    let id = view.document.find_id(view.root, "tile").unwrap();
+    let scene = view
+        .layout
+        .display_list(Color([0; 4]), TextRenderMode::Slug);
+    let mut gpu = OffscreenRenderer::new(&scene)?;
+    for scale in [1, 2] {
+        let width = 60 * scale;
+        let frame = gpu.render(width, 40 * scale, scale as f32)?;
+        let at = |x, y| pixel(&frame, width, x * scale, y * scale);
+        assert_eq!(at(21, 12), [0; 4]); // transparent owner knocks out shadow
+        assert_eq!(at(27, 13), [255, 0, 0, 255]);
+        assert!((1..255).contains(&at(27, 22)[3]));
+        assert_eq!(at(30, 13), [0; 4]);
+        assert_eq!(view.layout.hit_test([21., 12.]), Some(id));
+        assert_ne!(view.layout.hit_test([27., 13.]), Some(id));
+    }
+    Ok(())
+}
+
+#[cfg(feature = "animations")]
+#[test]
+fn moving_editor_samples_paint_pointer_ime_and_accessibility_on_one_clock() -> silvan::Result<()> {
+    let moving = signal(false);
+    let class = moving.clone();
+    let mut view=App::new().size(128,48).font(font()?).stylesheet(css!("
+        main {width:90px;height:40px;overflow:hidden;position:relative}
+        input {position:absolute;left:4px;top:4px;width:60px;height:28px;box-sizing:border-box;border:none;
+               color:black;background-color:red;transition:transform 100ms linear, background-color 100ms linear,color 100ms linear}
+        input.away {transform:translateX(80px);background-color:blue;color:white}"))
+        .mount(||html!{<main><input id="edit" value="abc" class={move || if class.get() {"away"} else {""}}/></main>})?;
+    let edit = view.document.find_id(view.root, "edit").unwrap();
+    view.focus_node(edit)?;
+    let start = view.layout.bounds(edit).unwrap();
+    let caret = view.ime_area().unwrap();
+    // Leave room for mount/focus's real-clock refreshes before switching to this clock.
+    let ms = |n| std::time::Duration::from_secs(1000) + std::time::Duration::from_millis(n);
+    let state = Interaction {
+        focused: Some(edit),
+        ..Default::default()
+    };
+    moving.set(true);
+    view.document.flush();
+    assert!(
+        !view
+            .layout
+            .update_at(&view.document, view.root, [128., 48.], state, ms(0))?
+    );
+    assert!(view.advance_animations_at(ms(50))?);
+    let midpoint = view.layout.bounds(edit).unwrap();
+    close(midpoint.x, start.x + 40.);
+    close(view.ime_area().unwrap().x, caret.x + 40.);
+    let scene = view
+        .layout
+        .display_list(Color([0; 4]), TextRenderMode::Slug);
+    let mut gpu = OffscreenRenderer::new(&scene)?;
+    for scale in [1, 2] {
+        let width = 128 * scale;
+        let frame = gpu.render(width, 48 * scale, scale as f32)?;
+        assert_eq!(
+            pixel(&frame, width, 56 * scale, 15 * scale),
+            [188, 0, 188, 255]
+        );
+        assert_eq!(pixel(&frame, width, 91 * scale, 15 * scale), [0; 4]);
+        let tree = view.accessibility_tree(f64::from(scale));
+        let node = &tree
+            .nodes
+            .iter()
+            .find(|(_, n)| n.role() == Role::TextInput)
+            .unwrap()
+            .1;
+        let b = node.bounds().unwrap();
+        close(b.x0 as f32, midpoint.x * scale as f32);
+        close(b.x1 as f32, 90. * scale as f32);
+        let ime = view.ime_area().unwrap();
+        assert_eq!(
+            view.layout
+                .hit_test([ime.x + 0.5, ime.y + ime.height * 0.5]),
+            Some(edit)
+        );
+        assert_ne!(view.layout.hit_test([91., 15.]), Some(edit));
+        let run = &tree
+            .nodes
+            .iter()
+            .find(|(id, _)| node.children().contains(id))
+            .unwrap()
+            .1;
+        let bounds = run.bounds().unwrap();
+        let point = *run.transform().unwrap()
+            * silvan::accesskit::Point::new(
+                bounds.x0 + f64::from(run.character_positions().unwrap()[1]),
+                (bounds.y0 + bounds.y1) * 0.5,
+            );
+        for phase in [PointerPhase::Down, PointerPhase::Up] {
+            view.handle(InputEvent::Pointer {
+                pointer: Pointer::Mouse,
+                phase,
+                position: [
+                    (point.x / f64::from(scale)) as f32,
+                    (point.y / f64::from(scale)) as f32,
+                ],
+            })?;
+        }
+        assert_eq!(view.editor(edit).unwrap().caret(), 1);
+    }
+    moving.set(false);
+    view.document.flush();
+    assert!(
+        !view
+            .layout
+            .update_at(&view.document, view.root, [128., 48.], state, ms(75))?
+    );
+    assert_eq!(view.layout.bounds(edit).unwrap(), midpoint);
+    assert!(view.advance_animations_at(ms(125))?);
+    close(view.layout.bounds(edit).unwrap().x, start.x + 20.);
+    gpu.set_scene(
+        &view
+            .layout
+            .display_list(Color([0; 4]), TextRenderMode::Slug),
+    )?;
+    let p = pixel(&gpu.render(128, 48, 1.)?, 128, 48, 15);
+    assert!(p[0].abs_diff(225) <= 1 && p[2].abs_diff(137) <= 1, "{p:?}");
+    assert!(view.advance_animations_at(ms(175))?);
+    assert_eq!(view.layout.bounds(edit).unwrap(), start);
+    assert!(!view.advance_animations_at(ms(176))?);
+    Ok(())
+}

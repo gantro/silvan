@@ -384,6 +384,42 @@ impl Renderer {
                 PaintCommand::FillRect(rect, c) => {
                     plan.emit(ctx, *rect, self.white_sample(), &Brush::solid(*c))?
                 }
+                PaintCommand::BoxShadow {
+                    rect,
+                    radius,
+                    offset: [x, y],
+                    blur,
+                    color,
+                } => {
+                    if rect.is_empty() {
+                        continue;
+                    }
+                    if ![x, y, radius, blur].iter().all(|n| n.is_finite())
+                        || *blur < 0.
+                        || *radius < 0.
+                    {
+                        return Err(
+                            "box shadow needs finite offsets and nonnegative radius and blur"
+                                .into(),
+                        );
+                    }
+                    let bounds = Rect::new(
+                        rect.x + x - blur,
+                        rect.y + y - blur,
+                        rect.width + 2. * blur,
+                        rect.height + 2. * blur,
+                    );
+                    let mut brush = Brush::solid(*color);
+                    brush.gradient = [rect.width * 0.5, rect.height * 0.5, *radius, -1. - blur];
+                    let mut sample = self.white_sample();
+                    sample.uv = [
+                        rect.x + rect.width * 0.5,
+                        rect.y + rect.height * 0.5,
+                        0.,
+                        0.,
+                    ];
+                    plan.emit(ctx, bounds, sample, &brush)?;
+                }
                 PaintCommand::RoundedBorder {
                     rect,
                     radius,

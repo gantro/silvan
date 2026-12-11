@@ -438,11 +438,30 @@ impl<'a> InputView<'a> {
         }
         self.shaped_editors
             .retain(|id, _| self.editors.contains_key(id));
+        self.refresh_visual_state()
+    }
+    fn refresh_visual_state(&mut self) -> Result<(), String> {
         self.rebuild_visuals()?;
         #[cfg(feature = "accessibility")]
         self.semantics
             .sync(&self.document, self.root, &self.editors, &self.visuals);
         Ok(())
+    }
+    /// Advance the retained scene and the geometry used for IME and AccessKit together.
+    pub fn advance_animations(&mut self) -> Result<bool, String> {
+        let changed = self.layout.advance_animations();
+        if changed {
+            self.refresh_visual_state()?;
+        }
+        Ok(changed)
+    }
+    #[cfg(any(feature = "animations", feature = "canvas"))]
+    pub fn advance_animations_at(&mut self, now: std::time::Duration) -> Result<bool, String> {
+        let changed = self.layout.advance_animations_at(now);
+        if changed {
+            self.refresh_visual_state()?;
+        }
+        Ok(changed)
     }
     pub fn scene(&self, clear: Color) -> DisplayList {
         let mut scene = self.layout.paint_controls(clear, self.mode, |id, _, out| {

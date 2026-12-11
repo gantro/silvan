@@ -438,7 +438,7 @@ impl InputView<'_> {
             Widget::Other => {
                 let mut descendants = vec![];
                 self.document_children(id, &mut descendants);
-                descendants.sort_by_key(|&c| self.layout.z_index(c));
+                descendants.sort_by_key(|&c| self.layout.paint_rank(c));
                 for c in descendants {
                     children.extend(self.access_nodes(c, scale, out));
                 }

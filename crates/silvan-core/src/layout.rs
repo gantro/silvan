@@ -1,4 +1,6 @@
-mod geometry;
+mod engine;
+pub(crate) mod geometry;
+mod stacking;
 use crate::{
     Cascade, ComputedStyle, Document, Interaction,
     box_style::box_style,
@@ -95,7 +97,7 @@ pub struct LayoutTree<'a> {
     fonts: Rc<RefCell<FontRegistry>>,
     system_theme: Option<ColorScheme>,
     theme_override: Option<ColorScheme>,
-    tree: tf::TaffyTree<Leaf>,
+    tree: engine::Engine,
     canvas: tf::NodeId,
     images: HashMap<String, Arc<Image>>,
     icons: HashMap<String, Outline>,
@@ -105,10 +107,11 @@ pub struct LayoutTree<'a> {
     root: Option<NodeId>,
     viewport: [f32; 2],
     placed: Vec<Placed>,
+    order: stacking::Order,
     pub(crate) modal: Option<NodeId>,
     pub(crate) popup: Option<AnchoredPopup>,
     #[cfg(any(feature = "animations", feature = "canvas"))]
-    timeline: crate::transition::OpacityTimeline,
+    timeline: crate::transition::StyleTimeline,
 }
 impl<'a> LayoutTree<'a> {
     pub fn new(cascade: Cascade<'a>, font: impl Into<FontRegistry>) -> Self {
@@ -116,7 +119,7 @@ impl<'a> LayoutTree<'a> {
     }
     /// Documents on the same UI thread can share font faces and their outline cache.
     pub fn with_shared_fonts(cascade: Cascade<'a>, fonts: Rc<RefCell<FontRegistry>>) -> Self {
-        let mut tree = tf::TaffyTree::new();
+        let mut tree = engine::Engine::default();
         tree.disable_rounding();
         let canvas = tree.new_leaf(tf::Style::default()).unwrap();
         Self {
@@ -134,6 +137,7 @@ impl<'a> LayoutTree<'a> {
             viewport: [0.; 2],
             root: None,
             placed: vec![],
+            order: Default::default(),
             modal: None,
             popup: None,
             #[cfg(any(feature = "animations", feature = "canvas"))]
@@ -291,7 +295,7 @@ impl<'a> LayoutTree<'a> {
         interaction: Interaction,
     ) -> Result<bool, String> {
         #[cfg(any(feature = "animations", feature = "canvas"))]
-        self.timeline.advance(self.timeline.epoch.elapsed());
+        self.timeline.begin_update(self.timeline.epoch.elapsed());
         self.update_geometry(doc, root, viewport, interaction)
     }
     /// Resolve style changes on an explicit monotonic clock for offscreen rendering.
@@ -304,18 +308,22 @@ impl<'a> LayoutTree<'a> {
         interaction: Interaction,
         now: std::time::Duration,
     ) -> Result<bool, String> {
-        self.timeline.advance(now);
+        self.timeline.begin_update(now);
         self.update_geometry(doc, root, viewport, interaction)
     }
     #[cfg(any(feature = "animations", feature = "canvas"))]
     pub fn advance_animations_at(&mut self, now: std::time::Duration) -> bool {
-        self.timeline.advance(now)
+        let changed = self.timeline.advance(now);
+        if changed {
+            self.place();
+        }
+        changed
     }
     /// True requests another paint, including the final frame of a transition.
     pub fn advance_animations(&mut self) -> bool {
         #[cfg(any(feature = "animations", feature = "canvas"))]
         {
-            self.timeline.advance(self.timeline.epoch.elapsed())
+            self.advance_animations_at(self.timeline.epoch.elapsed())
         }
         #[cfg(not(any(feature = "animations", feature = "canvas")))]
         {
@@ -360,6 +368,8 @@ impl<'a> LayoutTree<'a> {
             }
             self.tree.remove(old.key).unwrap();
         }
+        #[cfg(any(feature = "animations", feature = "canvas"))]
+        self.timeline.finish_update();
         self.project(doc, root)?;
         let key = self.nodes[&root].key;
         if self.root != Some(root) {
@@ -387,32 +397,7 @@ impl<'a> LayoutTree<'a> {
         let dirty = self.tree.dirty(self.canvas).unwrap();
         if dirty {
             Counter::LayoutPasses.add(1);
-            self.tree
-                .compute_layout_with_measure(
-                    self.canvas,
-                    tf::Size {
-                        width: tf::AvailableSpace::Definite(viewport[0]),
-                        height: tf::AvailableSpace::Definite(viewport[1]),
-                    },
-                    |input, _, paragraph, style| {
-                        let mut output = taffy::compute_leaf_layout(
-                            input,
-                            style,
-                            |_, _| 0.,
-                            |known, avail| {
-                                paragraph
-                                    .as_ref()
-                                    .map_or(tf::Size::ZERO, |p| p.measure(known, avail))
-                            },
-                        );
-                        if let Some(Leaf::Text(p)) = paragraph {
-                            (output.baselines.first, output.baselines.last) =
-                                p.baselines(output.size.width);
-                        }
-                        output
-                    },
-                )
-                .map_err(|e| e.to_string())?;
+            self.tree.compute(self.canvas, viewport);
         }
         for node in self.nodes.values_mut() {
             let l = self.tree.layout(node.key).unwrap();
@@ -477,12 +462,19 @@ impl<'a> LayoutTree<'a> {
         let style = self.cascade.compute(doc, id, inherited, env, inline);
         #[cfg(any(feature = "animations", feature = "canvas"))]
         if mounted {
-            self.timeline.resolve(id, node.style.opacity(), &style);
+            let size = self.tree.layout(node.key).unwrap().size;
+            self.timeline.resolve(
+                id,
+                &node.style,
+                &style,
+                Rect::new(0., 0., size.width, size.height),
+            );
         }
         if parent.is_none() {
             env.rem = style.font_size();
         }
         let mut geometry = box_style(&style);
+        self.tree.apply_calc(node.key, &style, &mut geometry);
         let active_popover = self.popup.is_some_and(|p| p.panel == id);
         if dom.attribute("popover").is_some() {
             geometry.position = tf::Position::Absolute;
@@ -674,11 +666,39 @@ impl<'a> LayoutTree<'a> {
         Ok(())
     }
 
-    pub(crate) fn z_index(&self, id: NodeId) -> i32 {
-        self.style(id)
-            .and_then(|s| s.get(&P::ZIndex))
-            .and_then(Value::number)
-            .unwrap_or(0.) as i32
+    pub(crate) fn paint_color(&self, id: NodeId) -> Color {
+        #[cfg(any(feature = "animations", feature = "canvas"))]
+        for ancestor in std::iter::successors(Some(id), |id| self.nodes[id].parent) {
+            if let Some(ink) = self.timeline.ink(ancestor, P::Color) {
+                return ink;
+            }
+            if !self.nodes[&ancestor].style.inherits_color {
+                break;
+            }
+        }
+        self.nodes[&id].style.color()
+    }
+    fn transform(&self, id: NodeId, rect: Rect) -> Affine {
+        #[cfg(any(feature = "animations", feature = "canvas"))]
+        if let Some(m) = self.timeline.transform(id, rect) {
+            return geometry::around_center(m, rect);
+        }
+        geometry::transform(&self.nodes[&id].style, rect)
+    }
+    fn opacity(&self, id: NodeId) -> f32 {
+        let target = self.nodes[&id].style.opacity();
+        #[cfg(any(feature = "animations", feature = "canvas"))]
+        {
+            self.timeline.opacity(id, target)
+        }
+        #[cfg(not(any(feature = "animations", feature = "canvas")))]
+        {
+            target
+        }
+    }
+    #[cfg(feature = "accessibility")]
+    pub(crate) fn paint_rank(&self, id: NodeId) -> Option<usize> {
+        self.order.ranks.get(&id).copied()
     }
     fn place(&mut self) {
         let mut placed = std::mem::take(&mut self.placed);
@@ -736,6 +756,7 @@ impl<'a> LayoutTree<'a> {
                 &mut placed,
             );
         }
+        self.order = stacking::Order::new(self, &placed);
         self.placed = placed;
     }
     fn place_node(
@@ -764,7 +785,7 @@ impl<'a> LayoutTree<'a> {
             l.size.height,
         );
         let index = out.len();
-        let local = geometry::transform(&node.style, rect);
+        let local = self.transform(id, rect);
         let space = parent_space.transformed(local);
         if !space.world.is_finite() || space.world.determinant() == 0. {
             return;
@@ -823,12 +844,7 @@ impl<'a> LayoutTree<'a> {
                 containing[1] - node.offset[1],
             ]
         };
-        let mut items = node.items.clone();
-        items.sort_by_key(|item| match item {
-            Item::Box(c) => self.z_index(*c),
-            Item::Flow(_) => 0,
-        });
-        for item in items {
+        for &item in &node.items {
             match item {
                 Item::Box(c)
                     if self.modal != Some(c) && !self.popup.is_some_and(|p| p.panel == c) =>
@@ -876,7 +892,7 @@ impl<'a> LayoutTree<'a> {
                 let mut space = parent_space.clone();
                 for a in ancestors.into_iter().rev() {
                     let style = &self.nodes[&a].style;
-                    let local = geometry::transform(style, rect);
+                    let local = self.transform(a, rect);
                     space = space.transformed(local);
                     out.push(Placed {
                         id: a,
@@ -907,9 +923,11 @@ impl<'a> LayoutTree<'a> {
     }
 
     pub fn hit_test(&self, point: [f32; 2]) -> Option<NodeId> {
-        self.placed
+        self.order
+            .indices
             .iter()
             .rev()
+            .map(|&i| &self.placed[i])
             .find(|p| p.space.hit(p.region, point))
             .map(|p| p.id)
     }
@@ -970,39 +988,63 @@ impl<'a> LayoutTree<'a> {
             self.viewport[1],
         ))];
         let mut layers = vec![];
-        for (index, p) in self.placed.iter().enumerate() {
-            close_layers(index, &mut layers, &mut commands);
+        for step in &self.order.steps {
+            let index = match *step {
+                stacking::Step::Open(index, kind) => {
+                    let p = &self.placed[index];
+                    let group = match kind {
+                        stacking::Scope::Transform => CanvasGroup::Transform(p.local),
+                        stacking::Scope::Opacity => CanvasGroup::Layer {
+                            opacity: self.opacity(p.id),
+                        },
+                        stacking::Scope::Clip => CanvasGroup::Clip(p.overflow.unwrap().clip()),
+                    };
+                    layers.push((commands.len(), group));
+                    continue;
+                }
+                stacking::Step::Close => {
+                    let (start, group) = layers.pop().unwrap();
+                    wrap_group(start, group, &mut commands);
+                    continue;
+                }
+                stacking::Step::Backdrop => {
+                    commands.push(PaintCommand::FillRect(
+                        Rect::new(0., 0., self.viewport[0], self.viewport[1]),
+                        Color([16, 25, 35, 140]),
+                    ));
+                    continue;
+                }
+                stacking::Step::Shadow(index) => {
+                    let p = &self.placed[index];
+                    if let Some(shadow) = self.nodes[&p.id]
+                        .style
+                        .get(&P::BoxShadow)
+                        .and_then(Value::outer_shadow)
+                    {
+                        commands.push(PaintCommand::BoxShadow {
+                            rect: p.rect,
+                            radius: p.region.radius,
+                            offset: shadow.offset,
+                            blur: shadow.blur,
+                            color: shadow.color.unwrap_or_else(|| self.paint_color(p.id)),
+                        });
+                    }
+                    continue;
+                }
+                stacking::Step::Paint(index) => index,
+            };
+            let p = &self.placed[index];
             if p.space.clip_bounds.is_empty() {
                 continue;
             }
             let node = &self.nodes[&p.id];
             let style = &node.style;
             let rect = p.rect;
-            if self.modal == Some(p.id) {
-                commands.push(PaintCommand::FillRect(
-                    Rect::new(0., 0., self.viewport[0], self.viewport[1]),
-                    Color([16, 25, 35, 140]),
-                ));
-            }
-            let opacity = node.style.opacity();
-            #[cfg(any(feature = "animations", feature = "canvas"))]
-            let opacity = self.timeline.opacity(p.id, opacity);
-            if p.local != Affine::IDENTITY {
-                layers.push((
-                    p.subtree_end,
-                    commands.len(),
-                    CanvasGroup::Transform(p.local),
-                ));
-            }
-            if opacity < 1. {
-                layers.push((
-                    p.subtree_end,
-                    commands.len(),
-                    CanvasGroup::Layer { opacity },
-                ));
-            }
             let start = commands.len();
-            if let Some(color) = style.get(&P::BackgroundColor).and_then(Value::color) {
+            let background = style.get(&P::BackgroundColor).and_then(Value::color);
+            #[cfg(any(feature = "animations", feature = "canvas"))]
+            let background = self.timeline.ink(p.id, P::BackgroundColor).or(background);
+            if let Some(color) = background {
                 commands.push(PaintCommand::FillRect(rect, color));
             }
             let b = self.tree.layout(node.key).unwrap().border;
@@ -1019,7 +1061,9 @@ impl<'a> LayoutTree<'a> {
                 let c = style
                     .get(&P::BorderColor)
                     .and_then(Value::color)
-                    .unwrap_or(style.color());
+                    .unwrap_or_else(|| self.paint_color(p.id));
+                #[cfg(any(feature = "animations", feature = "canvas"))]
+                let c = self.timeline.ink(p.id, P::BorderColor).unwrap_or(c);
                 if p.region.radius > 0. {
                     commands.push(PaintCommand::RoundedBorder {
                         rect,
@@ -1067,7 +1111,7 @@ impl<'a> LayoutTree<'a> {
                 Some(Leaf::Icon(icon)) => commands.push(PaintCommand::FillPath(
                     content(),
                     icon.clone(),
-                    style.color(),
+                    self.paint_color(p.id),
                 )),
                 Some(Leaf::Image(image)) => {
                     commands.push(PaintCommand::DrawImage(content(), image.clone()))
@@ -1096,37 +1140,17 @@ impl<'a> LayoutTree<'a> {
                 commands.push(PaintCommand::DrawGlyphRun {
                     run: run.clone(),
                     baseline: *baseline,
-                    color: style.color(),
+                    color: self.paint_color(p.id),
                     mode,
                 });
             }
             paint(p.id, rect, &mut commands);
-            if p.region.radius > 0. && p.overflow == Some(p.region) {
-                // Composite a shared outer edge once when both the box and its children paint it.
-                layers.push((p.subtree_end, start, CanvasGroup::Clip(p.region.clip())));
-                continue;
-            }
-            if p.region.radius > 0. {
+            if p.region.radius > 0. && p.overflow != Some(p.region) {
                 wrap_group(start, CanvasGroup::Clip(p.region.clip()), &mut commands);
             }
-            if let Some(r) = p.overflow {
-                layers.push((p.subtree_end, commands.len(), CanvasGroup::Clip(r.clip())));
-            }
         }
-        close_layers(self.placed.len(), &mut layers, &mut commands);
         commands.push(PaintCommand::PopClip);
         DisplayList { clear, commands }
-    }
-}
-// Placed boxes form preorder ranges; isolate the entire subtree, including its descendants.
-fn close_layers(
-    index: usize,
-    layers: &mut Vec<(usize, usize, CanvasGroup)>,
-    commands: &mut Vec<PaintCommand>,
-) {
-    while layers.last().is_some_and(|&(end, _, _)| end <= index) {
-        let (_, start, group) = layers.pop().unwrap();
-        wrap_group(start, group, commands);
     }
 }
 fn wrap_group(start: usize, group: CanvasGroup, commands: &mut Vec<PaintCommand>) {

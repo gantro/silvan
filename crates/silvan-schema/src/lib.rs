@@ -127,6 +127,14 @@ pub enum PaintCommand {
         width: f32,
         color: Color,
     },
+    /// Outer rounded shadow, in logical pixels, with the border box knocked out.
+    BoxShadow {
+        rect: Rect,
+        radius: f32,
+        offset: [f32; 2],
+        blur: f32,
+        color: Color,
+    },
     DrawImage(Rect, Arc<Image>),
     PaintRect(Rect, canvas::Paint),
     PaintPath(Outline, canvas::Paint),

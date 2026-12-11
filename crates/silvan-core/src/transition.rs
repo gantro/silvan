@@ -1,4 +1,8 @@
-use crate::{ComputedStyle, NodeId};
+use crate::{ComputedStyle, NodeId, layout::geometry};
+use kurbo::Affine;
+use silvan_schema::{Color, Rect};
+mod motion;
+use motion::Motion;
 use silvan_schema::css::{Property, Value};
 use std::{
     collections::HashMap,
@@ -26,60 +30,190 @@ fn bezier(t: f32, [x1, y1, x2, y2]: [f32; 4]) -> f32 {
     }
     cubic((lo + hi) * 0.5, y1, y2)
 }
-pub(crate) struct OpacityTimeline {
+pub(crate) struct StyleTimeline {
     pub epoch: Instant,
     now: Duration,
-    tracks: HashMap<NodeId, Transition>,
+    displayed: Duration,
+    tracks: HashMap<NodeId, HashMap<Property, Track>>,
 }
-impl Default for OpacityTimeline {
+struct Track {
+    from: Sample,
+    to: Sample,
+    clock: Transition,
+}
+#[derive(Clone, PartialEq)]
+enum Sample {
+    Opacity(f32),
+    Ink(Color),
+    Transform(Motion),
+}
+
+impl Sample {
+    fn target(p: &Property, style: &ComputedStyle) -> Self {
+        match p {
+            Property::Opacity => Self::Opacity(style.opacity()),
+            Property::Color => Self::Ink(style.color()),
+            Property::BackgroundColor => {
+                Self::Ink(style.get(p).and_then(Value::color).unwrap_or(Color([0; 4])))
+            }
+            Property::BorderColor => Self::Ink(
+                style
+                    .get(p)
+                    .and_then(Value::color)
+                    .unwrap_or_else(|| style.color()),
+            ),
+            Property::Transform => Self::Transform(Motion::from_style(style)),
+            _ => unreachable!(),
+        }
+    }
+}
+
+impl Track {
+    fn sample(&self, now: Duration, rect: Rect) -> Sample {
+        let t = self.clock.value_at(now);
+        match (&self.from, &self.to) {
+            (Sample::Opacity(a), Sample::Opacity(b)) => Sample::Opacity(a + (b - a) * t),
+            (Sample::Ink(a), Sample::Ink(b)) => Sample::Ink(mix_color(*a, *b, t)),
+            (Sample::Transform(a), Sample::Transform(b)) => {
+                Sample::Transform(a.interpolate(b, t, rect))
+            }
+            _ => unreachable!(),
+        }
+    }
+}
+
+// Interpolate premultiplied linear-light channels, then encode as schema sRGB.
+fn mix_color(a: Color, b: Color, t: f32) -> Color {
+    let linear = |v: u8| {
+        let s = f32::from(v) / 255.;
+        if s <= 0.04045 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let encode = |l: f32| {
+        if l <= 0.0031308 {
+            12.92 * l
+        } else {
+            1.055 * l.powf(1. / 2.4) - 0.055
+        }
+    };
+    let wa = f32::from(a.0[3]) * (1. - t);
+    let wb = f32::from(b.0[3]) * t;
+    let alpha = wa + wb;
+    if alpha == 0. {
+        return Color([0; 4]);
+    }
+    Color(std::array::from_fn(|i| {
+        if i == 3 {
+            alpha.round() as u8
+        } else {
+            (encode((linear(a.0[i]) * wa + linear(b.0[i]) * wb) / alpha) * 255.).round() as u8
+        }
+    }))
+}
+impl Default for StyleTimeline {
     fn default() -> Self {
         Self {
             epoch: Instant::now(),
             now: Duration::ZERO,
+            displayed: Duration::ZERO,
             tracks: HashMap::new(),
         }
     }
 }
-impl OpacityTimeline {
+impl StyleTimeline {
+    pub fn begin_update(&mut self, now: Duration) {
+        self.displayed = self.now;
+        self.now = now.max(self.now);
+    }
+    pub fn finish_update(&mut self) {
+        self.tracks.retain(|_, tracks| {
+            tracks.retain(|_, track| track.clock.active_at(self.now));
+            !tracks.is_empty()
+        });
+    }
     pub fn advance(&mut self, now: Duration) -> bool {
-        self.now = now;
         let changed = !self.tracks.is_empty();
-        self.tracks.retain(|_, track| track.active_at(now));
+        self.begin_update(now);
+        self.finish_update();
         changed
+    }
+    pub fn establishes_context(&self, id: NodeId) -> bool {
+        self.tracks.get(&id).is_some_and(|t| {
+            t.contains_key(&Property::Transform) || t.contains_key(&Property::Opacity)
+        })
     }
     pub fn forget(&mut self, id: NodeId) {
         self.tracks.remove(&id);
     }
-    pub fn resolve(&mut self, id: NodeId, old: f32, style: &ComputedStyle) {
-        let Some(Value::List(parts)) = style.get(&Property::Transition) else {
+    pub fn resolve(&mut self, id: NodeId, old: &ComputedStyle, style: &ComputedStyle, rect: Rect) {
+        let Some(Value::List(specs)) = style.get(&Property::Transition) else {
             self.forget(id);
             return;
         };
-        let [_, Value::Time(duration), rest @ ..] = parts.as_slice() else {
-            return;
-        };
-        let to = style.opacity();
-        if old == to {
-            return;
+        for (name, p) in [
+            ("color", Property::Color),
+            ("background-color", Property::BackgroundColor),
+            ("border-color", Property::BorderColor),
+            ("opacity", Property::Opacity),
+            ("transform", Property::Transform),
+        ] {
+            let spec = specs
+                .rsplit(|v| *v == Value::Comma)
+                .find(|s| s.first().and_then(Value::word) == Some(name));
+            let Some([_, Value::Time(duration), rest @ ..]) = spec else {
+                if let Some(tracks) = self.tracks.get_mut(&id) {
+                    tracks.remove(&p);
+                }
+                continue;
+            };
+            let before = Sample::target(&p, old);
+            let to = Sample::target(&p, style);
+            if before == to {
+                continue;
+            }
+            let tracks = self.tracks.entry(id).or_default();
+            let from = tracks
+                .remove(&p)
+                .map_or(before, |track| track.sample(self.displayed, rect));
+            if duration.is_zero() || from == to {
+                continue;
+            }
+            let ease = match rest.first().and_then(Value::word) {
+                Some("linear") => Easing::Linear,
+                Some("ease-in-out") => Easing::EaseInOut,
+                _ => Easing::Ease,
+            };
+            let mut clock = Transition::new(0.);
+            clock.retarget(1., self.now, *duration, ease);
+            tracks.insert(p, Track { from, to, clock });
         }
-        let ease = match rest.first().and_then(Value::word) {
-            Some("linear") => Easing::Linear,
-            Some("ease-in-out") => Easing::EaseInOut,
-            _ => Easing::Ease,
-        };
-        let t = self
-            .tracks
-            .entry(id)
-            .or_insert_with(|| Transition::new(old));
-        t.retarget(to, self.now, *duration, ease);
-        if !t.active_at(self.now) {
+        if self.tracks.get(&id).is_some_and(HashMap::is_empty) {
             self.forget(id);
         }
     }
+    fn sample(&self, id: NodeId, p: Property, rect: Rect) -> Option<Sample> {
+        Some(self.tracks.get(&id)?.get(&p)?.sample(self.now, rect))
+    }
     pub fn opacity(&self, id: NodeId, target: f32) -> f32 {
-        self.tracks
-            .get(&id)
-            .map_or(target, |t| t.value_at(self.now))
+        match self.sample(id, Property::Opacity, Rect::default()) {
+            Some(Sample::Opacity(n)) => n,
+            _ => target,
+        }
+    }
+    pub fn ink(&self, id: NodeId, p: Property) -> Option<Color> {
+        match self.sample(id, p, Rect::default()) {
+            Some(Sample::Ink(c)) => Some(c),
+            _ => None,
+        }
+    }
+    pub fn transform(&self, id: NodeId, rect: Rect) -> Option<Affine> {
+        match self.sample(id, Property::Transform, rect) {
+            Some(Sample::Transform(m)) => Some(m.matrix(rect)),
+            _ => None,
+        }
     }
 }
 /// An interruptible scalar transition on the application's monotonic clock.
