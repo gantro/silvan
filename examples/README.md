@@ -1,5 +1,13 @@
 # Application examples
 
+## Field note index
+
+Run `cargo run --locked -p silvan --example note_index` to open 100,000 notes. Tab enters the table. Arrow keys move between column headers and data cells. Home and End move to the first and last columns, Page Up and Page Down move a viewport, and Ctrl+Home/End (Command on macOS) reach the first header and last cell. Enter or Space on a header sorts that column. Activate **Review progress** on a data row to change that note’s review level. The edit follows the record through sorting and scrolling. [Example](note_index/component.rs)
+
+`virtual_table` takes unique `u64` record keys, named pixel-width tracks, a fixed row height, an overscan count, a comparator and a cell factory. The factory returns a `td` view for one record and column. Keep durable edits in application state keyed by record ID. Visible rows retain their mounted cells across a reorder. Returning to an evicted row constructs a fresh cell from its record. The controller exposes the selected key, active position, current order lookup and mounted range. [Table API](../crates/silvan/src/virtual_table.rs)
+
+With the `macros` feature, `#[component]` turns named parameters into a properties struct with the function’s visibility and public fields. For example, `review_cell(record: u64, reviews: Reviews)` is called as `review_cell(ReviewCellProps { record, reviews })`. Use `#[component(PropsName)]` to choose the struct name. Rust checks the fields, and each call consumes its own properties. The review cell attaches a `CustomElement` to an empty `td`. It measures and paints in content-box pixels and handles the same activation from keyboard, pointer and assistive technology. A changed measurement revision takes effect on the next view refresh. [Review cell](note_index/component.rs) · [Downstream fixture](../tests/test_virtual_table.py)
+
 ## Vector gallery
 
 The trail markers share one compiled SVG at its intrinsic size and twice that size. Each marker inherits its own CSS color. The trail-name field sits at an angle inside a rounded, scrollable map backed by a registered image. Edit the name or scroll the map to exercise pointer and caret placement. [Component](vector_gallery/component.rs) · [SVG](vector_gallery/marker.svg) · [CSS](vector_gallery/gallery.css)

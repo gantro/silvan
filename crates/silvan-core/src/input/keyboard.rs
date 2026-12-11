@@ -59,6 +59,9 @@ impl InputView<'_> {
         if self.popup.is_none() && self.popup_key(target, key, m.shift)? {
             return Ok(());
         }
+        if self.focused() == Some(target) && self.table_key(target, key, m, repeat)? {
+            return Ok(());
+        }
         if key == "Tab" {
             self.traverse(m.shift);
             return Ok(());
@@ -179,10 +182,11 @@ impl InputView<'_> {
                 self.activate(group[j])?;
             }
         } else if !repeat
-            && matches!(
-                widget,
-                Widget::Button | Widget::Select | Widget::Check | Widget::Radio
-            )
+            && (self.custom_action(target)
+                || matches!(
+                    widget,
+                    Widget::Button | Widget::Select | Widget::Check | Widget::Radio
+                ))
         {
             if key == " " {
                 self.space_down = Some(target);

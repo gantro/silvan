@@ -26,20 +26,27 @@ pub mod prelude {
     #[cfg(feature = "desktop")]
     pub use crate::{FileDialog, FileSelection, InputWindowEvent, WindowAction, WindowHandle};
     #[cfg(feature = "macros")]
-    pub use crate::{css, css_file, html, html_file};
+    pub use crate::{component, css, css_file, html, html_file};
     #[cfg(all(feature = "macros", feature = "svg"))]
     pub use crate::{svg, svg_file};
 }
 
 #[cfg(feature = "macros")]
 mod virtual_list;
+#[cfg(feature = "macros")]
+mod virtual_table;
 pub use silvan_core::{RowWindow, VirtualList};
 #[cfg(feature = "macros")]
+pub use silvan_macros::component;
+#[cfg(feature = "macros")]
 pub use virtual_list::virtual_list;
+#[cfg(feature = "macros")]
+pub use virtual_table::{TableColumn, virtual_table};
 
 pub use silvan_core::{
-    ClickEvent, Document, DomEvent, EventData, InputEvent, InputView, Modifiers, Node, NodeId,
-    Phase, Pointer, PointerPhase, Signal, View, signal,
+    ClickEvent, CustomElement, Document, DomEvent, EventData, InputEvent, InputView,
+    MeasureConstraints, MeasureSpace, Modifiers, Node, NodeId, Phase, Pointer, PointerPhase,
+    Signal, TablePosition, View, VirtualTable, signal,
 };
 
 #[cfg(feature = "macros")]

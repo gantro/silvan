@@ -63,6 +63,7 @@ pub(crate) struct AnchoredPopup {
 }
 enum Leaf {
     Text(Paragraph),
+    Custom(std::rc::Weak<dyn crate::CustomElement>, u64),
     Image(Arc<Image>),
     Icon(Outline),
     #[cfg(feature = "canvas")]
@@ -75,6 +76,23 @@ impl Leaf {
         available: tf::Size<tf::AvailableSpace>,
     ) -> tf::Size<f32> {
         let [w, h] = match self {
+            Self::Custom(element, _) => {
+                let space = |s| match s {
+                    tf::AvailableSpace::MinContent => crate::MeasureSpace::MinContent,
+                    tf::AvailableSpace::MaxContent => crate::MeasureSpace::MaxContent,
+                    tf::AvailableSpace::Definite(n) => crate::MeasureSpace::Definite(n),
+                };
+                let size = element.upgrade().map_or([0.; 2], |e| {
+                    e.measure(crate::MeasureConstraints {
+                        known: [known.width, known.height],
+                        available: [space(available.width), space(available.height)],
+                    })
+                });
+                return tf::Size {
+                    width: known.width.unwrap_or(size[0]).max(0.),
+                    height: known.height.unwrap_or(size[1]).max(0.),
+                };
+            }
             Self::Text(p) => return p.measure(known, available),
             Self::Icon(icon) => [icon.bounds().width, icon.bounds().height],
             Self::Image(image) => image.size().map(|n| n as f32),
@@ -166,6 +184,21 @@ impl<'a> LayoutTree<'a> {
     }
     pub(crate) fn local_bounds(&self, id: NodeId) -> Option<Rect> {
         union(self.placed.iter().filter(|p| p.id == id).map(|p| p.rect))
+    }
+    fn content_box(&self, id: NodeId, rect: Rect) -> Rect {
+        let layout = self.tree.layout(self.nodes[&id].key).unwrap();
+        let (b, p) = (layout.border, layout.padding);
+        Rect::new(
+            rect.x + b.left + p.left,
+            rect.y + b.top + p.top,
+            (rect.width - b.left - b.right - p.left - p.right).max(0.),
+            (rect.height - b.top - b.bottom - p.top - p.bottom).max(0.),
+        )
+    }
+    pub(crate) fn content_point(&self, id: NodeId, point: [f32; 2]) -> Option<[f32; 2]> {
+        let p = self.local_point(id, point)?;
+        let r = self.content_box(id, self.local_bounds(id)?);
+        Some([p[0] - r.x, p[1] - r.y])
     }
     pub(crate) fn local_point(&self, id: NodeId, point: [f32; 2]) -> Option<[f32; 2]> {
         let p = self
@@ -490,7 +523,16 @@ impl<'a> LayoutTree<'a> {
             geometry.display = tf::Display::None;
         }
         let key = node.key;
-        if dom.tag() == Some("img") {
+        if let Some(element) = doc.custom.get(&id) {
+            geometry.item_is_replaced = true;
+            let revision = element.revision();
+            if !matches!(self.tree.get_node_context(key), Some(Leaf::Custom(_, old)) if *old == revision)
+            {
+                self.tree
+                    .set_node_context(key, Some(Leaf::Custom(Rc::downgrade(element), revision)))
+                    .unwrap();
+            }
+        } else if dom.tag() == Some("img") {
             geometry.item_is_replaced = true;
             if let Some(image) = dom.attribute("src").and_then(|s| self.images.get(s)) {
                 let [w, h] = image.size();
@@ -514,7 +556,7 @@ impl<'a> LayoutTree<'a> {
             }
         }
         #[cfg(feature = "canvas")]
-        if dom.tag() == Some("canvas") {
+        if dom.tag() == Some("canvas") && !doc.custom.contains_key(&id) {
             let dim = |name: &str, default: f32| {
                 dom.attribute(name)
                     .and_then(|s| s.parse::<f32>().ok())
@@ -567,6 +609,7 @@ impl<'a> LayoutTree<'a> {
             _ => false,
         };
         inline
+            && !doc.custom.contains_key(&id)
             && dom.attribute("hidden").is_none()
             && s.word(P::Position) != Some("absolute")
             && !matches!(
@@ -931,6 +974,12 @@ impl<'a> LayoutTree<'a> {
             .find(|p| p.space.hit(p.region, point))
             .map(|p| p.id)
     }
+    pub(crate) fn set_scroll_y(&mut self, id: NodeId, y: f32) {
+        let offset = self.nodes[&id].offset[1];
+        if self.consume(id, &mut [0., y - offset]) {
+            self.place();
+        }
+    }
     fn consume(&mut self, id: NodeId, delta: &mut [f32; 2]) -> bool {
         let n = self.nodes.get_mut(&id).unwrap();
         let old = n.offset;
@@ -1097,16 +1146,24 @@ impl<'a> LayoutTree<'a> {
                     }
                 }
             }
-            let content = || {
-                let pad = self.tree.layout(node.key).unwrap().padding;
-                Rect::new(
-                    rect.x + b.left + pad.left,
-                    rect.y + b.top + pad.top,
-                    (rect.width - b.left - b.right - pad.left - pad.right).max(0.),
-                    (rect.height - b.top - b.bottom - pad.top - pad.bottom).max(0.),
-                )
-            };
+            let content = || self.content_box(p.id, rect);
             match self.tree.get_node_context(node.key) {
+                Some(Leaf::Custom(element, _)) => {
+                    if let Some(element) = element.upgrade() {
+                        let area = content();
+                        let mut drawing = Vec::new();
+                        element.paint([area.width, area.height], &mut drawing);
+                        commands.push(PaintCommand::PushClip(area));
+                        commands.push(PaintCommand::Group(
+                            CanvasGroup::Transform(Affine::translate((
+                                area.x.into(),
+                                area.y.into(),
+                            ))),
+                            drawing.into(),
+                        ));
+                        commands.push(PaintCommand::PopClip);
+                    }
+                }
                 Some(Leaf::Text(_)) => unreachable!("paragraphs use anonymous layout boxes"),
                 Some(Leaf::Icon(icon)) => commands.push(PaintCommand::FillPath(
                     content(),

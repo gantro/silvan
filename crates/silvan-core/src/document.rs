@@ -100,6 +100,8 @@ impl Binding {
 pub struct View {
     template: &'static DomTemplate,
     bindings: Vec<Binding>,
+    custom: Option<Rc<dyn crate::CustomElement>>,
+    table: Option<crate::VirtualTable>,
 }
 
 impl View {
@@ -110,7 +112,28 @@ impl View {
             bindings.len(),
             "template and binding counts differ"
         );
-        Self { template, bindings }
+        Self {
+            template,
+            bindings,
+            custom: None,
+            table: None,
+        }
+    }
+
+    /// Attach a measured Rust element to the empty root element of this view.
+    pub fn with_custom_element(mut self, element: impl crate::CustomElement) -> Self {
+        assert!(
+            self.template.nodes.len() == 1
+                && matches!(self.template.nodes[0].kind, TemplateKind::Element(_)),
+            "custom elements require an empty element"
+        );
+        self.custom = Some(Rc::new(element));
+        self
+    }
+    #[doc(hidden)]
+    pub fn with_virtual_table(mut self, table: crate::VirtualTable) -> Self {
+        self.table = Some(table);
+        self
     }
 
     pub fn template(&self) -> &'static DomTemplate {
@@ -167,6 +190,8 @@ pub struct Document {
     effects: HashMap<NodeId, Vec<Rc<Effect>>>,
     handlers: HashMap<NodeId, Handler>,
     listeners: HashMap<NodeId, Vec<Listener>>,
+    pub(crate) custom: HashMap<NodeId, Rc<dyn crate::CustomElement>>,
+    pub(crate) tables: HashMap<NodeId, crate::VirtualTable>,
     pending: Rc<Queue>,
 }
 
@@ -182,6 +207,8 @@ impl Default for Document {
             effects: HashMap::new(),
             handlers: HashMap::new(),
             listeners: HashMap::new(),
+            custom: HashMap::new(),
+            tables: HashMap::new(),
             pending: Rc::default(),
         }
     }
@@ -275,7 +302,14 @@ impl Document {
             effect.evaluate(mount.doc);
             mount.doc.effects.entry(id).or_default().push(effect);
         }
-        mount.root.take().unwrap()
+        let root = mount.root.take().unwrap();
+        if let Some(element) = view.custom {
+            mount.doc.custom.insert(root, element);
+        }
+        if let Some(table) = view.table {
+            mount.doc.tables.insert(root, table);
+        }
+        root
     }
 
     /// Drain invalidated slots, returning each changed node once for layout or painting.
@@ -417,6 +451,8 @@ impl Document {
         while let Some(id) = stack.pop() {
             self.handlers.remove(&id);
             self.listeners.remove(&id);
+            self.custom.remove(&id);
+            self.tables.remove(&id);
             self.effects.remove(&id);
             let node = self.nodes.remove(id.key_for(self.id).unwrap()).unwrap();
             stack.extend(node.children);

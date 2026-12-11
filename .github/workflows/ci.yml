@@ -38,6 +38,7 @@ jobs:
       - run: cargo check --locked -p silvan --no-default-features
       - run: cargo check --locked -p silvan --no-default-features --features headless
       - run: cargo check --locked -p silvan --no-default-features --features desktop,hot-reload
+      - run: python tests/test_virtual_table.py
       - run: python tests/test_workspace.py
       - run: python tests/test_release.py
       - run: python tools/verify_assets.py
@@ -51,7 +52,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: |
-          cargo build --locked -p silvan --example input_gallery --example editor_preview
+          cargo build --locked -p silvan --example input_gallery --example editor_preview --example note_index
+          ./tests/table_uia.ps1
           ./tests/input_uia.ps1
           ./tests/window_uia.ps1
           ./tests/editor_files_uia.ps1

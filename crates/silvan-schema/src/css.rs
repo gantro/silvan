@@ -359,8 +359,8 @@ impl Property {
             FlexDirection => one_of("row column row-reverse column-reverse"),
             FlexWrap => one_of("wrap nowrap wrap-reverse"),
             FlexGrow | FlexShrink => v.number().is_some_and(|n| n >= 0.),
-            AlignItems => one_of("start end center stretch flex-start flex-end"),
-            AlignSelf => one_of("auto start end center stretch flex-start flex-end"),
+            AlignItems => one_of("start end center stretch baseline flex-start flex-end"),
+            AlignSelf => one_of("auto start end center stretch baseline flex-start flex-end"),
             JustifyContent => one_of(
                 "start end flex-start flex-end center space-between space-around space-evenly",
             ),

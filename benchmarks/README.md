@@ -91,3 +91,16 @@ Coverage error is the mean absolute alpha difference in the union of ink pixels,
 Auto keeps axis-aligned text on Raster. With both providers available, a fresh run tilted at least 0.25° from a pixel axis uses Slug from 2.5 to 20 physical pixels per em on DX12 and from 2.5 to 40 on Vulkan. Those ceilings are the largest forward steps that met the existing 8 ms warm GPU budget for rotated text on this machine. Once active, Slug holds through small changes in angle until alignment. After switching to Raster, re-entry requires at least 0.25° of tilt and a size at or below half the ceiling. On the DX12 reverse sweep, Auto stayed on Raster at 4× and returned to Slug at 2×. Each warm frame used the expected provider for all 10,000 glyphs and uploaded zero glyph bytes. Across the forward and reverse steps, the highest Auto warm GPU p95 was 6.17 ms on DX12 and 6.09 ms on Vulkan.
 
 Metal and GL use Raster in Auto pending qualification. A single-provider build uses its available provider, and an outline too large for a raster mask can use Slug when compiled in. Embedded color bitmaps use their RGBA strike in either outline mode. The thresholds describe this workload on one GPU. Reproduce the comparisons with `python benchmarks/qualify_text.py --backend dx12 --output target/text-dx12.json` or select `vulkan`.
+
+### Virtualized table memory
+
+The field note index keeps a sort order and reverse index for all 100,000 record keys. Each mounted row has three explicit grid tracks and a measured review cell. The release probe counts requested live Rust heap bytes above a baseline taken after app configuration and font loading. It samples after each of 64 scrolls and display-list constructions, with four sorts and jumps to the selected record. The 530 × 420 logical-pixel viewport fits fourteen 28-pixel data rows below the header. A partly visible row and two overscan rows on either side bring the bound to nineteen.
+
+| Metric | Three fresh Windows processes |
+| --- | ---: |
+| Model and unmounted view | 3,030,025 bytes each |
+| Maximum mounted data rows | 19 each |
+| Maximum live DOM nodes, including the header and structural fragments | 146 each |
+| Maximum sampled retained heap, including the model | 4,645,304 / 4,645,304 / 4,674,904 bytes |
+
+These samples cover CPU-side retained state at 1×. Temporary sort scratch space and GPU resources fall outside the measurement. The single-column list has its own 52-node and 2 MiB budgets. Reproduce the table measurement with `cargo run --release --locked -p silvan --features headless --example release_bench -- --table-memory`. [Machine and run records](results/v0.3-m5-windows-table.json) · [Probe](suite/table.rs)

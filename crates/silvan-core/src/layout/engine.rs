@@ -6,7 +6,7 @@ use std::{
     collections::HashMap,
     ops::{Deref, DerefMut},
 };
-use taffy::{compute::BlockContext, *};
+use taffy::{compute::BlockContext, util::ResolveOrZero, *};
 
 pub(super) struct Engine {
     tree: TaffyTree<Leaf>,
@@ -112,14 +112,45 @@ impl Engine {
                 (Display::Grid, true) => compute_grid_layout(tree, node, input),
                 (_, false) => {
                     let leaf = tree.get_node_context(node);
-                    let mut out = compute_leaf_layout(
-                        input,
-                        tree.style(node).unwrap(),
-                        |handle, basis| tree.resolve_calc_value(handle, basis),
-                        |known, space| leaf.map_or(Size::ZERO, |l| l.measure(known, space)),
-                    );
+                    let style = tree.style(node).unwrap();
+                    let resolve = |handle, basis| tree.resolve_calc_value(handle, basis);
+                    let inset = if matches!(leaf, Some(Leaf::Custom(..))) {
+                        style
+                            .padding
+                            .resolve_or_zero(input.parent_size.width, resolve)
+                            + style
+                                .border
+                                .resolve_or_zero(input.parent_size.width, resolve)
+                    } else {
+                        Rect::ZERO
+                    };
+                    let content_width = |width: f32| (width - inset.horizontal_axis_sum()).max(0.);
+                    let content_height = |height: f32| (height - inset.vertical_axis_sum()).max(0.);
+                    let mut out = compute_leaf_layout(input, style, resolve, |known, space| {
+                        leaf.map_or(Size::ZERO, |l| {
+                            l.measure(
+                                Size {
+                                    width: known.width.map(content_width),
+                                    height: known.height.map(content_height),
+                                },
+                                space,
+                            )
+                        })
+                    });
                     if let Some(Leaf::Text(p)) = leaf {
                         (out.baselines.first, out.baselines.last) = p.baselines(out.size.width);
+                    }
+                    if let Some(Leaf::Custom(element, _)) = leaf
+                        && let Some(e) = element.upgrade()
+                    {
+                        let baseline = e
+                            .baseline([
+                                content_width(out.size.width),
+                                content_height(out.size.height),
+                            ])
+                            .map(|y| y + inset.top);
+                        out.baselines.first = baseline;
+                        out.baselines.last = baseline;
                     }
                     out
                 }

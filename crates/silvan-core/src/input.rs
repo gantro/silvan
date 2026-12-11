@@ -11,6 +11,7 @@ mod keyboard;
 mod paint;
 mod pointer;
 mod popup;
+mod table;
 mod text_layout;
 
 #[derive(Debug, Clone)]
@@ -239,10 +240,21 @@ impl<'a> InputView<'a> {
     fn disabled(&self, id: NodeId) -> bool {
         self.attr(id, "disabled").is_some() || self.attr(id, "aria-disabled") == Some("true")
     }
+    fn is_cell(&self, id: NodeId) -> bool {
+        matches!(self.tag(id), Some("td" | "th")) && self.table_cell(id).is_some()
+    }
+    fn custom_action(&self, id: NodeId) -> bool {
+        self.document
+            .custom
+            .get(&id)
+            .is_some_and(|e| e.interactive())
+    }
     fn focusable(&self, id: NodeId) -> bool {
         self.eligible(id)
             && (self.widget(id) != Widget::Other
                 || self.attr(id, "tabindex").is_some()
+                || self.is_cell(id)
+                || self.custom_action(id)
                 || self.active_popup() == Some(id)
                 || self.modal() == Some(id))
     }
@@ -281,6 +293,7 @@ impl<'a> InputView<'a> {
                 self.focusable(id)
                     && Some(id) != self.modal()
                     && self.tabindex(id) >= 0
+                    && !self.is_cell(id)
                     && self.radio_stop(id)
             })
             .collect();
@@ -296,7 +309,19 @@ impl<'a> InputView<'a> {
             .unwrap_or(0)
     }
     fn focus(&mut self, target: Option<NodeId>) {
-        let target = target.filter(|&id| self.focusable(id));
+        let target = target.filter(|&id| self.focusable(id)).map(|id| {
+            if matches!(self.tag(id), Some("td" | "th"))
+                && let Some((root, pos)) = self.table_cell(id)
+            {
+                self.document.tables[&root].select(pos);
+                root
+            } else {
+                if let Some(table) = self.document.tables.get(&id) {
+                    table.request_reveal();
+                }
+                id
+            }
+        });
         // An explicit focus request (including assistive technology) supersedes
         // the control saved before this window lost native focus.
         if target.is_some() {
@@ -376,6 +401,7 @@ impl<'a> InputView<'a> {
                 rows_changed |= list.place(offset, height);
                 true
             });
+            rows_changed |= self.refresh_tables();
             if rows_changed {
                 continue;
             }
@@ -464,11 +490,22 @@ impl<'a> InputView<'a> {
         Ok(changed)
     }
     pub fn scene(&self, clear: Color) -> DisplayList {
-        let mut scene = self.layout.paint_controls(clear, self.mode, |id, _, out| {
-            if let Some(v) = self.visuals.get(&id) {
-                out.extend(v.commands.iter().cloned());
-            }
-        });
+        let active = self
+            .focused()
+            .and_then(|root| self.active_cell(root, self.document.tables.get(&root)?.active()));
+        let mut scene = self
+            .layout
+            .paint_controls(clear, self.mode, |id, rect, out| {
+                if active == Some(id) {
+                    out.push(PaintCommand::FillRect(
+                        Rect::new(rect.x, rect.y + rect.height - 2., rect.width, 2.),
+                        Color([50, 130, 225, 255]),
+                    ));
+                }
+                if let Some(v) = self.visuals.get(&id) {
+                    out.extend(v.commands.iter().cloned());
+                }
+            });
         for (_, _, commands) in &self.options {
             scene.commands.extend(commands.iter().cloned());
         }
@@ -659,6 +696,19 @@ impl<'a> InputView<'a> {
                 .is_some_and(|panel| self.inside(panel, id))
         {
             self.dismiss_popup();
+        }
+        if let Some((root, pos)) = self.table_cell(id) {
+            let table = &self.document.tables[&root];
+            table.select(pos);
+            if pos.record.is_none() {
+                table.sort_by_column(pos.column)?;
+            }
+        }
+        if let Some(custom) = self.document.custom.get(&id)
+            && custom.interactive()
+        {
+            custom.activate();
+            return Ok(());
         }
         match self.widget(id) {
             Widget::Check | Widget::Radio => self.toggle(id),

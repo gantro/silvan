@@ -60,6 +60,10 @@ Use explicit grid tracks and the fixed-height list for a semantic data table. Th
 
 **Exit.** A downstream crate using only `silvan` navigates headers and cells by keyboard. AccessKit exposes table, header, row and cell relationships with logical indices through virtualization. Sorting preserves the selected record. Scrolling away and back restores its application state with bounded mounted rows. A custom cell remeasures when its content changes, receives correctly mapped input and releases handlers and resources on unmount. Two instances with different typed properties remain independent, and a wrong property type has a compile-fail fixture. Measure table memory separately from the established single-column list budget.
 
+**Implemented and verified on Windows.** The downstream crate navigates and sorts the note index using only the facade. AccessKit reports the logical row and column of each mounted cell, the active descendant, the selected row and header sort direction. The fixtures track a mounted row through a reorder, evict a selected row by wheel scrolling, reject its retired accessibility ID and recover its edit on return. The measured review cell supports content-box constraints, baseline alignment, clipped painting and activation. Tests verify independent typed properties, remeasurement, transformed pointer coordinates, cleanup on unmount and a compiler error for the wrong field type. Windows UI Automation edited a review, sorted the record out of view and read the edit after it returned. [Note index](../examples/note_index/component.rs) · [Downstream checks](../tests/test_virtual_table.py) · [Native check](../tests/table_uia.ps1)
+
+The 100,000-record table peaked at 19 mounted data rows and 146 DOM nodes. Three release runs retained at most 4.46 MiB of sampled Rust heap including the full key index. The benchmark records the table independently of the single-column list. [Memory measurements](../benchmarks/README.md#virtualized-table-memory)
+
 ## Release gates carried forward
 
 | Gate | Evidence and action |
