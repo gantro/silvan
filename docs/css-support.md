@@ -1,5 +1,7 @@
 # CSS support contract
 
+The [CSS support roadmap](css-roadmap.md) prioritizes conformance fixes and additions for desktop controls, text, and layout.
+
 `css!` compiles a string literal. `css_file!` compiles a file relative to the invoking Rust source and tracks edits through Cargo. Both emit typed selector and declaration data. The optional `runtime-html` feature exposes the same stylesheet compiler as `compile_css`. Static HTML style attributes compile into shared declaration lists. For signal-bound style attributes, the layout tree caches declarations until the source changes.
 
 ## Supported features
