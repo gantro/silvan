@@ -4,7 +4,6 @@ use super::*;
 /// chain stays intact when an ordinary wrapper's children participate higher up.
 #[derive(Default)]
 pub(super) struct Order {
-    pub indices: Vec<usize>,
     #[cfg(feature = "accessibility")]
     pub ranks: HashMap<NodeId, usize>,
     pub steps: Vec<Step>,
@@ -26,7 +25,13 @@ pub(super) enum Step {
 
 impl Order {
     pub fn new(tree: &LayoutTree<'_>, boxes: &[Placed]) -> Self {
-        let mut order = Self::default();
+        let mut order = Self {
+            steps: Vec::with_capacity(boxes.len()),
+            #[cfg(feature = "accessibility")]
+            ranks: HashMap::with_capacity(boxes.len()),
+        };
+        let mut indices = Vec::with_capacity(boxes.len());
+        let mut translucent = Vec::with_capacity(boxes.len());
         let mut path = Vec::<usize>::new();
         let mut parents = Vec::with_capacity(boxes.len());
         let mut members = vec![Vec::new(); boxes.len()];
@@ -53,11 +58,12 @@ impl Order {
             let level = (positioned || flex_or_grid)
                 .then(|| style.get(&P::ZIndex).and_then(Value::number))
                 .flatten();
+            translucent.push(tree.opacity(p.id) < 1.);
             let context = matches!(style.word(P::Position), Some("sticky" | "fixed"))
                 || level.is_some()
                 || (!p.inline_box && matches!(style.get(&P::Transform), Some(Value::List(_))))
                 || p.local != Affine::IDENTITY
-                || tree.opacity(p.id) < 1.;
+                || translucent[i];
             #[cfg(any(feature = "animations", feature = "canvas"))]
             let context = context || tree.timeline.establishes_context(p.id, !p.inline_box);
             let in_positioned_flow = positioned || parent.is_some_and(|j| positioned_flow[j]);
@@ -91,11 +97,11 @@ impl Order {
             }
         }
         for i in roots {
-            flatten(i, &mut members, &mut order.indices);
+            flatten(i, &mut members, &mut indices);
         }
 
         #[cfg(feature = "accessibility")]
-        for (rank, &i) in order.indices.iter().enumerate() {
+        for (rank, &i) in indices.iter().enumerate() {
             order.ranks.entry(boxes[i].id).or_insert(rank);
         }
 
@@ -115,7 +121,7 @@ impl Order {
             })
         {
             let mut last = vec![0; boxes.len()];
-            for (rank, &i) in order.indices.iter().enumerate() {
+            for (rank, &i) in indices.iter().enumerate() {
                 last[i] = rank;
             }
             for i in (0..boxes.len()).rev() {
@@ -132,7 +138,7 @@ impl Order {
                 }
             }
         }
-        let visits = order.indices.iter().enumerate().flat_map(|(rank, &i)| {
+        let visits = indices.iter().enumerate().flat_map(|(rank, &i)| {
             std::iter::once((i, false)).chain(
                 bars_after
                     .get(&rank)
@@ -166,7 +172,7 @@ impl Order {
                 if p.local != Affine::IDENTITY {
                     desired.push((j, Scope::Transform));
                 }
-                if tree.opacity(p.id) < 1. {
+                if translucent[j] {
                     desired.push((j, Scope::Opacity));
                 }
                 if j != i && p.overflow.is_some() && !omit.contains(&j) {

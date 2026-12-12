@@ -47,10 +47,16 @@ pub struct DomEvent {
     pub current_target: NodeId,
     pub phase: Phase,
     pub data: EventData,
+    pub(crate) canvas_position: Option<[f32; 2]>,
     pub(crate) prevented: bool,
     pub(crate) stopped: bool,
 }
 impl DomEvent {
+    /// Pointer position in the target canvas's intrinsic drawing coordinates.
+    /// Captured events can lie outside the drawing. Other events return None.
+    pub fn canvas_position(&self) -> Option<[f32; 2]> {
+        self.canvas_position
+    }
     pub fn prevent_default(&mut self) {
         self.prevented = true;
     }

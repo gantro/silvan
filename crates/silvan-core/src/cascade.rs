@@ -268,6 +268,7 @@ pub struct ComputedStyle {
     pub(crate) user_select: SelectionMode,
     pub(crate) decorated: bool,
     pub(crate) has_layout_math: bool,
+    pub(crate) depends_on_font_metrics: bool,
     pub(crate) intrinsic_limits: bool,
     #[cfg(any(feature = "animations", feature = "canvas"))]
     pub(crate) inherits_color: bool,
@@ -276,7 +277,7 @@ pub struct ComputedStyle {
     pub(crate) selection_ink: Option<Color>,
     pub(crate) selection_fill: Option<Color>,
     pub(crate) values: HashMap<Property, Value>,
-    custom: Vars,
+    custom: Option<Arc<Vars>>,
 }
 // CSS Text Decoration propagates through in-flow boxes except atomic inline boxes.
 fn receives_decoration(values: &HashMap<Property, Value>) -> bool {
@@ -357,55 +358,41 @@ fn uses_ch(v: &Value) -> bool {
         _ => false,
     }
 }
-fn absolute(v: &Value, em: f32, rem: f32, viewport: [f32; 2], ch: f32, lh: f32) -> Value {
+// Cascade values are already owned. Resolve relative units in place so strings,
+// gradients, transform lists and nested expressions keep their allocations.
+fn absolute(v: &mut Value, em: f32, rem: f32, viewport: [f32; 2], ch: f32, lh: f32) {
     match v {
-        Value::Length(n, u) => match u {
-            Unit::Ch => Value::Length(n * ch, Unit::Px),
-            Unit::Lh => Value::Length(n * lh, Unit::Px),
-            Unit::Em => Value::Length(n * em, Unit::Px),
-            Unit::Rem => Value::Length(n * rem, Unit::Px),
-            Unit::Vw => Value::Length(n * viewport[0] / 100., Unit::Px),
-            Unit::Vh => Value::Length(n * viewport[1] / 100., Unit::Px),
-            _ => v.clone(),
-        },
-        Value::Translate(pair) => Value::Translate(Box::new(
-            pair.each_ref()
-                .map(|v| absolute(v, em, rem, viewport, ch, lh)),
-        )),
-        Value::Layers(xs) => Value::Layers(
-            xs.iter()
-                .map(|v| absolute(v, em, rem, viewport, ch, lh))
-                .collect(),
-        ),
-        Value::Function(name, xs) => Value::Function(
-            name.clone(),
-            xs.iter()
-                .map(|v| absolute(v, em, rem, viewport, ch, lh))
-                .collect(),
-        ),
-        Value::Math(op, xs) => {
-            let expr = Value::Math(
-                *op,
-                xs.iter()
-                    .map(|v| absolute(v, em, rem, viewport, ch, lh))
-                    .collect(),
-            );
-            // Constant math also works on axes with an indefinite percentage basis.
-            if !expr.has_percentage()
-                && let length = expr.resolve_length(0.)
-                && length >= 0.
-            {
-                Value::Length(length, Unit::Px)
-            } else {
-                expr
+        Value::Length(n, u) => {
+            *n = match u {
+                Unit::Ch => *n * ch,
+                Unit::Lh => *n * lh,
+                Unit::Em => *n * em,
+                Unit::Rem => *n * rem,
+                Unit::Vw => *n * viewport[0] / 100.,
+                Unit::Vh => *n * viewport[1] / 100.,
+                _ => return,
+            };
+            *u = Unit::Px;
+        }
+        Value::Translate(pair) => {
+            for item in pair.iter_mut() {
+                absolute(item, em, rem, viewport, ch, lh);
             }
         }
-        Value::List(xs) => Value::List(
-            xs.iter()
-                .map(|v| absolute(v, em, rem, viewport, ch, lh))
-                .collect(),
-        ),
-        _ => v.clone(),
+        Value::Layers(xs) | Value::Function(_, xs) | Value::List(xs) | Value::Math(_, xs) => {
+            for item in xs {
+                absolute(item, em, rem, viewport, ch, lh);
+            }
+            // Constant math also works on axes with an indefinite percentage basis.
+            if matches!(v, Value::Math(..))
+                && !v.has_percentage()
+                && let length = v.resolve_length(0.)
+                && length >= 0.
+            {
+                *v = Value::Length(length, Unit::Px);
+            }
+        }
+        _ => {}
     }
 }
 fn inherited(p: &Property) -> bool {
@@ -609,16 +596,20 @@ impl<'a> Cascade<'a> {
             matched.push(((d.important, !d.important, true, 0, 0), d));
         }
         matched.sort_by_key(|(priority, _)| *priority);
-        let mut raw = parent.custom.clone();
+        let mut raw = None;
         for (_, d) in &matched {
             if let Property::Custom(name) = &d.property {
+                let raw = raw
+                    .get_or_insert_with(|| parent.custom.as_deref().cloned().unwrap_or_default());
                 match d.value.as_slice() {
                     [v] if v.word() == Some("initial") => {
                         raw.remove(name);
                     }
                     [v] if matches!(v.word(), Some("inherit" | "unset")) => {
                         raw.remove(name);
-                        if let Some(inherited) = parent.custom.get(name) {
+                        if let Some(inherited) =
+                            parent.custom.as_ref().and_then(|vars| vars.get(name))
+                        {
                             raw.insert(name.clone(), inherited.clone());
                         }
                     }
@@ -628,9 +619,15 @@ impl<'a> Cascade<'a> {
                 }
             }
         }
-        let custom = variables(&raw);
+        let custom = raw.map_or_else(
+            || parent.custom.clone(),
+            |vars| Some(Arc::new(variables(&vars))),
+        );
         let expand = |d: &Declaration| {
-            substitute(&d.value, &mut |k| custom.get(k).cloned())
+            if !d.value.iter().any(|v| matches!(v, Value::Var(..))) {
+                return d.property.expand(&d.value);
+            }
+            substitute(&d.value, &mut |k| custom.as_ref()?.get(k).cloned())
                 .and_then(|v| d.property.expand(&v))
         };
         let chosen = matched
@@ -750,6 +747,7 @@ impl<'a> Cascade<'a> {
         use crate::paragraph::{font_request, line_height, numeric};
         let inherited_lh = line_height(parent.get(&Property::LineHeight), parent.font_size());
         let mut font_size = 16.;
+        let depends_on_font_metrics = values.values().any(uses_ch);
         if let Some(v) = values.get_mut(&Property::FontSize) {
             let ch = if uses_ch(v) {
                 fonts.zero_advance(
@@ -759,13 +757,13 @@ impl<'a> Cascade<'a> {
             } else {
                 0.
             };
-            let v2 = absolute(v, parent.font_size(), rem, viewport, ch, inherited_lh);
-            font_size = match v2 {
+            absolute(v, parent.font_size(), rem, viewport, ch, inherited_lh);
+            font_size = match &*v {
                 Value::Length(n, Unit::Percent) => n * parent.font_size(),
                 Value::Math(..) | Value::Calc { .. } => {
-                    v2.resolve_length(parent.font_size()).max(0.)
+                    v.resolve_length(parent.font_size()).max(0.)
                 }
-                Value::Word(ref w) => match w.as_str() {
+                Value::Word(w) => match w.as_str() {
                     "xx-small" => 9.,
                     "x-small" => 10.,
                     "small" => 13.,
@@ -777,7 +775,7 @@ impl<'a> Cascade<'a> {
                     "larger" => parent.font_size() * 1.2,
                     _ => 16.,
                 },
-                _ => px(&v2).unwrap_or(16.),
+                _ => px(v).unwrap_or(16.),
             };
             *v = Value::Length(font_size, Unit::Px);
         }
@@ -805,7 +803,7 @@ impl<'a> Cascade<'a> {
             });
         }
         let root_rem = if env.root { font_size } else { rem };
-        let ch = if values.values().any(uses_ch) {
+        let ch = if depends_on_font_metrics && values.values().any(uses_ch) {
             fonts.zero_advance(
                 &font_request(&values),
                 numeric(values.get(&Property::FontVariantNumeric)),
@@ -816,7 +814,7 @@ impl<'a> Cascade<'a> {
         // Compute line-height before resolving lh on other properties. On
         // line-height itself, lh uses the parent's computed line height.
         if let Some(v) = values.get_mut(&Property::LineHeight) {
-            *v = absolute(v, font_size, root_rem, viewport, ch, inherited_lh);
+            absolute(v, font_size, root_rem, viewport, ch, inherited_lh);
             if matches!(
                 v,
                 Value::Calc { .. } | Value::Math(..) | Value::Length(_, Unit::Percent)
@@ -829,7 +827,7 @@ impl<'a> Cascade<'a> {
             if *p == Property::LineHeight {
                 continue;
             }
-            *v = absolute(v, font_size, root_rem, viewport, ch, lh);
+            absolute(v, font_size, root_rem, viewport, ch, lh);
             if matches!(p, Property::LetterSpacing | Property::WordSpacing)
                 && matches!(v, Value::Calc { .. } | Value::Math(..))
             {
@@ -869,12 +867,13 @@ impl<'a> Cascade<'a> {
             selection_ink: parent.selection_ink,
             user_select,
             has_layout_math,
+            depends_on_font_metrics,
             intrinsic_limits,
             decorated,
             #[cfg(any(feature = "animations", feature = "canvas"))]
             inherits_color,
             values,
-            custom: Vars::new(),
+            custom: None,
             scheme,
         };
         pseudo_rules.sort_by_key(|(key, _, _)| *key);
@@ -898,7 +897,7 @@ impl<'a> Cascade<'a> {
         result
     }
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct StyleEnv {
     pub root: bool,
     pub selected: Option<NodeId>,

@@ -101,3 +101,125 @@ fn interrupted_transition_starts_at_the_presented_value_and_finishes_idle() {
     assert_eq!(t.value_at(ms(300)), 12.);
     assert!(!t.active_at(ms(300)));
 }
+
+#[cfg(feature = "macros")]
+#[test]
+fn pointer_capture_uses_intrinsic_canvas_space_after_fit_scroll_and_transform() -> silvan::Result<()>
+{
+    use silvan::{
+        Cascade, Document, EventData, Font, InputEvent, InputView, LayoutTree, Pointer,
+        PointerPhase, TextRenderMode, css, html,
+    };
+    use std::{cell::RefCell, rc::Rc};
+    let mut doc = Document::new();
+    let root =
+        doc.mount(html! {<main><div/><canvas width="200" height="100" tabindex="0"/></main>});
+    let id = doc.node(root).unwrap().children()[1];
+    let events = Rc::new(RefCell::new(vec![]));
+    for kind in ["pointerdown", "pointermove", "pointerup", "pointercancel"] {
+        let seen = events.clone();
+        doc.listen(root, kind, true, move |event| {
+            let EventData::Pointer { position, .. } = event.data else {
+                panic!()
+            };
+            seen.borrow_mut()
+                .push((kind, position, event.canvas_position().unwrap()));
+            if kind == "pointermove" {
+                event.prevent_default();
+            }
+        });
+    }
+    let sheet = css!(
+        "main { height: 170px; overflow: auto } div { height: 100px }
+        canvas { width: 100px; height: 100px; padding: 10px; object-fit: contain;
+        object-position: 50% 100%; transform-origin: 0 0; transform: translateX(24px) scaleX(2); }"
+    );
+    let font = Font::from_bytes(
+        include_bytes!("../assets/fonts/InterVariable.ttf").to_vec(),
+        0,
+    )?;
+    let layout = LayoutTree::new(Cascade::new(&[], &[sheet]), font);
+    let mut view = InputView::new(doc, root, layout, [340., 180.], TextRenderMode::Slug)?;
+    assert!(view.layout.scroll_to(root, [0., 50.]));
+    assert_eq!(view.layout.canvas_point(root, [144., 135.]), None);
+    assert_eq!(view.layout.hit_test([144., 171.]), None);
+    assert_eq!(
+        view.layout.canvas_point(id, [144., 135.]),
+        Some([100., 50.])
+    );
+    let event = |phase, position| InputEvent::Pointer {
+        pointer: Pointer::Touch(2),
+        phase,
+        position,
+    };
+    view.handle(event(PointerPhase::Down, [144., 135.]))?;
+    assert_eq!(view.focused(), Some(id));
+    assert_eq!(view.captured(), Some(id));
+    view.handle(event(PointerPhase::Move, [304., 185.]))?;
+    view.handle(InputEvent::WindowBlur)?;
+    assert_eq!(view.captured(), None);
+    assert_eq!(
+        &*events.borrow(),
+        &[
+            ("pointerdown", [144., 135.], [100., 50.]),
+            ("pointermove", [304., 185.], [260., 150.]),
+            ("pointercancel", [304., 185.], [260., 150.]),
+        ]
+    );
+    Ok(())
+}
+
+#[cfg(feature = "macros")]
+#[test]
+fn canvas_bindings_batch_repaint_and_disconnect_on_rebind_and_unmount() -> silvan::Result<()> {
+    use silvan::{
+        Cascade, Document, Font, Interaction, LayoutTree, PaintCommand, TextRenderMode, html,
+        signal,
+    };
+    use std::{cell::Cell, rc::Rc};
+    let mut doc = Document::new();
+    let root = doc.mount(html! {<main><canvas/></main>});
+    let id = doc.node(root).unwrap().children()[0];
+    let tint = signal(0u8);
+    let count = Rc::new(Cell::new(0));
+    let calls = count.clone();
+    let read = tint.clone();
+    doc.bind_canvas(id, move || {
+        calls.set(calls.get() + 1);
+        let mut c = Canvas::new();
+        c.fill_rect(Rect::new(0., 0., 10., 10.), Color([read.get(), 0, 0, 255]));
+        c.finish()
+    })?;
+    let font = Font::from_bytes(
+        include_bytes!("../assets/fonts/InterVariable.ttf").to_vec(),
+        0,
+    )?;
+    let mut layout = LayoutTree::new(Cascade::default(), font);
+    let update = |tree: &mut LayoutTree<'_>, doc: &Document| {
+        tree.update(doc, root, [400., 200.], Interaction::default())
+    };
+    assert!(update(&mut layout, &doc)?);
+    tint.set(1);
+    tint.set(32);
+    assert_eq!(doc.flush(), [id]);
+    assert!(!update(&mut layout, &doc)?);
+    assert_eq!(count.get(), 2);
+    let list = layout.display_list(Color([0; 4]), TextRenderMode::Slug);
+    assert!(list.commands.iter().any(|cmd| matches!(cmd, PaintCommand::Group(_, cmds)
+        if matches!(cmds.first(), Some(PaintCommand::PaintRect(_, Paint::Solid(Color([32,0,0,255]))))))));
+    tint.set(64);
+    let owner = Rc::new(());
+    let held = owner.clone();
+    doc.bind_canvas(id, move || {
+        let _keep = &held;
+        Canvas::new().finish()
+    })?;
+    assert!(doc.flush().is_empty());
+    assert_eq!(count.get(), 2);
+    assert_eq!(Rc::strong_count(&owner), 2);
+    doc.unmount(id);
+    assert_eq!(Rc::strong_count(&owner), 1);
+    assert!(doc.bind_canvas(id, || Canvas::new().finish()).is_err());
+    assert!(doc.bind_canvas(root, || Canvas::new().finish()).is_err());
+    Ok(())
+}

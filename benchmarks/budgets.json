@@ -13,6 +13,7 @@
     "canvas.prepare_p95_ms": 5,
     "canvas.readback_frame_p95_ms": 16.7,
     "canvas.gpu_p95_ms": 2,
+    "dashboard.readback_frame_p95_ms": 16.7,
     "text.*.*.cold_prepare_ms": 8,
     "text.*.*.cold_gpu_ms": 12,
     "text.*.*.warm_prepare_p95_ms": 5,
@@ -31,5 +32,12 @@
     "text.*.mean_ink_delta": 25,
     "idle.submissions": 0
   },
-  "exact": {"static.slug_uploads": 100, "windows.producer_devices": 1}
+  "exact": {
+    "static.slug_uploads": 100,
+    "windows.producer_devices": 1,
+    "dashboard.warm_frames": 64,
+    "dashboard.warm_surface_passes": 96,
+    "dashboard.warm_instance_allocations": 0,
+    "dashboard.warm_glyph_and_path_bytes": 0
+  }
 }

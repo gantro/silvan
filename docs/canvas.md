@@ -38,6 +38,37 @@ Build reusable outlines from lines, quadratics, cubics or Kurbo shapes. `fill_pa
 
 Use `Canvas::draw` to place a finished drawing repeatedly or `display_list(clear)` to produce a standalone scene. To embed a drawing in an `html!` template, mount a `<canvas>` and call `layout.set_canvas(&document, node_id, drawing)`. Its `width` and `height` attributes define the logical drawing size, defaulting to 300 × 150. CSS sizes the content box. Layout maps the drawing into that box and clips it there. Replacing its recorded commands requires a repaint.
 
+## Interactive canvases
+
+Use `Document::bind_canvas` to make a recording depend on signals. The callback runs immediately. Signal writes are batched until the document flushes. An `InputView` flushes and updates layout after input. With a standalone document, call `doc.flush()`, update the layout, then build the display list. The drawing itself does not change the canvas's intrinsic size. Rebinding replaces the old effect and unmounting disconnects it. For a bound node use `bind_canvas` again to change the recording. Use `LayoutTree::set_canvas` for manual recordings on unbound nodes.
+
+```rust
+use silvan::{Color, Document, Rect, canvas::Canvas, html, signal};
+
+let mut doc = Document::new();
+let id = doc.mount(html! {
+    <canvas width="400" height="120" tabindex="0" aria-label="Sample position"/>
+});
+let x = signal(200.0_f32);
+let write = x.clone();
+doc.listen(id, "pointerdown", false, move |event| {
+    if let Some([px, _]) = event.canvas_position() {
+        write.set(px.clamp(0., 400.));
+    }
+});
+doc.bind_canvas(id, move || {
+    let mut c = Canvas::new();
+    c.fill_rect(Rect::new(x.get() - 1., 0., 2., 120.), Color([0, 128, 110, 255]));
+    c.finish()
+})?;
+```
+
+`EventData::Pointer.position` stays in logical window pixels. During pointer dispatch by `InputView`, `DomEvent::canvas_position()` reports coordinates in the **target** canvas's drawing, including during capture and bubbling. It uses the same transform as paint, accounting for scrolling, CSS transforms, border, padding, `object-fit` and `object-position`. A non-canvas target, missing layout box, singular transform or manual `Document::dispatch` has no canvas position.
+
+For picking, use `layout.hit_test(point)` to respect clipping and stacking. Then use `layout.canvas_point(id, point)` to convert the point. Conversion alone does not test visibility or clamp coordinates. Points on padding, letterboxing or captured drags can lie outside the drawing. Apply any further transforms inside the recording when calling `canvas::hit_test`.
+
+Give an interactive canvas a descriptive `aria-label` and `tabindex="0"`. Handle `keydown` for keyboard equivalents. Let the default pointer-down action focus and capture the canvas. Track dragging through `pointermove` and clear it on both `pointerup` and `pointercancel`. Use `prevent_default()` on consumed moves to keep touch drags from panning the parent. [Dashboard input example](../examples/dashboard/model.rs)
+
 ## Paint and composition
 
 Linear gradients use local endpoints and ordered stops in the range 0–1. They follow the drawing's transform. Stops may coincide to make a hard edge. Colors extend beyond the outer stops and interpolate in premultiplied linear light. The Slug cache shares outlines across colors, gradients, transforms and device scales.
@@ -49,6 +80,16 @@ A layer clears to transparent, paints its contents in order and composites the r
 Register a producer with `ExternalTextures::register(TextureAlpha::Straight, producer)` and record its returned ID with `Canvas::texture`. The producer receives the renderer's device and queue. Return a single-sampled 2D texture view compatible with float sampling and `TEXTURE_BINDING` usage. A producer that draws into the texture also needs `RENDER_ATTACHMENT`. Choose an sRGB view for sRGB-encoded color and declare `TextureAlpha::Premultiplied` when the decoded RGB already includes alpha.
 
 Pass the registry to `OffscreenRenderer::with_textures`, `run_window_with_textures` or `run_input_window_with_textures`. Each new device invokes the producers and holds the resulting bindings. To supply live content, keep the texture and queue, submit new writes before the next draw and request a frame. The recorded ID continues to sample the updated view. The gallery's [texture producer](../examples/canvas_gallery/texture.rs) renders contour lines into a GPU texture in its own render pass.
+
+## Embedded WGPU surfaces
+
+Use `ExternalTextures::register_surface([width, height], alpha, make)` to embed a custom render pass. Record its `GpuSurface::id()` with `Canvas::texture` at the desired logical rectangle. Silvan allocates a single-sampled RGBA8 sRGB render target at the requested physical resolution on each device. Dimensions must be positive and within the device limit. CSS and device scaling change the sampled size while the target keeps its resolution.
+
+The factory receives the device and target format. Build pipelines and bindings there. Return a `Send + Sync` callback taking the queue, a mutable command encoder and the target view. Write uniforms to the supplied queue and record the pass in that encoder. Initialize the whole view on first use and store the result. Silvan submits the producer passes and the UI together. Canvas clips, opacity and painter order apply to the sampled result. The surface shares the window's device and does not create a native child window.
+
+Each device draws a surface on first use, then retains its pixels until `surface.invalidate()`. Multiple invalidations coalesce. Repeated instances sample the same result. A pass with no surviving texture instances after preparation stays pending. The factory runs again on device recreation, so keep application state outside GPU resources. Invalidation only marks the texture dirty. A signal read by a canvas binding can drive the repaint during input. For background changes, also request a frame from the window host. [Device factory and uniform updates](../examples/dashboard/surfaces.rs) · [Shader](../examples/dashboard/wind.wgsl)
+
+`OffscreenRenderer::profiled_with_textures` accepts the same registry. The reported encode time includes the producer callbacks. GPU pass timestamps and draw counts cover Silvan's composition only. The [dashboard replay](../benchmarks/README.md#dashboard-replay) measures the full cost through synchronous readback.
 
 ## Transitions and redraws
 

@@ -1,5 +1,6 @@
 """Negative checks for the release gates."""
 import importlib.util
+import json
 from pathlib import Path
 import shutil
 import sys
@@ -39,6 +40,27 @@ class ReleaseChecks(unittest.TestCase):
         errors = runner.evaluate({"list.max_live_nodes": 53}, budgets, False, False)
         self.assertTrue(any("list.max_live_nodes" in msg for msg in errors))
         self.assertTrue(any("missing slug 8x" in msg for msg in errors))
+
+    def test_dashboard_gate_checks_replay_and_cache_reuse_on_all_machines(self):
+        budgets = json.loads((ROOT / "benchmarks/budgets.json").read_text())
+        metrics = {
+            "dashboard.warm_frames": 64,
+            "dashboard.warm_surface_passes": 96,
+            "dashboard.warm_instance_allocations": 0,
+            "dashboard.warm_glyph_and_path_bytes": 0,
+            "dashboard.readback_frame_p95_ms": 20,
+        }
+
+        def dashboard_errors(sample, timed=False):
+            return [e for e in runner.evaluate(sample, budgets, timed, False) if "dashboard." in e]
+
+        self.assertFalse(dashboard_errors(metrics))
+        self.assertTrue(any("readback_frame_p95_ms" in e for e in dashboard_errors(metrics, True)))
+        for key in metrics:
+            if key.startswith("dashboard.warm_"):
+                with self.subTest(metric=key):
+                    self.assertTrue(dashboard_errors(metrics | {key: metrics[key] + 1}))
+                    self.assertTrue(dashboard_errors({k: v for k, v in metrics.items() if k != key}))
 
     def test_editor_gate_detects_missing_work_and_cross_window_frames(self):
         sample = dict.fromkeys(runner.EDIT_COUNTS, 0)

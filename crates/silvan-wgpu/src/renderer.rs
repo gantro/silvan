@@ -4,7 +4,7 @@ use bytemuck::{Pod, Zeroable};
 #[cfg(any(feature = "slug", feature = "raster-text"))]
 use silvan_schema::TextRenderMode;
 use silvan_schema::{Color, DisplayList, PaintCommand, Rect};
-use wgpu::util::{BufferInitDescriptor, DeviceExt, TextureDataOrder};
+use wgpu::util::{DeviceExt, TextureDataOrder};
 
 use crate::{ExternalTextures, RenderError};
 use silvan_schema::canvas::ExternalTextureId;
@@ -78,6 +78,7 @@ struct Batch {
 }
 
 pub(crate) struct PreparedScene {
+    surfaces: Vec<ExternalTextureId>,
     clear: wgpu::Color,
     instances: wgpu::Buffer,
     segments: Vec<Segment>,
@@ -91,6 +92,7 @@ pub(crate) struct PreparedScene {
 type GradientKey = (bool, Vec<(u32, [u8; 4])>);
 
 pub(crate) struct Renderer {
+    instance_scratch: Vec<Instance>,
     #[cfg(all(feature = "raster-text", feature = "slug"))]
     auto_slug_max_ppem: Option<f32>,
     pub device: wgpu::Device,
@@ -111,6 +113,7 @@ pub(crate) struct Renderer {
     #[cfg(any(feature = "raster-text", feature = "slug"))]
     pub glyphs: crate::glyphs::GlyphResources,
     viewport: wgpu::Buffer,
+    viewport_factors: Option<[f32; 4]>,
     viewport_binding: wgpu::BindGroup,
     white: wgpu::BindGroup,
     texture_layout: wgpu::BindGroupLayout,
@@ -119,7 +122,7 @@ pub(crate) struct Renderer {
     premultiplied: wgpu::RenderPipeline,
     images: HashMap<usize, (std::sync::Weak<silvan_schema::Image>, wgpu::BindGroup)>,
     gradients: lru::LruCache<GradientKey, wgpu::BindGroup>,
-    external: HashMap<ExternalTextureId, (crate::TextureAlpha, wgpu::BindGroup)>,
+    external: HashMap<ExternalTextureId, crate::external::BoundTexture>,
     layer_size: [u32; 2],
     layers: Vec<LayerTarget>,
 }
@@ -229,15 +232,24 @@ fn upload(
 }
 
 fn linear(color: Color) -> [f32; 4] {
-    let mut channels = color.0.map(|c| f32::from(c) / 255.0);
-    for c in &mut channels[..3] {
-        *c = if *c <= 0.04045 {
-            *c / 12.92
-        } else {
-            ((*c + 0.055) / 1.055).powf(2.4)
-        };
-    }
-    channels
+    static SRGB_TO_LINEAR: std::sync::LazyLock<[f32; 256]> = std::sync::LazyLock::new(|| {
+        std::array::from_fn(|i| {
+            let c = i as f32 / 255.;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    });
+    let [r, g, b, a] = color.0;
+    let table = &*SRGB_TO_LINEAR;
+    [
+        table[r as usize],
+        table[g as usize],
+        table[b as usize],
+        f32::from(a) / 255.,
+    ]
 }
 
 pub(crate) fn binding(
@@ -361,6 +373,7 @@ impl Renderer {
         );
         let external = textures.bind(&device, &queue, &texture_layout)?;
         Ok(Self {
+            instance_scratch: Vec::new(),
             // Largest measured size within the warm GPU budget in the rotated
             // 10,000-glyph workload. Other backends await native qualification.
             #[cfg(all(feature = "raster-text", feature = "slug"))]
@@ -396,6 +409,7 @@ impl Renderer {
             #[cfg(any(feature = "raster-text", feature = "slug"))]
             glyphs,
             viewport,
+            viewport_factors: None,
             viewport_binding,
             white,
         })
@@ -474,10 +488,20 @@ impl Renderer {
             1. / scale,
             0.,
         ];
-        self.queue
-            .write_buffer(&self.viewport, 0, bytemuck::cast_slice(&factors));
-        silvan_schema::profile::Counter::UniformBytes.add(std::mem::size_of_val(&factors) as u64);
         self.layer_targets(size, scene.depth)?;
+        for id in &scene.surfaces {
+            self.external
+                .get_mut(id)
+                .unwrap()
+                .update(&self.queue, encoder);
+        }
+        if self.viewport_factors != Some(factors) {
+            self.queue
+                .write_buffer(&self.viewport, 0, bytemuck::cast_slice(&factors));
+            silvan_schema::profile::Counter::UniformBytes
+                .add(std::mem::size_of_val(&factors) as u64);
+            self.viewport_factors = Some(factors);
+        }
         let mut draws = 0;
         for (index, segment) in scene.segments.iter().enumerate() {
             let (target, clear) = if segment.level == 0 {
@@ -520,40 +544,54 @@ impl Renderer {
             }
             pass.set_bind_group(0, &self.viewport_binding, &[]);
             pass.set_vertex_buffer(0, scene.instances.slice(..));
+            // All quad pipelines share one explicit layout. Only the last
+            // drawn batch can establish state, not a skipped empty scissor.
+            let mut previous: Option<&Batch> = None;
+            let mut scissor_rect = [0, 0, size[0], size[1]];
             for batch in &segment.batches {
                 let [x, y, w, h] = scissor(batch.clip, size, scale);
                 if w == 0 || h == 0 {
                     continue;
                 }
-                pass.set_scissor_rect(x, y, w, h);
-                pass.set_pipeline(match batch.sample.kind {
-                    Kind::Image => &self.pipeline,
-                    Kind::Edges => self.edges.as_ref().expect("prepared edge pipeline"),
-                    Kind::Shadow => self.shadow.as_ref().expect("prepared shadow pipeline"),
-                    Kind::SpreadShadow => self.spread_shadow.as_ref().unwrap(),
-                    Kind::GlyphBlur => self.glyph_blur.as_ref().unwrap(),
-                    Kind::CornerShadow => self
-                        .corner_shadow
-                        .as_ref()
-                        .expect("prepared corner shadow pipeline"),
-                    Kind::FullLayer => &self.full_layer,
-                    Kind::Premultiplied => &self.premultiplied,
-                    #[cfg(feature = "raster-text")]
-                    Kind::Raster => &self.raster_pipeline,
-                    #[cfg(feature = "slug")]
-                    Kind::Slug => &self.slug_pipeline,
-                });
-                pass.set_bind_group(1, &batch.sample.binding, &[]);
-                pass.set_bind_group(
-                    2,
-                    match &batch.brush {
-                        BrushBinding::Solid => &self.white,
-                        BrushBinding::Gradient(b) => b,
-                        BrushBinding::Layer(i) => &self.layers[*i].binding,
-                    },
-                    &[],
-                );
+                if scissor_rect != [x, y, w, h] {
+                    pass.set_scissor_rect(x, y, w, h);
+                    scissor_rect = [x, y, w, h];
+                }
+                if previous.is_none_or(|p| p.sample.kind != batch.sample.kind) {
+                    pass.set_pipeline(match batch.sample.kind {
+                        Kind::Image => &self.pipeline,
+                        Kind::Edges => self.edges.as_ref().expect("prepared edge pipeline"),
+                        Kind::Shadow => self.shadow.as_ref().expect("prepared shadow pipeline"),
+                        Kind::SpreadShadow => self.spread_shadow.as_ref().unwrap(),
+                        Kind::GlyphBlur => self.glyph_blur.as_ref().unwrap(),
+                        Kind::CornerShadow => self
+                            .corner_shadow
+                            .as_ref()
+                            .expect("prepared corner shadow pipeline"),
+                        Kind::FullLayer => &self.full_layer,
+                        Kind::Premultiplied => &self.premultiplied,
+                        #[cfg(feature = "raster-text")]
+                        Kind::Raster => &self.raster_pipeline,
+                        #[cfg(feature = "slug")]
+                        Kind::Slug => &self.slug_pipeline,
+                    });
+                }
+                if previous.is_none_or(|p| p.sample.binding != batch.sample.binding) {
+                    pass.set_bind_group(1, &batch.sample.binding, &[]);
+                }
+                if previous.is_none_or(|p| p.brush != batch.brush) {
+                    pass.set_bind_group(
+                        2,
+                        match &batch.brush {
+                            BrushBinding::Solid => &self.white,
+                            BrushBinding::Gradient(b) => b,
+                            BrushBinding::Layer(i) => &self.layers[*i].binding,
+                        },
+                        &[],
+                    );
+                }
                 pass.draw(0..4, batch.instances.clone());
+                previous = Some(batch);
                 draws += 1;
             }
         }

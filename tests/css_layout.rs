@@ -1894,6 +1894,57 @@ fn p4_intrinsic_bounds_follow_content_and_reuse_layout_for_ink_changes() {
 }
 
 #[test]
+fn retained_text_updates_preserve_inherited_variables_and_invalidate_sibling_selectors() {
+    let text = signal("A");
+    let label = text.clone();
+    let order = signal(vec![1, 2]);
+    let keys = order.clone();
+    let mut doc = Document::new();
+    let root = doc.mount(html! {<main>
+        <p>{label.get()}</p>
+        for k in keys.get() { html!{<div id={format!("item{k}")}/>} }
+        <section/>
+    </main>});
+    let css = css!(
+        "main { --ink: blue; width: 80px }
+        p, div, section { color: var(--ink); height: 1em }
+        p { height: auto }
+        div + div { --ink: red }
+        section { --ink: green }"
+    );
+    let mut tree = layout(&[], &[css]);
+    let viewport = [200., 240.];
+    update(&mut tree, &doc, root, viewport);
+    let p = child(&doc, root, 0);
+    let section = child(&doc, root, 2);
+    let first = doc.find_id(root, "item1").unwrap();
+    let second = doc.find_id(root, "item2").unwrap();
+    let blue = Color([0, 0, 255, 255]);
+    let red = Color([255, 0, 0, 255]);
+    assert_eq!(tree.style(first).unwrap().color(), blue);
+    assert_eq!(tree.style(second).unwrap().color(), red);
+    let height = tree.bounds(p).unwrap().height;
+    text.set("A long phrase with enough words to wrap");
+    doc.flush();
+    assert!(update(&mut tree, &doc, root, viewport));
+    assert!(tree.bounds(p).unwrap().height > height);
+    assert_eq!(tree.style(p).unwrap().color(), blue);
+    assert_eq!(
+        tree.style(section).unwrap().color(),
+        Color([0, 128, 0, 255])
+    );
+    order.set(vec![2, 1]);
+    doc.flush();
+    update(&mut tree, &doc, root, viewport);
+    assert_eq!(tree.style(first).unwrap().color(), red);
+    assert_eq!(tree.style(second).unwrap().color(), blue);
+    doc.unmount(second);
+    update(&mut tree, &doc, root, viewport);
+    assert_eq!(tree.style(first).unwrap().color(), blue);
+    assert!(tree.bounds(second).is_none());
+}
+
+#[test]
 fn p4_stable_text_wrap_does_not_change_when_a_scrollbar_appears() {
     let tall = signal(false);
     let read = tall.clone();

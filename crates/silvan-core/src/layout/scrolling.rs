@@ -291,29 +291,27 @@ impl LayoutTree<'_> {
         }
     }
 
-    pub(crate) fn scrollbar_at(&self, point: [f32; 2]) -> Option<Bar> {
-        if self.scrollbar_width == 0. {
-            return None;
-        }
+    // Resolve both ordinary boxes and scrollbar overlays in a single walk.
+    pub(crate) fn hit_target(&self, point: [f32; 2]) -> Option<(NodeId, Option<Bar>)> {
         for step in self.order.steps.iter().rev() {
             match *step {
-                stacking::Step::AfterChildren(i) => {
+                stacking::Step::AfterChildren(i) if self.scrollbar_width > 0. => {
                     let p = &self.placed[i];
-                    if self.pointer_eligible(p.id) && p.space.hit(p.region, point) {
+                    if p.space.hit(p.region, point) && self.pointer_eligible(p.id) {
                         for axis in 0..2 {
                             if let Some(b) = self.bar(p, axis)
                                 && p.space.hit(Region::new(b.track, 0.), point)
                             {
-                                return Some(b);
+                                return Some((p.id, Some(b)));
                             }
                         }
                     }
                 }
                 stacking::Step::Paint(i)
-                    if self.pointer_eligible(self.placed[i].id)
-                        && self.placed[i].space.hit(self.placed[i].region, point) =>
+                    if self.placed[i].space.hit(self.placed[i].region, point)
+                        && self.pointer_eligible(self.placed[i].id) =>
                 {
-                    break;
+                    return Some((self.placed[i].id, None));
                 }
                 _ => {}
             }
@@ -321,7 +319,7 @@ impl LayoutTree<'_> {
         None
     }
     pub(crate) fn drag_scrollbar(&mut self, id: NodeId, axis: usize, point: [f32; 2], grab: f32) {
-        let Some(p) = self.placed.iter().find(|p| p.id == id) else {
+        let Some(p) = self.first_box(id) else {
             return;
         };
         let Some(b) = self.bar(p, axis) else { return };

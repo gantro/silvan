@@ -7,7 +7,10 @@ Run a gallery from the source distribution with a desktop display and a WGPU-com
 ```sh
 cargo run --locked -p silvan --example input_gallery
 cargo run --locked -p silvan --example canvas_gallery
+cargo run --locked --release -p silvan --example dashboard
 ```
+
+The [wind farm dashboard](examples/README.md#wind-farm-dashboard) links a draggable canvas chart to two embedded WGPU surfaces. Its [benchmark](benchmarks/README.md#dashboard-replay) drives the same UI without a window.
 
 The [editor and preview](examples/README.md#editor-and-preview) run on one event loop. Edit a multilingual draft, send a revision to the other window, or change the running stylesheet.
 

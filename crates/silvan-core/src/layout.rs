@@ -5,6 +5,7 @@ mod engine;
 pub(crate) mod geometry;
 mod inline;
 mod scrolling;
+pub(crate) use scrolling::Bar;
 mod selection;
 pub(crate) use selection::draw_text;
 mod shadows;
@@ -38,6 +39,7 @@ use taffy::{prelude as tf, style::Overflow};
 
 struct BoxNode {
     key: tf::NodeId,
+    placements: std::ops::Range<usize>,
     parent: Option<NodeId>,
     children: Vec<NodeId>,
     items: Vec<Item>,
@@ -76,10 +78,20 @@ struct Placed {
     local: Affine,
     overflow: Option<Region>,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct AnchoredPopup {
     pub anchor: NodeId,
     pub panel: NodeId,
+}
+#[derive(PartialEq)]
+struct StyleInputs {
+    root: NodeId,
+    revision: u64,
+    env: StyleEnv,
+    scrollbar_width: f32,
+    overlay_bars: bool,
+    modal: Option<NodeId>,
+    popup: Option<AnchoredPopup>,
 }
 enum Leaf {
     Text(Paragraph),
@@ -132,6 +144,7 @@ impl Leaf {
 /// A retained projection of a DOM subtree into Taffy boxes and logical-pixel paint geometry.
 pub struct LayoutTree<'a> {
     cascade: Cascade<'a>,
+    style_inputs: Option<StyleInputs>,
     fonts: Rc<RefCell<FontRegistry>>,
     reduced_motion: bool,
     system_theme: Option<ColorScheme>,
@@ -170,6 +183,7 @@ impl<'a> LayoutTree<'a> {
         let canvas = tree.new_leaf(tf::Style::default()).unwrap();
         Self {
             cascade,
+            style_inputs: None,
             fonts,
             reduced_motion: false,
             system_theme: None,
@@ -217,13 +231,23 @@ impl<'a> LayoutTree<'a> {
         std::mem::replace(&mut self.system_theme, theme) != theme
     }
     pub fn set_live_stylesheet(&mut self, sheet: Arc<silvan_schema::css::Stylesheet>) {
+        self.style_inputs = None;
         self.cascade.set_live_stylesheet(sheet)
     }
     pub fn style(&self, id: NodeId) -> Option<&ComputedStyle> {
         Some(&self.nodes.get(&id)?.style)
     }
+    // Inline fragments can be interleaved. Limit the search to the first
+    // through last fragment of this node, retaining their placement order.
+    fn placements(&self, id: NodeId) -> impl DoubleEndedIterator<Item = &Placed> {
+        let range = self.nodes.get(&id).map_or(0..0, |n| n.placements.clone());
+        self.placed[range].iter().filter(move |p| p.id == id)
+    }
+    fn first_box(&self, id: NodeId) -> Option<&Placed> {
+        self.placements(id).next()
+    }
     pub(crate) fn local_bounds(&self, id: NodeId) -> Option<Rect> {
-        union(self.placed.iter().filter(|p| p.id == id).map(|p| p.rect))
+        union(self.placements(id).map(|p| p.rect))
     }
     pub(crate) fn content_box(&self, id: NodeId, rect: Rect) -> Rect {
         let layout = self.tree.layout(self.nodes[&id].key).unwrap();
@@ -250,26 +274,19 @@ impl<'a> LayoutTree<'a> {
         Some([p[0] - r.x, p[1] - r.y])
     }
     pub(crate) fn local_point(&self, id: NodeId, point: [f32; 2]) -> Option<[f32; 2]> {
-        let p = self
-            .placed
-            .iter()
-            .find(|p| p.id == id)?
-            .space
-            .local(point)?;
+        let p = self.first_box(id)?.space.local(point)?;
         Some([p.x as f32, p.y as f32])
     }
     pub(crate) fn visible_rect(&self, id: NodeId, r: Rect) -> Rect {
         union(
-            self.placed
-                .iter()
-                .filter(|p| p.id == id)
+            self.placements(id)
                 .map(|p| p.space.clipped(p.region).visible(Region::new(r, 0.))),
         )
         .unwrap_or_default()
     }
     #[cfg(feature = "accessibility")]
     pub(crate) fn text_frame(&self, id: NodeId, r: Rect) -> Option<(Affine, Rect)> {
-        let p = self.placed.iter().find(|p| p.id == id)?;
+        let p = self.first_box(id)?;
         let local = p
             .space
             .clipped(p.region)
@@ -278,19 +295,12 @@ impl<'a> LayoutTree<'a> {
     }
     pub fn bounds(&self, id: NodeId) -> Option<Rect> {
         union(
-            self.placed
-                .iter()
-                .filter(|p| p.id == id)
+            self.placements(id)
                 .map(|p| geometry::mapped(p.rect, p.space.world)),
         )
     }
     pub fn visible_bounds(&self, id: NodeId) -> Option<Rect> {
-        union(
-            self.placed
-                .iter()
-                .filter(|p| p.id == id)
-                .map(|p| p.space.visible(p.region)),
-        )
+        union(self.placements(id).map(|p| p.space.visible(p.region)))
     }
     pub(crate) fn fonts(&self) -> RefMut<'_, FontRegistry> {
         self.fonts.borrow_mut()
@@ -314,9 +324,9 @@ impl<'a> LayoutTree<'a> {
         let mut changed = false;
         while let Some(p) = parent {
             if self.nodes[&p].limit != [0.; 2]
-                && let Some(container) = self.placed.iter().find(|b| b.id == p)
+                && let Some(container) = self.first_box(p)
                 && let Some(port) = container.overflow
-                && let Some(rect) = union(self.placed.iter().filter(|b| b.id == id).map(|b| {
+                && let Some(rect) = union(self.placements(id).map(|b| {
                     let r = caret.map_or(b.rect, |c| {
                         Rect::new(b.rect.x + c.x, b.rect.y + c.y, c.width, c.height)
                     });
@@ -394,6 +404,7 @@ impl<'a> LayoutTree<'a> {
 
     /// Bind an img source to an in-memory image. The next update measures its intrinsic dimensions.
     pub fn set_image(&mut self, src: &str, image: Option<Arc<Image>>) {
+        self.style_inputs = None;
         if let Some(image) = image {
             self.icons.remove(src);
             self.images.insert(src.into(), image);
@@ -404,6 +415,7 @@ impl<'a> LayoutTree<'a> {
 
     /// Bind a prepared SVG to an img source. Its viewBox provides intrinsic dimensions.
     pub fn set_icon(&mut self, src: &str, icon: Option<Outline>) {
+        self.style_inputs = None;
         if let Some(icon) = icon {
             self.images.remove(src);
             self.icons.insert(src.into(), icon);
@@ -423,8 +435,35 @@ impl<'a> LayoutTree<'a> {
         if doc.node(id).and_then(crate::Node::tag) != Some("canvas") {
             return Err("drawing target must be a mounted canvas");
         }
+        if doc.canvases.contains_key(&id) {
+            return Err("replace a reactive canvas using Document::bind_canvas");
+        }
         self.drawings.insert(id, drawing);
         Ok(())
+    }
+    #[cfg(feature = "canvas")]
+    fn canvas_transform(style: &ComputedStyle, area: Rect, size: [f32; 2]) -> Affine {
+        let dest = geometry::object_rect(style, area, size);
+        Affine::translate((dest.x.into(), dest.y.into()))
+            * Affine::scale_non_uniform(
+                (dest.width / size[0]).into(),
+                (dest.height / size[1]).into(),
+            )
+    }
+    /// Map logical window coordinates through the inverse canvas paint transform.
+    /// This does not test containment. Use hit_test first for uncaptured input.
+    #[cfg(feature = "canvas")]
+    pub fn canvas_point(&self, id: NodeId, point: [f32; 2]) -> Option<[f32; 2]> {
+        let node = self.nodes.get(&id)?;
+        let Leaf::Canvas(size) = self.tree.get_node_context(node.key)? else {
+            return None;
+        };
+        let p = self.first_box(id)?;
+        let area = self.content_box(id, p.rect);
+        let transform = Self::canvas_transform(&node.style, area, *size);
+        let local = transform.inverse() * p.space.local(point)?;
+        let xy = [local.x as f32, local.y as f32];
+        xy.iter().all(|n| n.is_finite()).then_some(xy)
     }
     /// Refresh styles and intrinsic measurements. Returns true when box layout ran.
     pub fn update(
@@ -486,9 +525,6 @@ impl<'a> LayoutTree<'a> {
         if doc.node(root).is_none() {
             return Err("layout root is not mounted".into());
         }
-        self.project_fixed = !self.fixed_keys.is_empty();
-        self.fixed_keys.clear();
-        self.fixed_children.clear();
         let env = StyleEnv {
             root: true,
             selected: None,
@@ -501,28 +537,41 @@ impl<'a> LayoutTree<'a> {
             rem: 16.,
             interaction,
         };
-        let mut live = HashSet::new();
-        self.sync(doc, root, None, &ComputedStyle::default(), env, &mut live)?;
+        let inputs = StyleInputs {
+            root,
+            revision: doc.style_revision,
+            env,
+            scrollbar_width: self.scrollbar_width,
+            overlay_bars: self.overlay_bars,
+            modal: self.modal,
+            popup: self.popup,
+        };
+        // Reuse the cascade for text and drawing edits. Always project the
+        // current paragraphs, reconcile scrollbars and advance transitions.
+        let reuse = self.style_inputs.take().as_ref() == Some(&inputs);
+        if !reuse {
+            self.refresh_styles(doc, root, env)?;
+        }
         #[cfg(feature = "canvas")]
-        self.drawings.retain(|id, _| live.contains(id));
-        let stale: Vec<_> = self
-            .nodes
-            .keys()
-            .filter(|id| !live.contains(id))
-            .copied()
-            .collect();
-        for id in stale {
-            #[cfg(any(feature = "animations", feature = "canvas"))]
-            self.timeline.forget(id);
-            let old = self.nodes.remove(&id).unwrap();
-            for flow in old.flows.into_iter().chain(old.rows) {
-                self.tree.remove(flow).unwrap();
+        for (&id, binding) in &doc.canvases {
+            if self.nodes.contains_key(&id) {
+                self.drawings.insert(id, binding.drawing.clone());
             }
-            self.tree.remove(old.key).unwrap();
         }
         #[cfg(any(feature = "animations", feature = "canvas"))]
         self.timeline.finish_update();
         self.project(doc, root)?;
+        // Custom revisions, shared font metrics and option fallback text
+        // can all change independently of the selector inputs above.
+        if reuse
+            || (doc.custom.is_empty()
+                && self.nodes.iter().all(|(&id, n)| {
+                    !n.style.depends_on_font_metrics
+                        && doc.node(id).and_then(crate::Node::tag) != Some("select")
+                }))
+        {
+            self.style_inputs = Some(inputs);
+        }
         let key = self.nodes[&root].key;
         if self.root != Some(root) || self.project_fixed {
             let mut children = vec![key];
@@ -557,6 +606,37 @@ impl<'a> LayoutTree<'a> {
         Ok(dirty)
     }
 
+    fn refresh_styles(
+        &mut self,
+        doc: &Document,
+        root: NodeId,
+        env: StyleEnv,
+    ) -> Result<(), String> {
+        self.project_fixed = !self.fixed_keys.is_empty();
+        self.fixed_keys.clear();
+        self.fixed_children.clear();
+        let mut live = HashSet::with_capacity(self.nodes.len());
+        self.sync(doc, root, None, &ComputedStyle::default(), env, &mut live)?;
+        #[cfg(feature = "canvas")]
+        self.drawings.retain(|id, _| live.contains(id));
+        let stale: Vec<_> = self
+            .nodes
+            .keys()
+            .filter(|id| !live.contains(id))
+            .copied()
+            .collect();
+        for id in stale {
+            #[cfg(any(feature = "animations", feature = "canvas"))]
+            self.timeline.forget(id);
+            let old = self.nodes.remove(&id).unwrap();
+            for flow in old.flows.into_iter().chain(old.rows) {
+                self.tree.remove(flow).unwrap();
+            }
+            self.tree.remove(old.key).unwrap();
+        }
+        Ok(())
+    }
+
     fn sync(
         &mut self,
         doc: &Document,
@@ -570,6 +650,7 @@ impl<'a> LayoutTree<'a> {
         live.insert(id);
         let node = self.nodes.entry(id).or_insert_with(|| BoxNode {
             key: self.tree.new_leaf(tf::Style::default()).unwrap(),
+            placements: 0..0,
             children: vec![],
             items: vec![],
             flows: vec![],
@@ -763,8 +844,10 @@ impl<'a> LayoutTree<'a> {
         if matches!(style.get(&P::Transform), Some(Value::List(_))) {
             env.fixed_host = Some(id);
         }
-        self.nodes.get_mut(&id).unwrap().parent = parent;
-        let mut children = vec![];
+        let node = self.nodes.get_mut(&id).unwrap();
+        node.parent = parent;
+        let mut children = std::mem::take(&mut node.children);
+        children.clear();
         if dom.tag() != Some("textarea")
             && !(cfg!(feature = "canvas") && dom.tag() == Some("canvas"))
         {
@@ -790,14 +873,15 @@ impl<'a> LayoutTree<'a> {
                 left: tf::auto(),
             };
         }
-        self.nodes.get_mut(&id).unwrap().escapes = geometry.display != tf::Display::None
+        let node = self.nodes.get_mut(&id).unwrap();
+        node.escapes = geometry.display != tf::Display::None
             && (geometry.position == tf::Position::Absolute
                 || (geometry.position == tf::Position::Static && escapes));
         if self.tree.style(key).unwrap() != &geometry {
             self.tree.set_style(key, geometry).unwrap();
         }
-        self.nodes.get_mut(&id).unwrap().style = style;
-        self.nodes.get_mut(&id).unwrap().children = children;
+        node.style = style;
+        node.children = children;
         Ok(())
     }
 
@@ -1113,6 +1197,16 @@ impl<'a> LayoutTree<'a> {
                 &Space::viewport(Rect::new(0., 0., w, h)),
                 &mut placed,
             );
+        }
+        for node in self.nodes.values_mut() {
+            node.placements = 0..0;
+        }
+        for (i, p) in placed.iter().enumerate() {
+            let range = &mut self.nodes.get_mut(&p.id).unwrap().placements;
+            if range.end == 0 {
+                range.start = i;
+            }
+            range.end = i + 1;
         }
         self.placed = placed;
     }
@@ -1433,16 +1527,7 @@ impl<'a> LayoutTree<'a> {
         self.visible(id) && self.nodes[&id].style.word(P::PointerEvents) != Some("none")
     }
     pub fn hit_test(&self, point: [f32; 2]) -> Option<NodeId> {
-        if let Some(bar) = self.scrollbar_at(point) {
-            return Some(bar.id);
-        }
-        self.order
-            .indices
-            .iter()
-            .rev()
-            .map(|&i| &self.placed[i])
-            .find(|p| self.pointer_eligible(p.id) && p.space.hit(p.region, point))
-            .map(|p| p.id)
+        self.hit_target(point).map(|(id, _)| id)
     }
     /// Scroll to a logical content offset, clamping each axis to its scrollable range.
     pub fn scroll_to(&mut self, id: NodeId, offset: [f32; 2]) -> bool {
@@ -1482,7 +1567,7 @@ impl<'a> LayoutTree<'a> {
         let mut target = self.nodes.contains_key(&id).then_some(id);
         let mut changed = false;
         while let Some(id) = target {
-            if let Some(frame) = self.placed.iter().find(|p| p.id == id) {
+            if let Some(frame) = self.first_box(id) {
                 let linear = frame.space.world.with_translation(kurbo::Vec2::ZERO);
                 let local = linear.inverse() * kurbo::Point::new(delta[0].into(), delta[1].into());
                 let mut remainder = [local.x as f32, local.y as f32];
@@ -1642,16 +1727,10 @@ impl<'a> LayoutTree<'a> {
                     }
                 }
                 #[cfg(feature = "canvas")]
-                Some(Leaf::Canvas([w, h])) => {
+                Some(Leaf::Canvas(size)) => {
                     if let Some(drawing) = self.drawings.get(&p.id) {
-                        use silvan_schema::canvas::{Affine, CanvasGroup};
                         let area = content();
-                        let dest = geometry::object_rect(&node.style, area, [*w, *h]);
-                        let transform = Affine::translate((dest.x as f64, dest.y as f64))
-                            * Affine::scale_non_uniform(
-                                (dest.width / w) as f64,
-                                (dest.height / h) as f64,
-                            );
+                        let transform = Self::canvas_transform(&node.style, area, *size);
                         commands.push(PaintCommand::PushClip(area));
                         commands.push(PaintCommand::Group(
                             CanvasGroup::Transform(transform),

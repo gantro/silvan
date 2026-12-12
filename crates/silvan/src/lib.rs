@@ -152,7 +152,7 @@ pub mod canvas {
     pub use silvan_vector::path::{
         BezPath, Cap, Circle, Join, Point, Shape, Stroke, fill_path, hit_test, stroke_path,
     };
-    pub use silvan_wgpu::{ExternalTextures, TextureAlpha, wgpu};
+    pub use silvan_wgpu::{ExternalTextures, GpuSurface, TextureAlpha, wgpu};
 }
 #[cfg(feature = "animations")]
 pub use silvan_core::transition::{Easing, Transition};

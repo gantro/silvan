@@ -53,6 +53,7 @@ impl Brush {
     }
 }
 struct Plan {
+    surfaces: Vec<ExternalTextureId>,
     #[cfg(all(feature = "raster-text", feature = "slug"))]
     auto_modes: Vec<(std::sync::Weak<silvan_schema::GlyphRun>, TextRenderMode)>,
     #[cfg(all(feature = "raster-text", feature = "slug"))]
@@ -165,15 +166,16 @@ impl Renderer {
         &mut self,
         scene: &DisplayList,
         scale: f32,
-        _previous: Option<&PreparedScene>,
+        previous: Option<&PreparedScene>,
     ) -> Result<PreparedScene, RenderError> {
         let mut plan = Plan {
+            surfaces: vec![],
             #[cfg(all(feature = "raster-text", feature = "slug"))]
-            auto_modes: _previous.map_or_else(Vec::new, |s| s.auto_modes.clone()),
+            auto_modes: previous.map_or_else(Vec::new, |s| s.auto_modes.clone()),
             #[cfg(all(feature = "raster-text", feature = "slug"))]
             auto_count: 0,
             scale,
-            instances: vec![],
+            instances: std::mem::take(&mut self.instance_scratch),
             segments: vec![Segment {
                 level: 0,
                 clear: true,
@@ -192,20 +194,42 @@ impl Renderer {
             &mut plan,
         )?;
         let bytes = bytemuck::cast_slice(&plan.instances);
-        if bytes.len() as u64 > self.device.limits().max_buffer_size {
+        let required = bytes.len() as u64;
+        let limit = self.device.limits().max_buffer_size;
+        if required > limit {
             return Err("scene exceeds the device buffer limit".into());
         }
-        let instances = self.device.create_buffer_init(&BufferInitDescriptor {
-            label: Some("Silvan quad instances"),
-            contents: bytes,
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        silvan_schema::profile::Counter::InstanceAllocations.add(1);
-        silvan_schema::profile::Counter::InstanceBytes.add(bytes.len() as u64);
+        // Each surface owns its buffer. After validation, queue writes follow
+        // any earlier submissions that still read the previous frame.
+        let instances = if let Some(old) = previous
+            && old.instances.size() >= required
+            && old.instances.size() <= required.saturating_mul(4).max(4096)
+        {
+            old.instances.clone()
+        } else {
+            silvan_schema::profile::Counter::InstanceAllocations.add(1);
+            self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Silvan quad instances"),
+                size: required.max(4).next_power_of_two().min(limit),
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        if !bytes.is_empty() {
+            self.queue.write_buffer(&instances, 0, bytes);
+            silvan_schema::profile::Counter::InstanceBytes.add(required);
+        }
+        // Keep ordinary staging storage across frames, but release large
+        // one-off allocations (including transient zoom and export workloads).
+        if plan.instances.capacity() * size_of::<Instance>() <= 2 * 1024 * 1024 {
+            plan.instances.clear();
+            self.instance_scratch = plan.instances;
+        }
         let [r, g, b, a] = linear(scene.clear).map(f64::from);
         #[cfg(all(feature = "raster-text", feature = "slug"))]
         plan.auto_modes.truncate(plan.auto_count);
         Ok(PreparedScene {
+            surfaces: plan.surfaces,
             #[cfg(all(feature = "raster-text", feature = "slug"))]
             auto_modes: plan.auto_modes,
             clear: wgpu::Color {
@@ -816,20 +840,27 @@ impl Renderer {
                     self.paint_path(plan, ctx, path.bounds(), path, paint)?;
                 }
                 PaintCommand::DrawTexture(rect, id) => {
-                    let (alpha, b) = self
+                    let texture = self
                         .external
                         .get(id)
                         .ok_or("external texture has no producer on this renderer")?;
-                    let kind = match alpha {
+                    let kind = match texture.alpha {
                         crate::TextureAlpha::Straight => Kind::Image,
                         crate::TextureAlpha::Premultiplied => Kind::Premultiplied,
                     };
+                    let start = plan.instances.len();
                     plan.emit(
                         ctx,
                         *rect,
-                        Sample::new(kind, b.clone()),
+                        Sample::new(kind, texture.binding.clone()),
                         &Brush::solid(Color([255; 4])),
                     )?;
+                    if plan.instances.len() > start
+                        && texture.is_surface()
+                        && !plan.surfaces.contains(id)
+                    {
+                        plan.surfaces.push(*id);
+                    }
                 }
                 PaintCommand::Background {
                     area,

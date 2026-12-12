@@ -75,6 +75,7 @@ jobs:
           cargo run --locked -p silvan-winit --example desktop_probe -- ${{ matrix.backend }}
           cargo test --locked -p silvan --all-features --test gpu_pixels --test text_pixels --test text_modes --test canvas --test multilingual --test vector_boxes
           cargo run --locked -p silvan --example canvas_gallery -- --smoke
+          cargo run --locked -p silvan --example dashboard -- --smoke
           cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
           cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke preview-first
       - name: Verify Linux shared surfaces and OpenGL pixels
@@ -105,6 +106,7 @@ jobs:
           xvfb-run -a cargo run --locked -p silvan --example input_gallery -- --smoke
           cargo test --locked -p silvan --no-default-features --features canvas,macros,headless --test canvas
           xvfb-run -a cargo run --locked -p silvan --example canvas_gallery -- --smoke
+          xvfb-run -a cargo run --locked -p silvan --example dashboard -- --smoke
           xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
           xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke preview-first
 

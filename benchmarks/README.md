@@ -18,9 +18,84 @@ python benchmarks/run.py --backend vulkan --output target/vulkan.json
 | Reactive text and style updates plus resize | 64 updates of the bound label, CSS class and viewport. Samples cover effect flushing, the combined cascade/layout update, and display-list painting. |
 | 100,000-item fixed-height list | 360 × 400 viewport, 20-pixel rows, two overscan rows on each side. Mixes single-row scrolls and 6,000-row jumps over 64 input updates. Counts all live nodes and live Rust heap growth after loading the font. A separate 32-frame sequence measures synchronous scroll-to-readback latency, display-list painting, preparation, GPU time and draw calls. The `p1_list` variant applies a dashed border, elliptical corners, logical padding with CSS math, dotted underlining and letter spacing to the same rows. |
 | Dynamic canvas | Sixteen frames each generate and encode 32 changing Bézier paths at 256 × 128. Records CPU construction and GPU preparation together, draw calls, nontransparent pixels, GPU duration and total synchronous frame time. |
+| [Wind farm dashboard](#dashboard-replay) | Replay two pointer drags through a mounted dashboard with a retained chart, 32 turbine markers, changing text, a WGPU flow field and a WGPU compass. |
 | Idle and multi-window | Two native windows share a device and external texture. After initial mapping settles, one invalidation must update only its target. The probe counts submissions during 350 ms of idle time and samples live Rust heap and backend-reported GPU allocation bytes. |
 
-GPU duration comes from WGPU timestamp queries spanning the scene's render passes and excludes the copy to the CPU. The synchronous frame measurements include target creation, queue submission, GPU completion and readback. Offscreen scale is 1× except for the text sweep. A cold resource cache is per renderer. Driver and OS caches retain their ordinary process-to-process behavior. The reported p95 is the nearest-rank percentile within each workload. Five warm text samples give a conservative maximum and do not establish a precise tail distribution.
+GPU duration comes from WGPU timestamp queries spanning the scene's render passes and excludes the copy to the CPU. Synchronous frames include queue submission, GPU completion and readback. The first frame at a new size also allocates a target and readback buffer. Subsequent frames at that size reuse them. Offscreen scale is 1× except for the text sweep. A cold resource cache is per renderer. Driver and OS caches retain their ordinary process-to-process behavior. The reported p95 is the nearest-rank percentile within each workload. Five warm text samples give a conservative maximum and do not establish a precise tail distribution.
+
+## Dashboard replay
+
+Run the [dashboard](../examples/README.md#wind-farm-dashboard) directly for tab-separated metrics, or use the release runner above for machine metadata, validation and a JSON report. The release runner builds the dashboard with the default features plus `headless,devtools`. The second command below omits Winit and AccessKit for a separate headless configuration.
+
+```sh
+cargo run --locked --release -p silvan --features headless,devtools --example dashboard -- --bench
+cargo run --locked --release -p silvan --no-default-features --features canvas,macros,raster-text,headless,devtools --example dashboard -- --bench
+```
+
+The [replay](../examples/dashboard/bench.rs) uses the same compiled template, font, CSS, signals, hit testing and render passes as the native example. It renders at 1160 × 764, scale 1×. The cold sample starts after mounting, before display-list creation and device setup. It ends at first readback. One complete replay populates the caches. The probe restores the initial selection and runs the same gestures on the same renderer.
+
+The timeline drag visits 32 quarter-hour samples, 45 minutes apart, starting at 00:15. The second drag visits all 32 turbines at the last selected time. Each contributes one pointer down and 31 captured moves. The probe checks the selection and capture after every input and releases capture after each gesture. The two releases are outside the 64 frame timings. Aggregate CPU work counters include the releases.
+
+| Metric | Measurement |
+| --- | --- |
+| `input_p95_ms` | Pointer dispatch, effect flush, retained style and layout update, control and accessibility state |
+| `paint_p95_ms`, `prepare_p95_ms` | Display-list construction and WGPU preparation, measured separately |
+| `encode_p95_ms` | CPU encoding of the embedded passes and UI |
+| `composite_gpu_p95_ms`, `draw_calls` | Timestamped UI passes on supported adapters and the last frame's Silvan draws. Both exclude the application passes. |
+| `readback_frame_p95_ms` | From pointer dispatch through both application and UI GPU work to an RGBA buffer in CPU memory. Native presentation and display refresh are outside this interval. |
+| `warm_surface_passes` | 32 flow field updates plus 64 compass updates. Selecting a different turbine reuses the field. |
+| `warm_glyph_and_path_bytes`, `warm_instance_allocations` | Additional glyph and path payload bytes and vertex buffer allocations. The latter requires `devtools`. Instance data and application uniforms still change. |
+
+The portable checks require 64 measured frames, 96 producer passes, zero new warm instance buffers and zero warm glyph or path uploads. The DX12 reference run also checks the existing 16.7 ms synchronous frame target for this workload.
+
+### Dashboard results
+
+The [full Windows 11 DX12 reference run](results/dashboard-windows-dx12.json) and the [final offscreen repeat](results/dashboard-offscreen-windows-dx12.json) on a Ryzen 5 5600X and RTX 4060 passed every applicable budget. First render through readback took 510 and 711 ms on fresh devices. The 64 warm frames measured **3.20 and 3.16 ms p95** from pointer input through readback. These measurements exclude display refresh and compositor latency.
+
+| Warm phase | Full suite p95 (ms) | Offscreen repeat p95 (ms) |
+| --- | ---: | ---: |
+| Dispatch, effects, layout and accessibility | 0.689 | 0.687 |
+| Display-list construction | 0.109 | 0.096 |
+| WGPU preparation | 0.122 | 0.102 |
+| CPU command encoding | 0.042 | 0.038 |
+| GPU composition | 0.848 | 0.857 |
+
+The phases have independent percentiles. The total also includes application GPU work, queue submission, waiting and pixel copies. Of 128 possible surface refreshes, the dashboard needed 96. The map background stayed resident during the entire turbine drag. Silvan issued 55 draws on the last frame. The replay uploaded 2,808,872 bytes of instance data, allocated zero new instance buffers and uploaded zero glyph or path bytes. In the separate 1.5× two-window test, idle submissions remained zero.
+
+## Optimization results
+
+The [paired DX12 measurements](results/optimization-windows-dx12.json) compare the [existing release workloads](suite/main.rs) at `85e669dc14af` with the optimized build on the same Windows 11 Ryzen 5 5600X and RTX 4060 machine. Both used release builds with default features plus `headless`. The dashboard is new and has no baseline. The recorded build predates the additional compile-time `Sync` bound on surface callbacks.
+
+Each column is the median of six per-process p95 values in milliseconds. The first three pairs launched the baseline first. The other three pairs reversed that order. Each launch started with fresh renderer caches at 1× scale except for the text zoom sweep. OS and driver caches persisted. Negative changes indicate less time. Percentages use unrounded values.
+
+| Workload | Before (ms) | After (ms) | Change |
+| --- | ---: | ---: | ---: |
+| Flat list, CPU scroll | 0.512 | 0.424 | −17.1% |
+| P1 styled list, CPU scroll | 0.962 | 0.655 | −31.9% |
+| P2 shadowed cards, CPU scroll | 0.864 | 0.573 | −33.6% |
+| Flat list, scroll through readback | 1.143 | 1.159 | +1.4% |
+| P1 styled list, scroll through readback | 2.810 | 2.032 | −27.7% |
+| P2 shadowed cards, scroll through readback | 3.171 | 2.816 | −11.2% |
+| P2 shadowed cards, paint | 0.061 | 0.066 | +8.8% |
+| Dynamic canvas, construction and preparation | 1.252 | 1.031 | −17.7% |
+| Dynamic canvas, frame through readback | 6.191 | 6.457 | +4.3% |
+| Raster text, warm preparation at 1× | 1.113 | 0.788 | −29.2% |
+| Slug text, warm preparation at 1× | 0.959 | 0.734 | −23.5% |
+| Slug text, warm encoding at 4× | 0.701 | 0.415 | −40.7% |
+
+CPU scroll time fell in all six pairs for every list. The flat list retained 560,905 bytes, down from 566,953, with the same 52 live nodes. End-to-end results varied more. Flat-list readback ranged from 0.99–1.49 ms before and 0.80–1.37 ms after. The dynamic canvas p95 is the slowest of just 16 frames per launch. Its readback ranges overlapped at 5.45–7.07 ms before and 6.10–7.82 ms after. The data do not isolate a cause for either increase.
+
+### Retained resources and tradeoffs
+
+- The layout tree reuses computed styles for text and canvas changes while the DOM structure, attributes, stylesheets, viewport and interaction state are stable. Paragraph projection, measurement and transitions still run as needed. Custom elements, native selects and font-dependent `ch` lengths keep the full update path. Fragment ranges accelerate bounds, picking and accessibility queries while preserving interleaved inline boxes.
+- A prepared scene reuses its instance buffer across frames. Capacity grows to a power of two within the device limit. A buffer larger than both 4 KiB and four times the next payload is replaced. Each renderer also keeps up to 2 MiB of temporary CPU instance storage. The renderer skips redundant pipeline, binding, viewport and scissor changes without reordering draws.
+- An offscreen renderer keeps the most recent target and readback buffer until the next size change or renderer drop. At 1160 × 764 this costs about 7 MiB for the two RGBA copies including row padding, before driver overhead. The dashboard's two application targets add about 1.8 MiB per device. This trades a higher idle memory footprint for fewer allocations on subsequent frames.
+
+### Recommended follow-ups
+
+1. Instrument upload, submission, completion wait, buffer mapping and pixel copy independently on DX12, Vulkan and Metal. Measure native presentation alongside readback. For export throughput, evaluate a bounded asynchronous readback queue while preserving synchronous capture and interactive latency.
+2. Track which selectors can be affected by an attribute edit. One color-class change in the native editor still recomputed 999 styles despite zero paragraph shapes and zero layout passes. Start with simple local selectors, keep the full cascade for uncertain ancestor, sibling, inheritance or pseudo-class dependencies, and compare results against full recomputation.
+3. Measure the cost of comparing unchanged instance ranges against the cost of uploading all 2.81 MB in a replay. Try partial writes only when the saved transfers justify the CPU work and retained memory. Keep painter order, clipping and a full upload on device recovery.
 
 ## Retained editor edits
 

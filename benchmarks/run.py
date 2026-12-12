@@ -171,6 +171,7 @@ def run(args):
     cargo = ["cargo", "build", "--release", "--locked", *(["--offline"] if args.offline else [])]
     if not args.editor_only:
         command([*cargo, "-p", "silvan", "--features", "headless", "--example", "release_bench", "--example", "canvas_gallery"])
+        command([*cargo, "-p", "silvan", "--features", "headless,devtools", "--example", "dashboard"])
     if not args.offscreen_only:
         command([*cargo, "-p", "silvan", "--features", "devtools,hot-reload", "--example", "editor_bench"])
         if not args.editor_only:
@@ -186,6 +187,7 @@ def run(args):
     if not args.editor_only:
         metrics["gallery.binary_bytes"] = (folder / ("canvas_gallery" + suffix)).stat().st_size
         probes.append(("release_bench", []))
+        probes.append(("dashboard", ["--bench"]))
         if not args.offscreen_only:
             probes.append(("desktop_probe", [args.backend]))
     surface_log = []
@@ -199,6 +201,9 @@ def run(args):
         surface_log.extend(log)
     if probes and machine["backend"].lower() != args.backend:
         raise ValueError(f"requested {args.backend}, selected {machine['backend']}")
+    if probes and (machine["dashboard_backend"].lower() != args.backend
+                   or machine["dashboard_adapter"] != machine["adapter"]):
+        raise ValueError("dashboard and release workloads must use the same backend and adapter")
     if args.reference and (machine["backend"].lower(), machine["adapter"], machine["cpu"]) != (budgets["backend"], budgets["adapter"], budgets["cpu"]):
         raise ValueError("timing budgets require the documented reference machine")
     failures = evaluate(metrics, budgets, args.reference, not args.offscreen_only) if probes else []

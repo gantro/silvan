@@ -30,10 +30,9 @@ impl LayoutTree<'_> {
     }
     fn selection_hit(&self, id: NodeId, point: [f32; 2]) -> Option<Endpoint> {
         let p = self
-            .placed
-            .iter()
+            .placements(id)
             .rev()
-            .find(|p| p.id == id && p.fragment.is_some() && p.space.hit(p.region, point))?;
+            .find(|p| p.fragment.is_some() && p.space.hit(p.region, point))?;
         let (lines, line, index, start) = self.selection_frag(p)?;
         let f = &lines[line].fragments[index];
         let x = p.space.local(point)?.x as f32 - p.rect.x + f.x;

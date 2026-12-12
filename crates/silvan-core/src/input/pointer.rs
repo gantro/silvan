@@ -2,18 +2,21 @@ use super::*;
 
 impl InputView<'_> {
     pub(super) fn hit(&self, point: [f32; 2]) -> Option<NodeId> {
+        self.hit_with_bar(point).map(|(id, _)| id)
+    }
+    fn hit_with_bar(&self, point: [f32; 2]) -> Option<(NodeId, Option<crate::layout::Bar>)> {
         if let Some((id, _, _)) = self.options.iter().find(|(_, r, _)| contains(*r, point)) {
-            return Some(*id);
+            return Some((*id, None));
         }
-        let id = self.layout.hit_test(point)?;
+        let (id, bar) = self.layout.hit_target(point)?;
         if self.modal().is_some_and(|m| !self.inside(m, id)) {
             return None;
         }
         let node = self.document.node(id)?;
         if node.text().is_some() {
-            node.parent().or(Some(id))
+            Some((node.parent().unwrap_or(id), bar))
         } else {
-            Some(id)
+            Some((id, bar))
         }
     }
     fn control_target(&self, initial: NodeId) -> Option<NodeId> {
@@ -63,18 +66,25 @@ impl InputView<'_> {
         }
         false
     }
+    fn dispatch_pointer(
+        &mut self,
+        id: NodeId,
+        kind: &'static str,
+        pointer: Pointer,
+        position: [f32; 2],
+    ) -> bool {
+        #[cfg(feature = "canvas")]
+        let local = self.layout.canvas_point(id, position);
+        #[cfg(not(feature = "canvas"))]
+        let local = None;
+        self.document
+            .dispatch_at(id, kind, EventData::Pointer { pointer, position }, local)
+    }
     pub(super) fn cancel_capture(&mut self) {
         self.scrollbar_drag = None;
         if let Some(c) = self.capture.take() {
             self.custom_pointer(c.target, c.pointer, PointerPhase::Cancel, c.last);
-            self.document.dispatch(
-                c.target,
-                "pointercancel",
-                EventData::Pointer {
-                    pointer: c.pointer,
-                    position: c.last,
-                },
-            );
+            self.dispatch_pointer(c.target, "pointercancel", c.pointer, c.last);
         }
         self.state.active = None;
     }
@@ -99,10 +109,11 @@ impl InputView<'_> {
             }
             return Ok(true);
         }
-        let actual = self.hit(p);
+        let target = self.hit_with_bar(p);
+        let actual = target.map(|(id, _)| id);
         if phase == PointerPhase::Down
             && self.capture.is_none()
-            && let Some(bar) = self.layout.scrollbar_at(p)
+            && let Some((_, Some(bar))) = target
             && actual == Some(bar.id)
             && let Some(local) = self.layout.local_point(bar.id, p)
         {
@@ -122,10 +133,6 @@ impl InputView<'_> {
             return Ok(true);
         }
         let hit = actual.and_then(|id| self.control_target(id));
-        let data = EventData::Pointer {
-            pointer,
-            position: p,
-        };
         match phase {
             PointerPhase::Down => {
                 if self.capture.is_some() {
@@ -160,10 +167,7 @@ impl InputView<'_> {
                 let Some(id) = hit.filter(|&id| self.eligible(id)) else {
                     return Ok(true);
                 };
-                if !self
-                    .document
-                    .dispatch(actual.unwrap_or(id), "pointerdown", data)
-                {
+                if !self.dispatch_pointer(actual.unwrap_or(id), "pointerdown", pointer, p) {
                     return Ok(true);
                 }
                 self.custom_pointer(id, pointer, phase, p);
@@ -191,13 +195,14 @@ impl InputView<'_> {
                 self.state.hovered = actual;
                 let Some(c) = self.capture else {
                     let handled = actual.is_some_and(|id| {
-                        self.document.dispatch(id, "pointermove", data)
+                        self.dispatch_pointer(id, "pointermove", pointer, p)
                             && self.eligible(id)
                             && self.custom_pointer(id, pointer, phase, p)
                     });
                     return Ok(handled || old != actual || !self.document.flush().is_empty());
                 };
-                if !self.document.dispatch(c.target, "pointermove", data) {
+                if !self.dispatch_pointer(c.target, "pointermove", pointer, p) {
+                    self.capture = Some(Capture { last: p, ..c });
                     return Ok(true);
                 }
                 self.custom_pointer(c.target, pointer, phase, p);
@@ -235,7 +240,7 @@ impl InputView<'_> {
                     return Ok(false);
                 };
                 self.state.active = None;
-                if self.document.dispatch(c.target, "pointerup", data) {
+                if self.dispatch_pointer(c.target, "pointerup", pointer, p) {
                     self.custom_pointer(c.target, pointer, phase, p);
                     if c.panning {
                         return Ok(true);

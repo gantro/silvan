@@ -11,7 +11,14 @@ pub struct OffscreenRenderer {
     scene: PreparedScene,
     adapter: wgpu::AdapterInfo,
     timer: Option<(wgpu::QuerySet, wgpu::Buffer)>,
+    target: Option<ReadbackTarget>,
     pub last_frame: FrameProfile,
+}
+
+struct ReadbackTarget {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    buffer: wgpu::Buffer,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -35,6 +42,14 @@ impl OffscreenRenderer {
     /// Request GPU timestamp queries when the selected backend supports them.
     pub fn profiled(scene: &DisplayList) -> Result<Self, RenderError> {
         Self::create(scene, &Default::default(), true)
+    }
+    /// Profile the Silvan passes of a scene containing application textures.
+    /// Producer passes are included in encode time, outside the GPU timestamps.
+    pub fn profiled_with_textures(
+        scene: &DisplayList,
+        textures: &crate::ExternalTextures,
+    ) -> Result<Self, RenderError> {
+        Self::create(scene, textures, true)
     }
     pub fn adapter_info(&self) -> &wgpu::AdapterInfo {
         &self.adapter
@@ -72,6 +87,7 @@ impl OffscreenRenderer {
             scene,
             adapter: adapter.get_info(),
             timer,
+            target: None,
             last_frame: Default::default(),
         })
     }
@@ -109,23 +125,42 @@ impl OffscreenRenderer {
         if buffer_size > device.limits().max_buffer_size {
             return Err("offscreen readback exceeds the device buffer limit".into());
         }
-        let texture = device.create_texture(&texture_desc(
-            "Silvan offscreen",
-            [width, height],
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        ));
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Silvan readback"),
-            size: buffer_size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        // Cache only the last size. Restore the target only after a successful
+        // unmap, so a failed readback never leaves a mapped buffer in the cache.
+        let target = self
+            .target
+            .take()
+            .filter(|t| t.texture.width() == width && t.texture.height() == height)
+            .unwrap_or_else(|| {
+                let texture = device.create_texture(&texture_desc(
+                    "Silvan offscreen",
+                    [width, height],
+                    wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                ));
+                let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("Silvan readback"),
+                    size: buffer_size,
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                });
+                let view = texture.create_view(&Default::default());
+                ReadbackTarget {
+                    texture,
+                    view,
+                    buffer,
+                }
+            });
+        let ReadbackTarget {
+            texture,
+            view,
+            buffer,
+        } = &target;
         let mut encoder = device.create_command_encoder(&Default::default());
         let start = std::time::Instant::now();
         let draw_calls = self.renderer.encode(
             &self.scene,
             &mut encoder,
-            &texture.create_view(&Default::default()),
+            view,
             [width, height],
             scale,
             self.timer.as_ref().map(|(q, _)| q),
@@ -133,12 +168,12 @@ impl OffscreenRenderer {
         let encode_time = start.elapsed();
         if let Some((q, resolve)) = &self.timer {
             encoder.resolve_query_set(q, 0..2, resolve, 0);
-            encoder.copy_buffer_to_buffer(resolve, 0, &buffer, pixel_bytes, 16);
+            encoder.copy_buffer_to_buffer(resolve, 0, buffer, pixel_bytes, 16);
         }
         encoder.copy_texture_to_buffer(
             texture.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
+                buffer,
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(stride),
@@ -179,11 +214,16 @@ impl OffscreenRenderer {
             encode_time,
             gpu_time,
         };
-        for scanline in image.chunks_exact(stride as usize) {
-            pixels.extend_from_slice(&scanline[..row as usize]);
+        if row == stride {
+            pixels.extend_from_slice(image);
+        } else {
+            for scanline in image.chunks_exact(stride as usize) {
+                pixels.extend_from_slice(&scanline[..row as usize]);
+            }
         }
         drop(mapped);
         buffer.unmap();
+        self.target = Some(target);
         Ok(pixels)
     }
 }

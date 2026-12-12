@@ -259,3 +259,78 @@ fn external_view_stays_live_and_is_recreated_per_device() -> Result {
     near(pixel(&second.render(6, 6, 1.)?, 6, 2, 2), [137, 0, 0, 64]);
     Ok(())
 }
+
+#[test]
+fn embedded_passes_preserve_native_renderer_thread_traits() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<GpuSurface>();
+    assert_send_sync::<OffscreenRenderer>();
+}
+
+#[test]
+fn embedded_pass_runs_once_per_revision_and_device_before_sampling() -> Result {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    let calls = Arc::new(AtomicUsize::new(0));
+    let count = calls.clone();
+    let mut textures = ExternalTextures::new();
+    let surface = textures.register_surface([8, 8], TextureAlpha::Straight, move |_, format| {
+        assert_eq!(format, wgpu::TextureFormat::Rgba8UnormSrgb);
+        let count = count.clone();
+        let mut first = true;
+        Ok(
+            move |_: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView| {
+                count.fetch_add(1, Ordering::Relaxed);
+                let color = if first {
+                    wgpu::Color::RED
+                } else {
+                    wgpu::Color::BLUE
+                };
+                first = false;
+                let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(color),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    ..Default::default()
+                });
+            },
+        )
+    });
+    let mut c = Canvas::new();
+    c.texture(Rect::new(0., 0., 4., 4.), surface.id());
+    c.texture(Rect::new(4., 0., 4., 4.), surface.id());
+    c.fill_rect(Rect::new(3., 0., 2., 4.), WHITE);
+    let scene = c.display_list(CLEAR);
+    let mut clipped = Canvas::new();
+    clipped.clipped(ClipShape::Rect(Rect::new(0., 0., 4., 4.)), |c| {
+        c.texture(Rect::new(4., 0., 4., 4.), surface.id());
+    });
+    let clipped = clipped.display_list(CLEAR);
+    let mut a = OffscreenRenderer::profiled_with_textures(&clipped, &textures)?;
+    a.render(8, 4, 1.)?;
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+    a.set_scene(&scene)?;
+    for _ in 0..2 {
+        let pixels = a.render(8, 4, 1.)?;
+        near(pixel(&pixels, 8, 1, 2), RED.0);
+        near(pixel(&pixels, 8, 3, 2), WHITE.0);
+        near(pixel(&pixels, 8, 6, 2), RED.0);
+    }
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+    let mut b = OffscreenRenderer::with_textures(&scene, &textures)?;
+    near(pixel(&b.render(8, 4, 1.)?, 8, 6, 2), RED.0);
+    surface.invalidate();
+    surface.clone().invalidate();
+    near(pixel(&a.render(16, 8, 2.)?, 16, 12, 4), BLUE.0);
+    near(pixel(&b.render(8, 4, 1.)?, 8, 1, 2), BLUE.0);
+    assert_eq!(calls.load(Ordering::Relaxed), 4);
+    Ok(())
+}

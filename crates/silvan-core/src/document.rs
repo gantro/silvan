@@ -186,13 +186,24 @@ impl Node {
 /// A UI-thread arena of mounted nodes with its own queue of invalidated bindings.
 pub struct Document {
     id: u64,
+    // Selectors can observe attributes, structure and sibling order. Text
+    // content is handled separately by paragraph projection and native selects.
+    pub(crate) style_revision: u64,
     nodes: SlotMap<DefaultKey, Node>,
     effects: HashMap<NodeId, Vec<Rc<Effect>>>,
+    #[cfg(feature = "canvas")]
+    pub(crate) canvases: HashMap<NodeId, CanvasBinding>,
     handlers: HashMap<NodeId, Handler>,
     listeners: HashMap<NodeId, Vec<Listener>>,
     pub(crate) custom: HashMap<NodeId, Rc<dyn crate::CustomElement>>,
     pub(crate) tables: HashMap<NodeId, crate::VirtualTable>,
     pending: Rc<Queue>,
+}
+
+#[cfg(feature = "canvas")]
+pub(crate) struct CanvasBinding {
+    _effect: Rc<Effect>,
+    pub drawing: std::sync::Arc<[silvan_schema::PaintCommand]>,
 }
 
 impl Default for Document {
@@ -203,8 +214,11 @@ impl Default for Document {
             .expect("document IDs exhausted");
         Self {
             id,
+            style_revision: 0,
             nodes: SlotMap::new(),
             effects: HashMap::new(),
+            #[cfg(feature = "canvas")]
+            canvases: HashMap::new(),
             handlers: HashMap::new(),
             listeners: HashMap::new(),
             custom: HashMap::new(),
@@ -224,6 +238,7 @@ impl Document {
     }
 
     fn node_mut(&mut self, id: NodeId) -> Option<&mut Node> {
+        self.style_revision = self.style_revision.wrapping_add(1);
         self.nodes.get_mut(id.key_for(self.id)?)
     }
 
@@ -277,7 +292,8 @@ impl Document {
                     continue;
                 }
                 (SlotKind::Text, Binding::Value(read)) => Box::new(move |doc, id| {
-                    let node = doc.node_mut(id).unwrap();
+                    // A bound text edit alone cannot change selector matching.
+                    let node = &mut doc.nodes[id.key_for(doc.id).unwrap()];
                     let value = read();
                     if node.text() == Some(&value) {
                         return false;
@@ -310,6 +326,36 @@ impl Document {
             mount.doc.tables.insert(root, table);
         }
         root
+    }
+
+    /// Record a mounted canvas now and again when signals read by the callback change.
+    /// Rebinding or unmounting drops the previous callback and its subscriptions.
+    /// The next layout update picks up the recording without changing intrinsic size.
+    #[cfg(feature = "canvas")]
+    pub fn bind_canvas(
+        &mut self,
+        id: NodeId,
+        mut record: impl FnMut() -> std::sync::Arc<[silvan_schema::PaintCommand]> + 'static,
+    ) -> Result<(), &'static str> {
+        if self.node(id).and_then(Node::tag) != Some("canvas") || self.custom.contains_key(&id) {
+            return Err("drawing target must be a mounted canvas");
+        }
+        let update: Update = Box::new(move |doc, id| {
+            let drawing = record();
+            doc.canvases.get_mut(&id).unwrap().drawing = drawing;
+            // The same commands may now reference invalidated GPU surfaces.
+            true
+        });
+        let effect = Effect::new(id, update, &self.pending);
+        self.canvases.insert(
+            id,
+            CanvasBinding {
+                _effect: effect.clone(),
+                drawing: Default::default(),
+            },
+        );
+        effect.evaluate(self);
+        Ok(())
     }
 
     /// Drain invalidated slots, returning each changed node once for layout or painting.
@@ -355,8 +401,20 @@ impl Document {
     }
     /// Deliver an event synchronously. Returns whether the target's default action may run.
     pub fn dispatch(&mut self, target: NodeId, kind: &'static str, data: EventData) -> bool {
+        self.dispatch_at(target, kind, data, None)
+    }
+    pub(crate) fn dispatch_at(
+        &mut self,
+        target: NodeId,
+        kind: &'static str,
+        data: EventData,
+        canvas_position: Option<[f32; 2]>,
+    ) -> bool {
         if self.node(target).is_none() {
             return false;
+        }
+        if self.listeners.is_empty() && (kind != "click" || self.handlers.is_empty()) {
+            return true;
         }
         let path: Vec<_> =
             std::iter::successors(Some(target), |&id| self.node(id)?.parent()).collect();
@@ -366,6 +424,7 @@ impl Document {
             current_target: target,
             phase: Phase::Target,
             data,
+            canvas_position,
             prevented: false,
             stopped: false,
         };
@@ -454,6 +513,8 @@ impl Document {
             self.custom.remove(&id);
             self.tables.remove(&id);
             self.effects.remove(&id);
+            #[cfg(feature = "canvas")]
+            self.canvases.remove(&id);
             let node = self.nodes.remove(id.key_for(self.id).unwrap()).unwrap();
             stack.extend(node.children);
         }

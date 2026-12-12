@@ -95,16 +95,12 @@ impl InputView<'_> {
     fn aid(&self, id: NodeId) -> Aid {
         self.semantics.nodes[&id].0
     }
-    fn label(&self, id: NodeId) -> String {
+    fn label(&self, id: NodeId, labels: &HashMap<&str, NodeId>) -> String {
         if let Some(label) = self.attr(id, "aria-label") {
             return label.into();
         }
         if let Some(name) = self.attr(id, "id")
-            && let Some(label) = self
-                .document
-                .subtree(self.root)
-                .into_iter()
-                .find(|&n| self.tag(n) == Some("label") && self.attr(n, "for") == Some(name))
+            && let Some(&label) = labels.get(name)
         {
             return self.text_content(label);
         }
@@ -130,7 +126,16 @@ impl InputView<'_> {
         let root = Aid(0);
         let mut nodes = vec![];
         let child = self.modal().unwrap_or(self.root);
-        let children = self.access_nodes(child, scale, &mut nodes);
+        // Keep the first label in document order, even for a modal subtree.
+        let mut labels = HashMap::new();
+        for id in self.document.subtree(self.root) {
+            if self.tag(id) == Some("label")
+                && let Some(name) = self.attr(id, "for")
+            {
+                labels.entry(name).or_insert(id);
+            }
+        }
+        let children = self.access_nodes(child, scale, &mut nodes, &labels);
         let mut window = Node::new(Role::Window);
         window.set_children(children);
         window.set_bounds(bounds(
@@ -159,7 +164,13 @@ impl InputView<'_> {
             }
         }
     }
-    fn access_nodes(&self, id: NodeId, scale: f64, out: &mut Vec<(Aid, Node)>) -> Vec<Aid> {
+    fn access_nodes(
+        &self,
+        id: NodeId,
+        scale: f64,
+        out: &mut Vec<(Aid, Node)>,
+        labels: &HashMap<&str, NodeId>,
+    ) -> Vec<Aid> {
         let Some(dom) = self.document.node(id) else {
             return vec![];
         };
@@ -170,7 +181,7 @@ impl InputView<'_> {
             return dom
                 .children()
                 .iter()
-                .flat_map(|&c| self.access_nodes(c, scale, out))
+                .flat_map(|&c| self.access_nodes(c, scale, out, labels))
                 .collect();
         }
         let option = self.options.iter().find(|(o, _, _)| *o == id);
@@ -262,7 +273,7 @@ impl InputView<'_> {
         if !self.disabled(id) && (self.is_cell(id) || self.custom_action(id)) {
             n.add_action(Action::Click);
         }
-        let mut label = self.label(id);
+        let mut label = self.label(id, labels);
         if label.is_empty()
             && matches!(
                 role,
@@ -505,7 +516,7 @@ impl InputView<'_> {
                 }
                 if self.popup == Some(id) {
                     for o in self.options_for(id) {
-                        children.extend(self.access_nodes(o, scale, out));
+                        children.extend(self.access_nodes(o, scale, out, labels));
                     }
                 }
             }
@@ -521,7 +532,7 @@ impl InputView<'_> {
                 self.document_children(id, &mut descendants);
                 descendants.sort_by_key(|&c| self.layout.paint_rank(c));
                 for c in descendants {
-                    children.extend(self.access_nodes(c, scale, out));
+                    children.extend(self.access_nodes(c, scale, out, labels));
                 }
             }
         }

@@ -1,5 +1,24 @@
 # Application examples
 
+## Wind farm dashboard
+
+```sh
+cargo run --locked --release -p silvan --example dashboard
+```
+
+Windward displays one simulated day at North Bank, a fictional offshore wind farm. Drag the output chart to scrub in 15-minute steps. Click, tap or drag across the 32 turbine markers to inspect individual readings. The arrows beside the clock step time and **Reset view** restores 14:30 UTC and T-13. The window rests between interactions.
+
+Tab to either canvas. Left and Right step one sample or turbine. Up and Down move an hour or a row. Home and End jump to the limits. The chart reuses its recorded axes, fill and forecast while moving the cursor. Changing time updates the WGPU flow field and compass. Changing the turbine reuses the field and updates the markers, details and compass.
+
+Append `-- --smoke` to exercise keyboard changes and close after presentation. For [benchmarking](../benchmarks/README.md#dashboard-replay) or a PNG export, enable `headless`. Both use the window's actual document, stylesheet and GPU passes at 1160 × 764 and 1× scale.
+
+```sh
+cargo run --locked --release -p silvan --features headless,devtools --example dashboard -- --bench
+cargo run --locked --release -p silvan --features headless --example dashboard -- --snapshot target/dashboard.png
+```
+
+[Dashboard](dashboard/main.rs) · [Input and data](dashboard/model.rs) · [Chart and markers](dashboard/chart.rs) · [WGPU passes](dashboard/surfaces.rs) · [Shaders](dashboard/wind.wgsl) · [Canvas API](../docs/canvas.md)
+
 ## Field note index
 
 Run `cargo run --locked -p silvan --example note_index` to open 100,000 notes. Tab enters the table. Arrow keys move between column headers and data cells. Home and End move to the first and last columns, Page Up and Page Down move a viewport, and Ctrl+Home/End (Command on macOS) reach the first header and last cell. Enter or Space on a header sorts that column. Activate **Review progress** on a data row to change that note’s review level. The edit follows the record through sorting and scrolling. [Example](note_index/component.rs)
