@@ -561,7 +561,13 @@ fn css_gradients_sample_srgb_with_premultiplied_alpha() -> silvan::Result<()> {
         .mount(|| html! {<main><div id="gray"/><div id="alpha"/><div id="hard"/></main>})?;
     let mut gpu = OffscreenRenderer::new(&view.scene(Color([0; 4])))?;
     let frame = gpu.render(9, 3, 1.)?;
-    assert_eq!(pixel(&frame, 9, 4, 0), [128, 128, 128, 255]);
+    // The sRGB midpoint is 127.5 in RGBA8. GPU conversion can round either
+    // way, but the result must still be neutral and fully opaque.
+    let gray = pixel(&frame, 9, 4, 0);
+    assert!(
+        matches!(gray, [127, 127, 127, 255] | [128, 128, 128, 255]),
+        "{gray:?}"
+    );
     let alpha = pixel(&frame, 9, 4, 1);
     assert!(
         alpha[0].abs_diff(188) <= 1 && alpha[1..3] == [0, 0] && alpha[3].abs_diff(128) <= 1,
