@@ -136,13 +136,10 @@ fn matches(doc: &Document, id: NodeId, tests: &[Test], env: StyleEnv) -> bool {
                 State::FocusWithin => ancestor(doc, id, state.focused),
                 State::Disabled => disabled_control(doc, id),
                 State::Checked => match node.tag() {
-                    Some("input") => {
-                        matches!(node.attribute("type"), Some("checkbox" | "radio"))
-                            && node.attribute("checked").is_some()
-                    }
+                    Some("input") => doc.is_checked(id),
                     Some("option") => env
                         .selected
-                        .map_or_else(|| node.attribute("selected").is_some(), |o| o == id),
+                        .map_or_else(|| doc.is_selected(id), |o| o == id),
                     _ => false,
                 },
             },

@@ -4,6 +4,8 @@ use silvan::{
 };
 use std::{cell::RefCell, rc::Rc};
 
+#[path = "input/controls.rs"]
+mod controls;
 #[path = "input/history.rs"]
 mod history;
 #[path = "input/long_notes.rs"]
@@ -12,11 +14,14 @@ mod long_notes;
 mod password;
 
 fn view(body: View) -> InputView<'static> {
-    let mut doc = Document::new();
-    let root = doc.mount(body);
     let styles = css!(
         "main {width:100%;height:100%;overflow:auto;} input, textarea, button, select {display:block;} dialog {top:10px;left:10px;width:180px;}"
     );
+    styled_view(body, styles)
+}
+fn styled_view(body: View, styles: &'static silvan::Stylesheet) -> InputView<'static> {
+    let mut doc = Document::new();
+    let root = doc.mount(body);
     let font = Font::from_bytes(
         include_bytes!("../assets/fonts/InterVariable.ttf").to_vec(),
         0,
@@ -183,7 +188,8 @@ fn events_capture_target_bubble_then_default_and_flush() {
             (control, root, Phase::Bubble)
         ]
     );
-    assert_eq!(attr(&v, control, "checked"), Some(""));
+    assert!(v.document.is_checked(control));
+    assert_eq!(attr(&v, control, "checked"), None);
     let text = v.document.node(id(&v, "status")).unwrap().children()[0];
     assert_eq!(v.document.node(text).unwrap().text(), Some("true"));
     v.document.listen(group, "click", true, |e| {
@@ -192,7 +198,7 @@ fn events_capture_target_bubble_then_default_and_flush() {
     });
     key(&mut v, " ");
     key_event(&mut v, " ", false, Modifiers::default(), None);
-    assert!(attr(&v, control, "checked").is_some());
+    assert!(v.document.is_checked(control));
 }
 
 #[test]
@@ -325,10 +331,10 @@ fn capture_survives_leaving_bounds_but_cancel_and_unmount_release_it() {
     pointer(&mut v, finger, PointerPhase::Down, p);
     pointer(&mut v, finger, PointerPhase::Cancel, p);
     pointer(&mut v, finger, PointerPhase::Up, p);
-    assert!(attr(&v, check, "checked").is_none());
+    assert!(!v.document.is_checked(check));
     pointer(&mut v, finger, PointerPhase::Down, p);
     pointer(&mut v, finger, PointerPhase::Up, p);
-    assert!(attr(&v, check, "checked").is_some());
+    assert!(v.document.is_checked(check));
     pointer(&mut v, finger, PointerPhase::Down, p);
     v.document.unmount(check);
     v.refresh().unwrap();
@@ -349,8 +355,10 @@ fn radio_arrows_select_popup_labels_and_readonly() {
     assert_eq!(v.focused(), Some(a));
     key(&mut v, "ArrowRight");
     assert_eq!(v.focused(), Some(b));
-    assert!(attr(&v, a, "checked").is_none());
-    assert!(attr(&v, b, "checked").is_some());
+    assert!(!v.document.is_checked(a));
+    assert!(v.document.is_checked(b));
+    assert_eq!(attr(&v, a, "checked"), Some(""));
+    assert_eq!(attr(&v, b, "checked"), None);
     key(&mut v, "Tab");
     let select = id(&v, "select");
     assert_eq!(v.focused(), Some(select));
@@ -359,9 +367,9 @@ fn radio_arrows_select_popup_labels_and_readonly() {
     let point = [r.x + 8., r.y + r.height + 2.5 * 16. * 1.8];
     pointer(&mut v, Pointer::Mouse, PointerPhase::Down, point);
     pointer(&mut v, Pointer::Mouse, PointerPhase::Up, point);
-    assert_eq!(attr(&v, select, "value"), Some("elm"));
+    assert_eq!(v.document.selected_value(select).as_deref(), Some("elm"));
     key(&mut v, "ArrowUp");
-    assert_eq!(attr(&v, select, "value"), Some("Oak"));
+    assert_eq!(v.document.selected_value(select).as_deref(), Some("Oak"));
     let p = center(&v, id(&v, "label"));
     pointer(&mut v, Pointer::Mouse, PointerPhase::Down, p);
     pointer(&mut v, Pointer::Mouse, PointerPhase::Up, p);
@@ -385,7 +393,7 @@ fn touch_scroll_cancels_tap_and_tab_reveals_offscreen_editor() {
     pointer(&mut v, finger, PointerPhase::Move, [p[0], p[1] - 80.]);
     pointer(&mut v, finger, PointerPhase::Up, p);
     assert!(v.layout.scroll_offset(v.root).unwrap()[1] > 0.);
-    assert!(attr(&v, check, "checked").is_none());
+    assert!(!v.document.is_checked(check));
     key(&mut v, "Tab");
     assert_eq!(v.focused(), Some(last));
     assert!(v.ime_area().is_some());
@@ -415,11 +423,12 @@ fn changing_input_type_releases_editor_state_and_popup_escape_restores_selection
     key(&mut v, "Enter");
     key(&mut v, "ArrowDown");
     key(&mut v, "Escape");
-    assert_eq!(attr(&v, menu, "value"), None);
+    assert_eq!(v.document.selected_value(menu).as_deref(), Some("a"));
     key(&mut v, "Enter");
     key(&mut v, "ArrowDown");
     key(&mut v, "Enter");
-    assert_eq!(attr(&v, menu, "value"), Some("b"));
+    assert_eq!(v.document.selected_value(menu).as_deref(), Some("b"));
+    assert_eq!(attr(&v, menu, "value"), None);
 }
 
 #[cfg(all(feature = "headless", feature = "raster-text"))]

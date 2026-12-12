@@ -8,6 +8,7 @@ fn component() -> View {
         "view.html",
         value = move || read.get(),
         label = "Count",
+        locked = false,
         increment = move |_| count.update(|n| *n += 1)
     )
 }
@@ -35,6 +36,7 @@ fn main() -> ui::Result<()> {
     };
     let a = value(doc, view.root);
     let b = value(doc, other);
+    assert_eq!(doc.node(view.root).unwrap().attribute("disabled"), None);
     assert_eq!(doc.click(view.root), [a]);
     assert_eq!(doc.node(a).unwrap().text(), Some("1"));
     assert_eq!(doc.node(b).unwrap().text(), Some("0"));

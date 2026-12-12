@@ -142,7 +142,7 @@ impl InputView<'_> {
                     let s = r.width.min(r.height).min(20.);
                     let x = r.x + (r.width - s) / 2.;
                     let y = r.y + (r.height - s) / 2.;
-                    if self.attr(id, "checked").is_some() {
+                    if self.document.is_checked(id) {
                         let mark = if kind == Widget::Check { "✓" } else { "●" };
                         metrics.size = s;
                         metrics.line_height = s;
@@ -253,9 +253,10 @@ impl InputView<'_> {
             let rows = (((if opens_below { below } else { above }) / h).floor() as usize)
                 .max(1)
                 .min(opts.len());
+            let highlighted = self.highlighted(id);
             let current = opts
                 .iter()
-                .position(|&id| Some(id) == self.highlight)
+                .position(|&id| Some(id) == highlighted)
                 .unwrap_or(0);
             let start = (current + 1).saturating_sub(rows);
             let y = if opens_below {
@@ -269,7 +270,7 @@ impl InputView<'_> {
                 fill(
                     &mut out,
                     area,
-                    if Some(opt) == self.highlight {
+                    if Some(opt) == highlighted {
                         colors.selection
                     } else {
                         colors.surface

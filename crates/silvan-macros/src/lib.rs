@@ -73,6 +73,16 @@ fn is_closure(expr: &Expr) -> bool {
     }
 }
 
+fn boolean_attribute(kind: SlotKind, strings: &[String]) -> bool {
+    let SlotKind::Attribute(i) = kind else {
+        return false;
+    };
+    matches!(
+        strings[i].as_str(),
+        "disabled" | "readonly" | "checked" | "selected"
+    )
+}
+
 /// Invoked by the facade's html! wrapper, which supplies its hygienic crate path.
 #[proc_macro]
 pub fn expand_html(input: TokenStream) -> TokenStream {
@@ -125,20 +135,40 @@ fn emit_html(facade: &Path, html: Html) -> Tokens {
         };
         quote!(#api::TemplateSlot { node: #node, kind: #kind })
     });
-    let bindings = html.expressions.into_iter().map(|binding| match binding {
-        SlotExpression::Click(expr) => quote!(#api::Binding::click(#expr)),
-        SlotExpression::Event(expr) => quote!(#api::Binding::event(#expr)),
-        SlotExpression::Value(expr) if is_closure(&expr) => quote!(#api::Binding::value(#expr)),
-        SlotExpression::Value(expr) => quote!(#api::Binding::Value(::std::boxed::Box::new(
-            move || ::std::string::ToString::to_string(&(#expr))
-        ))),
-        SlotExpression::Conditional { condition, body } => {
-            quote!(#api::Binding::conditional(move || #condition, move || #body))
-        }
-        SlotExpression::Keyed { key, keys, body } => {
-            quote!(#api::Binding::keyed(move || #keys, move |#key| #body))
-        }
-    });
+    let bindings =
+        html.expressions
+            .into_iter()
+            .zip(&html.slots)
+            .map(|(binding, slot)| match binding {
+                SlotExpression::Click(expr) => quote!(#api::Binding::click(#expr)),
+                SlotExpression::Event(expr) => quote!(#api::Binding::event(#expr)),
+                SlotExpression::Value(expr) if boolean_attribute(slot.kind, strings) => {
+                    let (setup, value) = if is_closure(&expr) {
+                        (quote!(let read = #expr;), quote!(read()))
+                    } else {
+                        (quote!(), quote!(#expr))
+                    };
+                    quote!({
+                        use #api::BooleanAttribute as _;
+                        #setup
+                        #api::Binding::Attribute(::std::boxed::Box::new(
+                            move || (&(#value)).silvan_boolean_attribute()
+                        ))
+                    })
+                }
+                SlotExpression::Value(expr) if is_closure(&expr) => {
+                    quote!(#api::Binding::value(#expr))
+                }
+                SlotExpression::Value(expr) => quote!(#api::Binding::Value(::std::boxed::Box::new(
+                    move || ::std::string::ToString::to_string(&(#expr))
+                ))),
+                SlotExpression::Conditional { condition, body } => {
+                    quote!(#api::Binding::conditional(move || #condition, move || #body))
+                }
+                SlotExpression::Keyed { key, keys, body } => {
+                    quote!(#api::Binding::keyed(move || #keys, move |#key| #body))
+                }
+            });
     quote!(
         #api::View::from_template({
             static TEMPLATE: #api::DomTemplate = #api::DomTemplate {

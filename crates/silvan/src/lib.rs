@@ -59,6 +59,23 @@ pub mod __private {
     pub use silvan_schema::css;
     pub use silvan_schema::template::*;
     pub use silvan_schema::{IconLayer, PathEl, Point, canvas};
+
+    // Generated code calls this on &expr. A bool matches directly. For any
+    // other ToString value, method lookup borrows once more. This keeps
+    // borrowed expressions usable without requiring Any or a 'static value.
+    pub trait BooleanAttribute {
+        fn silvan_boolean_attribute(self) -> Option<String>;
+    }
+    impl BooleanAttribute for &bool {
+        fn silvan_boolean_attribute(self) -> Option<String> {
+            self.then(String::new)
+        }
+    }
+    impl<T: ToString + ?Sized> BooleanAttribute for &&T {
+        fn silvan_boolean_attribute(self) -> Option<String> {
+            Some((*self).to_string())
+        }
+    }
 }
 
 /// Compile a literal stylesheet on the build host.
@@ -86,6 +103,8 @@ pub use silvan_core::accesskit;
 
 /// Compile one element tree into a shared template with per-instance bindings.
 /// Use quoted strings for literals, braces for reactive values and `on:click` for callbacks.
+/// A Rust `bool` bound to `checked`, `selected`, `readonly` or `disabled` sets
+/// presence. Strings (including `"false"`) always supply a present attribute.
 ///
 /// ```
 /// use silvan::{Document, html, signal};

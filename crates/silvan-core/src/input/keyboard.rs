@@ -181,7 +181,7 @@ impl InputView<'_> {
                 .filter(|&o| !self.disabled(o))
                 .collect();
             let current = if self.popup == Some(target) {
-                self.highlight
+                self.highlighted(target)
             } else {
                 self.selected(target)
             };

@@ -482,7 +482,7 @@ impl InputView<'_> {
                 }
             }
             Widget::Check | Widget::Radio => {
-                n.set_toggled(if dom.attribute("checked").is_some() {
+                n.set_toggled(if self.document.is_checked(id) {
                     Toggled::True
                 } else {
                     Toggled::False
@@ -507,7 +507,7 @@ impl InputView<'_> {
                 n.set_expanded(self.popup == Some(id));
                 if self.popup == Some(id)
                     && let Some(o) = self
-                        .highlight
+                        .highlighted(id)
                         .filter(|id| self.options.iter().any(|(o, _, _)| o == id))
                 {
                     n.set_active_descendant(self.aid(o));

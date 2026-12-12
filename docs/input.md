@@ -25,6 +25,47 @@ Mount an `html!` view in a `Document`. Pass `control_stylesheet()` to the defaul
 
 Associate a label through `<label for="...">` and a matching control ID, wrap the control in a label, or provide an accessible name with `aria-label`. Set boolean attributes by presence, for example `disabled=""`. Disabled controls skip focus and activation. Read-only fields permit selection and copying, except that passwords still block copying. A negative `tabindex` allows explicit focus and skips sequential traversal. Positive values precede ordinary DOM-order stops.
 
+### Boolean bindings and live state
+
+In `html!` and `html_file!`, bind a Rust `bool` to the entire `disabled`, `readonly`, `checked` or `selected` attribute. True adds an empty attribute and false removes it. Quoted literals and Rust strings always supply a value, so `disabled="false"` and `disabled={"false"}` both disable a button. Other bindings keep their text representation, including `aria-disabled={false}` and `data-active={false}`.
+
+Disabled controls lose focus and pointer capture. A disabled fieldset exempts controls in its first legend. A field that becomes read-only keeps focus and cancels any pending IME composition.
+
+```rust
+use silvan::{Document, html, signal};
+
+let saved = signal(false);
+let read = saved.clone();
+let write = saved.clone();
+let mut doc = Document::new();
+let check = doc.mount(html! {
+    <input type="checkbox" checked={move || read.get()} disabled={false}
+        on:input={move |e| write.set(e.value() == Some("true"))}/>
+});
+assert!(!doc.is_checked(check));
+saved.set(true);
+doc.flush();
+assert!(doc.is_checked(check));
+```
+
+**Migrating from attribute reads.** With an `InputView` called `view`, use these expressions after handling input or calling `view.refresh()?`.
+
+| Question | Read |
+| --- | --- |
+| Is the checkbox or radio on now? | `view.document.is_checked(check)` |
+| Is this option the current choice? | `view.document.is_selected(option)` |
+| Which option is active, even if two have the same value? | `view.document.selected_option(select)` |
+| What value would the select report? | `view.document.selected_value(select)` |
+| Was the checkbox declared checked? | `view.document.node(check).unwrap().attribute("checked").is_some()` |
+
+Activation changes live state. CSS `:checked`, painting, focus traversal and AccessKit all read that state. Attribute reads and selectors such as `[checked]`, `[selected]` and `select[value]` keep reflecting the template and its bindings. To mirror edits back to Rust, update a signal in `on:input` as above. A user change sends one `input` followed by one `change` on the activated checkbox, newly checked radio or select. Selecting the current item again and applying binding updates send neither event.
+
+A refresh that computes the same attribute value preserves the user's edit. A changed `checked` binding sets the live state again. Checking a named radio clears its peers in the same form, including disabled peers. When a batch checks multiple peers, the last newly checked radio in document order wins.
+
+A single select starts with a matching `select[value]`, then the first declared `selected` option, then the first enabled option. A `selected` binding that changes to true selects that option. Removing the current selection's declaration, changing the select's bound value or removing the chosen option restores the same fallback order.
+
+An open popup follows the current selection until the user moves the highlight. Enter confirms the highlight and Escape dismisses it. A user choice follows its node across keyed reorders. The reported value comes from the option's `value` attribute or its text.
+
 ### Password fields
 
 ```rust
@@ -110,6 +151,6 @@ cargo test --locked -p silvan --no-default-features --features macros,accessibil
 cargo run --locked -p silvan --example input_gallery -- --smoke
 ```
 
-On Windows, build the example with `cargo build --locked -p silvan --example input_gallery` and run `.\tests\input_uia.ps1` in PowerShell. This starts its own gallery and uses Windows UI Automation to verify password protection and masked edits, set ordinary text, toggle a checkbox and open and close the modal.
+On Windows, build the example with `cargo build --locked -p silvan --example input_gallery` and run `.\tests\input_uia.ps1` in PowerShell. This starts its own gallery and uses Windows UI Automation to verify password protection and masked edits, set ordinary text, toggle a checkbox, change the visit type and habitat, and open and close the modal.
 
 The smoke run presents the form, commits an IME edit, opens the preview and presents the restored form. To check a platform IME manually, focus **Site name**, start a composition, and move the window between displays. Verify candidate placement at the caret, cancel once, then commit a character. With a screen reader running, traverse the form and verify the control names, values, dialog focus and return to the opener.

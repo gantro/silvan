@@ -26,11 +26,34 @@ Invoke-UiaExample $Executable {
     $toggle = $flag.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
     $toggle.Toggle()
     Wait-For $gallery { $toggle.Current.ToggleState -eq 'On' } 'the checked state' | Out-Null
+    $toggle.Toggle()
+    Wait-For $gallery { $toggle.Current.ToggleState -eq 'Off' } 'the unchecked state' | Out-Null
+    $selection = [System.Windows.Automation.SelectionItemPattern]::Pattern
+    $radio = [System.Windows.Automation.ControlType]::RadioButton
+    $first = (Find-Control $window 'First visit' $radio).GetCurrentPattern($selection)
+    $repeat = (Find-Control $window 'Return visit' $radio).GetCurrentPattern($selection)
+    if (!$first.Current.IsSelected -or $repeat.Current.IsSelected) { throw 'Unexpected initial visit type' }
+    $repeat.Select()
+    Wait-For $gallery { $repeat.Current.IsSelected -and !$first.Current.IsSelected } 'the new visit type' | Out-Null
+    $combo = Find-Control $window 'Habitat' ([System.Windows.Automation.ControlType]::ComboBox)
+    $popup = $combo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $popup.Expand()
+    $wetland = Wait-For $gallery {
+        Find-Control $window 'Wetland' ([System.Windows.Automation.ControlType]::ListItem)
+    } 'the habitat options'
+    $wetland.GetCurrentPattern($selection).Select()
+    Wait-For $gallery { $popup.Current.ExpandCollapseState -eq 'Collapsed' } 'habitat selection' | Out-Null
+    $popup.Expand()
+    $chosen = Wait-For $gallery {
+        Find-Control $window 'Wetland' ([System.Windows.Automation.ControlType]::ListItem)
+    } 'the reopened habitat options'
+    if (!$chosen.GetCurrentPattern($selection).Current.IsSelected) { throw 'Habitat selection was lost' }
+    $popup.Collapse()
     $open = Find-Control $window 'Preview observation'
     $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $close = Wait-For $gallery { Find-Control $window 'Back to notebook' } 'the modal dialog'
     if (Find-Control $window 'Site name') { throw 'Background controls remained accessible while modal' }
     $close.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-For $gallery { Find-Control $window 'Site name' } 'return to the form' | Out-Null
-    Write-Output 'Windows UI Automation verified password masking, text editing, toggle, modal scope and dismissal.'
+    Write-Output 'Windows UI Automation verified password masking, text editing, checkbox, radio and option selection, modal scope and dismissal.'
 }

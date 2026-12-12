@@ -13,6 +13,8 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
+mod controls;
+
 #[derive(Clone, Copy, Debug)]
 pub struct ClickEvent {
     pub target: NodeId,
@@ -25,6 +27,7 @@ type Handler = Box<dyn FnMut(ClickEvent)>;
 #[doc(hidden)]
 pub enum Binding {
     Value(Box<dyn Fn() -> String>),
+    Attribute(Box<dyn Fn() -> Option<String>>),
     Click(Handler),
     Event(Box<dyn FnMut(&mut DomEvent)>),
     Children(Update),
@@ -68,7 +71,7 @@ impl Binding {
                     .copied()
                     .filter(|&id| doc.node(id).is_some());
                 let id = existing.unwrap_or_else(|| {
-                    let id = doc.mount(untracked(|| child(key.clone())));
+                    let id = doc.mount_view(untracked(|| child(key.clone())));
                     doc.node_mut(id).unwrap().parent = Some(fragment);
                     doc.node_mut(fragment).unwrap().children.push(id);
                     mounted.insert(key.clone(), id);
@@ -151,6 +154,7 @@ pub struct Node {
     pub(crate) inline_style: Option<&'static [silvan_schema::css::Declaration]>,
     content: Content,
     attributes: BTreeMap<&'static str, Cow<'static, str>>,
+    checked: bool,
     parent: Option<NodeId>,
     children: Vec<NodeId>,
 }
@@ -189,10 +193,13 @@ pub struct Document {
     // Selectors can observe attributes, structure and sibling order. Text
     // content is handled separately by paragraph projection and native selects.
     pub(crate) style_revision: u64,
-    // A bounded suffix of attribute-only edits. Each layout has its own
+    // A bounded suffix of attribute and live state edits. Each layout has its own
     // cursor, so updating one view never consumes another view's changes.
     attribute_edits: VecDeque<NodeId>,
     nodes: SlotMap<DefaultKey, Node>,
+    // A keyed child joins its radio group only after its fragment is attached.
+    pending_radios: HashSet<NodeId>,
+    selections: HashMap<NodeId, NodeId>,
     effects: HashMap<NodeId, Vec<Rc<Effect>>>,
     #[cfg(feature = "canvas")]
     pub(crate) canvases: HashMap<NodeId, CanvasBinding>,
@@ -220,6 +227,8 @@ impl Default for Document {
             style_revision: 0,
             attribute_edits: VecDeque::new(),
             nodes: SlotMap::new(),
+            pending_radios: HashSet::new(),
+            selections: HashMap::new(),
             effects: HashMap::new(),
             #[cfg(feature = "canvas")]
             canvases: HashMap::new(),
@@ -255,6 +264,12 @@ impl Document {
 
     /// Instantiate the compiled preorder table once; subsequent updates address its live IDs.
     pub fn mount(&mut self, view: View) -> NodeId {
+        let root = self.mount_view(view);
+        self.resolve_radios();
+        root
+    }
+
+    fn mount_view(&mut self, view: View) -> NodeId {
         let template = view.template;
         let strings = template.strings;
         let mut ids = Vec::with_capacity(template.nodes.len());
@@ -274,6 +289,7 @@ impl Document {
                 inline_style: None,
                 content,
                 attributes,
+                checked: false,
                 parent,
                 children: Vec::new(),
             });
@@ -313,7 +329,10 @@ impl Document {
                     true
                 }),
                 (SlotKind::Attribute(i), Binding::Value(read)) => {
-                    Box::new(move |doc, id| doc.set_attr(id, strings[i], Some(read())))
+                    controls::attribute(strings[i], move || Some(read()))
+                }
+                (SlotKind::Attribute(i), Binding::Attribute(read)) => {
+                    controls::attribute(strings[i], read)
                 }
                 (SlotKind::Conditional | SlotKind::Keyed, Binding::Children(update)) => update,
                 _ => panic!("binding does not match the compiled slot kind"),
@@ -321,6 +340,13 @@ impl Document {
             let effect = Effect::new(id, update, &mount.doc.pending);
             effect.evaluate(mount.doc);
             mount.doc.effects.entry(id).or_default().push(effect);
+        }
+        // Resolve defaults only after all slots (including type and name) are bound.
+        for id in ids {
+            let node = mount.doc.node(id).unwrap();
+            if node.tag() == Some("input") && node.attribute("checked").is_some() {
+                mount.doc.update_checked(id, true);
+            }
         }
         let root = mount.root.take().unwrap();
         if let Some(element) = view.custom {
@@ -376,6 +402,7 @@ impl Document {
                 changed.push(effect.node);
             }
         }
+        self.resolve_radios();
         changed.retain(|&id| self.node(id).is_some());
         changed
     }
@@ -486,12 +513,15 @@ impl Document {
         } else {
             node.attributes.remove(name);
         }
+        self.invalidate_state(id);
+        true
+    }
+    fn invalidate_state(&mut self, id: NodeId) {
         self.style_revision = self.style_revision.wrapping_add(1);
         if self.attribute_edits.len() == 64 {
             self.attribute_edits.pop_front();
         }
         self.attribute_edits.push_back(id);
-        true
     }
     pub fn subtree(&self, root: NodeId) -> Vec<NodeId> {
         let mut result = vec![];
@@ -531,6 +561,7 @@ impl Document {
             self.listeners.remove(&id);
             self.custom.remove(&id);
             self.tables.remove(&id);
+            self.selections.remove(&id);
             self.effects.remove(&id);
             #[cfg(feature = "canvas")]
             self.canvases.remove(&id);
@@ -550,39 +581,5 @@ impl Drop for PendingMount<'_> {
         if let Some(root) = self.root {
             self.doc.remove_subtree(root);
         }
-    }
-}
-
-impl Document {
-    // The native select and :checked must agree even before any input event.
-    pub(crate) fn selected_option(&self, select: NodeId) -> Option<NodeId> {
-        let value = self.node(select)?.attribute("value");
-        let mut first = None;
-        let mut selected = None;
-        for o in self.subtree(select) {
-            let node = self.node(o)?;
-            if node.tag() != Some("option") {
-                continue;
-            }
-            first.get_or_insert(o);
-            if node.attribute("selected").is_some() {
-                selected.get_or_insert(o);
-            }
-            if let Some(value) = value
-                && node.attribute("value").map_or_else(
-                    || {
-                        self.subtree(o)
-                            .iter()
-                            .filter_map(|&n| self.node(n)?.text())
-                            .collect::<String>()
-                            == value
-                    },
-                    |v| v == value,
-                )
-            {
-                return Some(o);
-            }
-        }
-        selected.or(first)
     }
 }

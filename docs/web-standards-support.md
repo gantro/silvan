@@ -1,6 +1,6 @@
 # Silvan HTML and CSS standards support
 
-The HTML review covers the v0.3.0 release candidate and the v0.4.0 milestone 1 password control. The CSS and selector tables include the subsequent P0 through P4 changes. The Word snapshot in this repository describes v0.1.0.
+The HTML review covers the v0.3.0 release candidate and the v0.4.0 password and control state changes. The CSS and selector tables include the subsequent P0 through P4 changes. The Word snapshot in this repository describes v0.1.0.
 
 Jump to [HTML elements](#html-elements), [CSS selectors](#css-selectors), [CSS properties](#css-properties), or the [post-P2 desktop audit](#post-p2-desktop-audit).
 
@@ -9,6 +9,8 @@ Jump to [HTML elements](#html-elements), [CSS selectors](#css-selectors), [CSS p
 ## HTML elements
 
 The [`html!` compiler](../crates/silvan-compiler/src/html.rs) accepts an open set of tag names. Templates have one root, exact-case closing tags or `/>` endings, quoted literal text, and explicit attribute values such as `disabled=""`. Braced Rust expressions bind dynamic values. The table compares native behavior with the [HTML Living Standard](https://html.spec.whatwg.org/multipage/indices.html#elements-3).
+
+Whole-attribute Rust [boolean bindings](input.md#boolean-bindings-and-live-state) set presence for `disabled`, `readonly`, `checked` and `selected`. Literal and bound strings such as `"false"` remain present. Other attributes, including ARIA states, retain string values.
 
 Silvan sources include [input controls](../crates/silvan-core/src/input.rs), [layout and painting](../crates/silvan-core/src/layout.rs) and [roles exposed by the accessibility feature](../crates/silvan-core/src/input/accessibility.rs).
 
@@ -27,11 +29,11 @@ Silvan sources include [input controls](../crates/silvan-core/src/input.rs), [la
 | [`<button>`, `<input type="button">`](https://html.spec.whatwg.org/multipage/form-elements.html#the-button-element) | Partial | Pointer, Enter and Space activate the button. Input buttons display value. Buttons support modal commands. Standard submit and reset behavior is unavailable. |
 | [`<input type="text">`](https://html.spec.whatwg.org/multipage/input.html) | Partial | This is the default when type is omitted. Supports selection, clipboard, IME, `readonly` and `maxlength`. Unhandled types also use this editor. For example, number has no numeric validation. |
 | [`<input type="password">`](https://html.spec.whatwg.org/multipage/input.html#password-state-(type=password)) | Partial | [Password fields](input.md#password-fields) mask committed and composing text, expose protected accessibility semantics and block copy and cut. The application retains the value. Browser password management and autofill are outside this control. |
-| `<input type="checkbox">`, `<input type="radio">` | Partial | Pointer and Space change `checked` state. Radios use name and enclosing form for mutual exclusion. Interaction rewrites the `checked` attribute. HTML tracks live checkedness separately from its default. |
+| `<input type="checkbox">`, `<input type="radio">` | Partial | Pointer, Space and AccessKit change live checkedness independently of the declared default. A changed Rust binding updates both. Radios group by nonempty name and enclosing form. Explicit form owners and form reset are unavailable. |
 | `<input type="range">` | Partial | Pointer and keyboard adjust value using min, max and `step`. A slider with `step="any"` falls back to a `step` of 1. |
 | `<input type="hidden">` | Partial | Creates no visible box or focus stop. Its value has no form-submission path. |
 | [`<textarea>`](https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element) | Partial | Supports multiline editing, selection and IME. A value attribute overrides child text, and edits write back to that attribute. HTML uses child text for the default and a separate live value. |
-| [`<select>`, `<option>`](https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element) | Partial | A popup selects one enabled option. Its value comes from value or its text. A value attribute on select can choose the option. Multiple selection, size-based list boxes and `optgroup` behavior are unavailable. |
+| [`<select>`, `<option>`](https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element) | Partial | A popup selects one enabled option by identity and keeps `selected` defaults intact. The stored value comes from the option's value or text. A Silvan `value` binding on the select can set the choice. Disabled optgroups disable their options. Group labels, multiple selection and size-based list boxes are unavailable. |
 | [`<dialog>`](https://html.spec.whatwg.org/multipage/interactive-elements.html#the-dialog-element) | Partial | Supports modal opening, focus trapping, Escape cancellation and focus restoration. The close command closes the current modal. HTML also supports targeted close requests and a dialog return value. |
 | [`<img>`](https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element) | Partial | Looks up `src` in the application’s image registry and uses the image’s intrinsic size and aspect ratio. URL fetching, `srcset` selection and `alt` fallback text are unavailable. |
 | [`<canvas>`](https://html.spec.whatwg.org/multipage/canvas.html#the-canvas-element) | Partial | The canvas feature scales a retained Rust drawing into the CSS box. Default size is 300 × 150. Silvan accepts positive fractional dimensions and replaces zero with the default. HTML uses nonnegative integers and a drawing context. |
@@ -59,7 +61,7 @@ The [selector compiler](../crates/silvan-compiler/src/css.rs) accepts the forms 
 | `:hover`, `:active` | Partial | Match the interaction target and its ancestors. Matching uses one stored target for each state. Hovering an external label does not also match its associated control. |
 | `:focus`, `:focus-visible` | Aligned | Focus matches the element that currently holds focus. Focus-visible follows keyboard modality and focused text-entry controls. |
 | `:disabled` | Partial | Applies to supported controls, fieldsets and option groups. Includes disabled fieldset ancestry except the first legend subtree and options under a disabled optgroup. Use `[disabled]` for literal attribute presence. |
-| `:checked` | Partial | Matches checked checkboxes and radios and the current single-select option. Non-controls with a checked attribute match `[checked]`. |
+| `:checked` | Partial | Matches checked checkboxes and radios and the current single-select option. [Control tests](../tests/input/controls.rs) check that `[checked]` and `[selected]` still match the declared defaults after interaction. |
 | [`:root` and `:focus-within`](https://www.w3.org/TR/selectors-4/) | Aligned | Template fragments are transparent. Focus-within includes the focused element and its ancestors. |
 | [`::placeholder` and `::selection`](https://www.w3.org/TR/css-pseudo-4/) | Partial | Editor placeholder color and selection foreground and solid background colors only. [Paint fixtures](../tests/input.rs) |
 

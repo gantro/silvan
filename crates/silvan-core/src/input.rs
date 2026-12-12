@@ -318,18 +318,10 @@ impl<'a> InputView<'a> {
                 || self.modal() == Some(id))
     }
     fn radio_group(&self, id: NodeId) -> Vec<NodeId> {
-        let Some(name) = self.attr(id, "name").filter(|s| !s.is_empty()) else {
-            return vec![id];
-        };
         self.document
-            .subtree(self.modal().unwrap_or(self.root))
+            .radio_group(id)
             .into_iter()
-            .filter(|&o| {
-                self.widget(o) == Widget::Radio
-                    && self.eligible(o)
-                    && self.attr(o, "name") == Some(name)
-                    && self.form_owner(o) == self.form_owner(id)
-            })
+            .filter(|&o| self.eligible(o))
             .collect()
     }
     fn radio_stop(&self, id: NodeId) -> bool {
@@ -339,7 +331,7 @@ impl<'a> InputView<'a> {
         let group = self.radio_group(id);
         let active = group
             .iter()
-            .find(|&&r| self.attr(r, "checked").is_some())
+            .find(|&&r| self.document.is_checked(r))
             .or(group.first());
         active == Some(&id)
     }
@@ -487,6 +479,13 @@ impl<'a> InputView<'a> {
             if self.focused().is_some_and(|id| !self.focusable(id)) {
                 self.focus(None);
             }
+            if let Some(id) = self.focused()
+                && self.attr(id, "readonly").is_some()
+                && self.editors.get(&id).is_some_and(Editor::composing)
+            {
+                self.cancel_composition(id);
+                continue;
+            }
             if self.captured().is_some_and(|id| !self.eligible(id)) {
                 self.cancel_capture();
             }
@@ -500,11 +499,10 @@ impl<'a> InputView<'a> {
         if let Some(select) = self.popup {
             if self.widget(select) != Widget::Select || !self.focusable(select) {
                 self.popup = None;
-            } else if self
-                .highlight
-                .is_none_or(|o| !self.options_for(select).contains(&o))
+            } else if let Some(o) = self.highlight
+                && (self.disabled(o) || !self.options_for(select).contains(&o))
             {
-                self.highlight = self.selected(select);
+                self.highlight = None;
             }
         }
         let mut previous = std::mem::take(&mut self.editors);
@@ -655,16 +653,16 @@ impl<'a> InputView<'a> {
             .filter(|&n| self.tag(n) == Some("option"))
             .collect()
     }
-    fn option_value(&self, id: NodeId) -> String {
-        self.attr(id, "value")
-            .map(str::to_owned)
-            .unwrap_or_else(|| self.text_content(id))
-    }
     fn selected(&self, id: NodeId) -> Option<NodeId> {
         self.document.selected_option(id)
     }
+    // Until the user navigates the popup, follow the live choice even when
+    // the application changes it while the popup is open.
+    fn highlighted(&self, select: NodeId) -> Option<NodeId> {
+        self.highlight.or_else(|| self.selected(select))
+    }
     fn open_select(&mut self, id: NodeId) {
-        self.highlight = self.selected(id);
+        self.highlight = None;
         self.popup = Some(id);
     }
     fn scroll_options(&mut self, select: NodeId, steps: isize) {
@@ -674,9 +672,10 @@ impl<'a> InputView<'a> {
             .filter(|&o| !self.disabled(o))
             .collect();
         if !options.is_empty() {
+            let current = self.highlighted(select);
             let index = options
                 .iter()
-                .position(|&o| Some(o) == self.highlight)
+                .position(|&o| Some(o) == current)
                 .unwrap_or(0);
             self.highlight =
                 Some(options[index.saturating_add_signed(steps).min(options.len() - 1)]);
@@ -686,22 +685,19 @@ impl<'a> InputView<'a> {
         if self.disabled(opt) {
             return;
         }
-        let value = self.option_value(opt);
         self.popup = None;
-        if self.selected(id) == Some(opt) {
-            return;
+        if let Some(value) = self.document.choose_option(id, opt) {
+            self.notify_value(id, value, true);
         }
-        for other in self.options_for(id) {
-            self.document
-                .set_attr(other, "selected", (other == opt).then(String::new));
-        }
-        self.set_value(id, value, true);
     }
     fn set_value(&mut self, id: NodeId, value: String, change: bool) {
         if self.attr(id, "value") == Some(&value) {
             return;
         }
         self.document.set_attr(id, "value", Some(value.clone()));
+        self.notify_value(id, value, change);
+    }
+    fn notify_value(&mut self, id: NodeId, value: String, change: bool) {
         self.document
             .dispatch(id, "input", EventData::Value(value.clone()));
         if change {
@@ -734,39 +730,6 @@ impl<'a> InputView<'a> {
             self.set_value(id, value.to_string(), change);
         }
     }
-    fn toggle(&mut self, id: NodeId) {
-        let radio = self.widget(id) == Widget::Radio;
-        let checked = self.attr(id, "checked").is_some();
-        if radio && checked {
-            return;
-        }
-        if radio
-            && let Some(name) = self
-                .attr(id, "name")
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-        {
-            let scope = self.form_owner(id);
-            for other in self.document.subtree(self.root) {
-                if other != id
-                    && self.widget(other) == Widget::Radio
-                    && self.attr(other, "name") == Some(&name)
-                    && self.form_owner(other) == scope
-                {
-                    self.document.set_attr(other, "checked", None);
-                }
-            }
-        }
-        self.document
-            .set_attr(id, "checked", (!checked).then(String::new));
-        let data = EventData::Value((!checked).to_string());
-        self.document.dispatch(id, "input", data.clone());
-        self.document.dispatch(id, "change", data);
-    }
-    fn form_owner(&self, id: NodeId) -> Option<NodeId> {
-        std::iter::successors(Some(id), |&n| self.document.node(n)?.parent())
-            .find(|&n| self.tag(n) == Some("form"))
-    }
     fn activate(&mut self, id: NodeId) -> Result<(), String> {
         self.activate_from(id, id)
     }
@@ -798,10 +761,14 @@ impl<'a> InputView<'a> {
             return Ok(());
         }
         match self.widget(id) {
-            Widget::Check | Widget::Radio => self.toggle(id),
+            Widget::Check | Widget::Radio => {
+                if let Some(checked) = self.document.toggle(id) {
+                    self.notify_value(id, checked.to_string(), true);
+                }
+            }
             Widget::Select => {
                 if self.popup == Some(id) {
-                    if let Some(opt) = self.highlight {
+                    if let Some(opt) = self.highlighted(id) {
                         self.select(id, opt);
                     }
                     self.popup = None;
