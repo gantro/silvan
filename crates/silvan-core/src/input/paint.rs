@@ -173,7 +173,7 @@ impl InputView<'_> {
                     fill(out, Rect::new(x, y - 2., t * width, 4.), color);
                     fill(out, Rect::new(x + t * width - 5., y - 8., 10., 16.), color);
                 }
-                Widget::Text | Widget::Multiline => {
+                Widget::Text | Widget::Password | Widget::Multiline => {
                     let visual = self.editor_visual(id, r, kind == Widget::Multiline, color)?;
                     self.visuals.insert(id, visual);
                     continue;

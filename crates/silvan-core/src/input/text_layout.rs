@@ -336,7 +336,10 @@ impl InputView<'_> {
         let Some(v) = self.visuals.get(&id).filter(|v| !v.stops.is_empty()) else {
             return;
         };
-        let i = v.caret_index(editor.caret(), self.caret_hint.filter(|h| h.0 == id));
+        let i = v.caret_index(
+            editor.display_offset(editor.caret()),
+            self.caret_hint.filter(|h| h.0 == id),
+        );
         let r = v.stops[i].1;
         let first = v.stops.partition_point(|(_, p)| p.y < r.y);
         let end = v.stops.partition_point(|(_, p)| p.y <= r.y);
@@ -351,7 +354,7 @@ impl InputView<'_> {
         };
         let j = match motion {
             Motion::Left | Motion::Right if !extend && !editor.selection().is_empty() => {
-                let a = v.caret_index(editor.anchor(), None);
+                let a = v.caret_index(editor.display_offset(editor.anchor()), None);
                 if motion == Motion::Left {
                     a.min(i)
                 } else {
@@ -367,9 +370,9 @@ impl InputView<'_> {
             Motion::Up => 0,
             Motion::Down => v.stops.len() - 1,
         };
-        let byte = v.stops[j].0;
+        let byte = editor.source_offset(v.stops[j].0);
         editor.select(if extend { editor.anchor() } else { byte }, byte);
-        self.caret_hint = Some((id, byte, j));
+        self.caret_hint = Some((id, v.stops[j].0, j));
     }
 }
 impl Visual {

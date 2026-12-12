@@ -83,7 +83,11 @@ impl InputView<'_> {
                 .layout
                 .selected_document_text(&self.document, self.root);
             if !text.is_empty() {
-                self.clipboard = Some(ClipboardWrite { text, cut: None });
+                self.clipboard = Some(ClipboardWrite {
+                    source: target,
+                    text,
+                    cut: None,
+                });
                 return Ok(());
             }
         }
@@ -91,21 +95,22 @@ impl InputView<'_> {
             return Ok(());
         }
         let widget = self.widget(target);
-        if matches!(widget, Widget::Text | Widget::Multiline) {
+        if matches!(widget, Widget::Text | Widget::Password | Widget::Multiline) {
             if self.editors[&target].composing() {
                 return Ok(());
             }
             if m.shortcut {
                 match key.to_ascii_lowercase().as_str() {
                     "a" => self.editors.get_mut(&target).unwrap().select(0, usize::MAX),
-                    "c" | "x" => {
+                    "c" | "x" if widget != Widget::Password => {
                         let selection = self.editors[&target].selected_text().to_owned();
                         if !selection.is_empty() {
                             self.clipboard = Some(ClipboardWrite {
+                                source: target,
                                 text: selection,
                                 cut: key
                                     .eq_ignore_ascii_case("x")
-                                    .then(|| (target, self.editors[&target].selection())),
+                                    .then(|| self.editors[&target].selection()),
                             });
                         }
                     }

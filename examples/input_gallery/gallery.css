@@ -4,7 +4,7 @@ header { background: #173e37; color: #f5f5e8; padding: 23px 6vw 25px; }
 h1 { font-size: 43px; font-weight: 650; margin: 3px 0 5px; }
 form { padding: 16px 6vw 28px; }
 form > label, section > label, .heading { margin: 10px 0 5px; font-weight: 600; }
-form > input, textarea, select, input[type="range"] { width: 100%; }
+section > input, textarea, select { width: 100%; }
 .pair { display: flex; gap: 22px; }
 .pair > section { flex: 1 1 0px; }
 .heading { display: flex; justify-content: space-between; }

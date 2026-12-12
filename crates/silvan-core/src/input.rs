@@ -45,6 +45,7 @@ pub enum InputEvent {
 enum Widget {
     Button,
     Text,
+    Password,
     Multiline,
     Check,
     Radio,
@@ -64,8 +65,9 @@ struct Capture {
     panning: bool,
 }
 struct ClipboardWrite {
+    source: NodeId,
     text: String,
-    cut: Option<(NodeId, std::ops::Range<usize>)>,
+    cut: Option<std::ops::Range<usize>>,
 }
 #[derive(Default)]
 struct Visual {
@@ -190,13 +192,16 @@ impl<'a> InputView<'a> {
     }
     /// Text to write to the platform clipboard after a copy or cut key event.
     pub fn pending_clipboard_text(&self) -> Option<&str> {
-        self.clipboard.as_ref().map(|request| request.text.as_str())
+        let request = self.clipboard.as_ref()?;
+        (self.widget(request.source) != Widget::Password).then_some(&request.text)
     }
     /// Finish a clipboard transfer. A failed write leaves the selection intact.
     pub fn finish_clipboard_write(&mut self, written: bool) -> Result<(), String> {
         if let Some(request) = self.clipboard.take()
             && written
-            && let Some((id, selection)) = request.cut
+            && let Some(selection) = request.cut
+            && let id = request.source
+            && self.widget(id) != Widget::Password
             && self.focused() == Some(id)
             && let Some(editor) = self.editors.get(&id)
             && editor.selection() == selection
@@ -221,6 +226,7 @@ impl<'a> InputView<'a> {
                 Some("range") => Widget::Range,
                 Some("button") => Widget::Button,
                 Some("hidden") => Widget::Other,
+                Some(t) if t.eq_ignore_ascii_case("password") => Widget::Password,
                 _ => Widget::Text,
             },
             Some("textarea") => Widget::Multiline,
@@ -476,7 +482,8 @@ impl<'a> InputView<'a> {
         }
         let mut previous = std::mem::take(&mut self.editors);
         for id in self.document.subtree(self.root) {
-            if !matches!(self.widget(id), Widget::Text | Widget::Multiline) {
+            let kind = self.widget(id);
+            if !matches!(kind, Widget::Text | Widget::Password | Widget::Multiline) {
                 continue;
             }
             let value = self
@@ -484,11 +491,31 @@ impl<'a> InputView<'a> {
                 .map(str::to_owned)
                 .unwrap_or_else(|| self.text_content(id));
             let value = self.field_text(id, &value);
-            let editor = previous
-                .remove(&id)
-                .filter(|e| e.value() == value)
-                .unwrap_or_else(|| Editor::new(value));
+            let password = kind == Widget::Password;
+            let previous = previous.remove(&id).filter(|e| e.value() == value);
+            let editor = match previous {
+                Some(e) if e.is_password() == password => e,
+                other => {
+                    // Carry only the selection across a change of protection.
+                    // Preedit and edit history belong to the old mode.
+                    let mut e = if password {
+                        Editor::password(value)
+                    } else {
+                        Editor::new(value)
+                    };
+                    if let Some(old) = other {
+                        e.select(old.anchor(), old.caret());
+                    }
+                    e
+                }
+            };
             self.editors.insert(id, editor);
+        }
+        if self.clipboard.as_ref().is_some_and(|write| {
+            self.document.node(write.source).is_none()
+                || self.widget(write.source) == Widget::Password
+        }) {
+            self.clipboard = None;
         }
         self.shaped_editors
             .retain(|id, _| self.editors.contains_key(id));
@@ -810,7 +837,7 @@ impl<'a> InputView<'a> {
     }
     fn field_text(&self, id: NodeId, text: &str) -> String {
         let mut text = text.replace("\r\n", "\n").replace('\r', "\n");
-        if self.widget(id) == Widget::Text {
+        if matches!(self.widget(id), Widget::Text | Widget::Password) {
             text.retain(|c| c != '\n');
         }
         text

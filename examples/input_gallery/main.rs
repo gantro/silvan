@@ -16,8 +16,12 @@ fn gallery() -> Result<InputView<'static>, String> {
             <header><p class="series">"FIELD NOTEBOOK"</p><h1>"Input gallery"</h1>
                 <p>"Record an observation, then open its preview."</p></header>
             <form>
-                <label for="site">"Site name"</label>
-                <input id="site" value="North ridge" maxlength="80" on:input={move |e|name.set(e.value().unwrap_or_default().to_owned())}/>
+                <div class="pair">
+                    <section><label for="site">"Site name"</label>
+                        <input id="site" value="North ridge" maxlength="80" on:input={move |e|name.set(e.value().unwrap_or_default().to_owned())}/></section>
+                    <section><label for="password">"Demo password"</label>
+                        <input id="password" type="password" value="Sample42" placeholder="Sample data only"/></section>
+                </div>
                 <label for="notes">"Field notes"</label>
                 <textarea id="notes" placeholder="What did you notice?"/>
                 <div class="pair">

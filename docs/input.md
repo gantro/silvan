@@ -16,13 +16,26 @@ Mount an `html!` view in a `Document`. Pass `control_stylesheet()` to the defaul
 | --- | --- |
 | `button` | Click, tap, Enter or Space to activate. Space activates on release. |
 | `input type="text"`, `textarea` | Grapheme-aware movement and deletion, Shift selection, pointer placement and drag selection, select all, cut, copy and paste. Textareas support hard line breaks and vertical caret movement. |
+| `input type="password"` | Single-line editing with one bullet per grapheme. Selection, deletion, paste and IME work as in a text field. Copy and cut are disabled. |
 | `input type="checkbox"` | Click the control or its label, or press Space to toggle. |
 | `input type="radio"` | Radios with the same nonempty name and form owner are mutually exclusive. Tab enters the group once. Arrow keys move focus and select. |
 | `input type="range"` | Drag the thumb, tap the track, use arrows to step, or Home and End for the endpoints. The range reads `min`, `max`, `step` and `value`. |
 | `select`, `option` | Choose with the pointer or arrow keys. Enter or Space opens the popup and confirms a highlighted option. Escape dismisses it. Each option can supply a separate stored value. |
 | `dialog` | Use `command="show-modal" commandfor="id"` on the opener and `command="close"` on a dialog button. A modal paints above the document, traps Tab, blocks background interaction and restores focus on close. Applications can also call `show_modal` and `close_modal`. |
 
-Associate a label through `<label for="...">` and a matching control ID, wrap the control in a label, or provide an accessible name with `aria-label`. Set boolean attributes by presence, for example `disabled=""`. Disabled controls skip focus and activation. Read-only fields permit selection and copying. A negative `tabindex` allows explicit focus and skips sequential traversal. Positive values precede ordinary DOM-order stops.
+Associate a label through `<label for="...">` and a matching control ID, wrap the control in a label, or provide an accessible name with `aria-label`. Set boolean attributes by presence, for example `disabled=""`. Disabled controls skip focus and activation. Read-only fields permit selection and copying, except that passwords still block copying. A negative `tabindex` allows explicit focus and skips sequential traversal. Positive values precede ordinary DOM-order stops.
+
+### Password fields
+
+```rust
+let field = html! { <input type="password" aria-label="Password"/> };
+```
+
+Silvan masks the displayed string before shaping, including temporary IME text. AccessKit receives a `PasswordInput` with the masked committed value and masked text runs. The source selection stays in UTF-8 byte offsets. For instance, deleting a single bullet can remove an entire emoji sequence. The desktop host requests password input from the IME where supported. The operating system controls its own candidate window.
+
+Changing a field to `type="text"` deliberately reveals its committed value. A change between text and password cancels preedit and preserves the selection when the value is unchanged. Switching to password also cancels a pending copy or cut from that field.
+
+**Masking provides display privacy only.** The application can read the original value through `InputView::editor(id)`, the document and input events. Keep secrets out of labels, placeholders, previews and logs. Try the synthetic **Demo password** in the input gallery.
 
 ## Events and values
 
@@ -79,6 +92,6 @@ cargo test --locked -p silvan --no-default-features --features macros,accessibil
 cargo run --locked -p silvan --example input_gallery -- --smoke
 ```
 
-On Windows, build the example with `cargo build --locked -p silvan --example input_gallery` and run `.\tests\input_uia.ps1` in PowerShell. This starts its own gallery and uses Windows UI Automation to set text, toggle a checkbox and open and close the modal.
+On Windows, build the example with `cargo build --locked -p silvan --example input_gallery` and run `.\tests\input_uia.ps1` in PowerShell. This starts its own gallery and uses Windows UI Automation to verify password protection and masked edits, set ordinary text, toggle a checkbox and open and close the modal.
 
 The smoke run presents the form, commits an IME edit, opens the preview and presents the restored form. To check a platform IME manually, focus **Site name**, start a composition, and move the window between displays. Verify candidate placement at the caret, cancel once, then commit a character. With a screen reader running, traverse the form and verify the control names, values, dialog focus and return to the opener.

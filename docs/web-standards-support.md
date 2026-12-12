@@ -1,6 +1,6 @@
 # Silvan HTML and CSS standards support
 
-The HTML review covers the v0.3.0 release candidate. The CSS and selector tables include the subsequent P0 through P4 changes. The Word snapshot in this repository describes v0.1.0.
+The HTML review covers the v0.3.0 release candidate and the v0.4.0 milestone 1 password control. The CSS and selector tables include the subsequent P0 through P4 changes. The Word snapshot in this repository describes v0.1.0.
 
 Jump to [HTML elements](#html-elements), [CSS selectors](#css-selectors), [CSS properties](#css-properties), or the [post-P2 desktop audit](#post-p2-desktop-audit).
 
@@ -25,7 +25,8 @@ Silvan sources include [input controls](../crates/silvan-core/src/input.rs), [la
 | [`<form>`](https://html.spec.whatwg.org/multipage/forms.html#the-form-element) | Partial | Groups named radios by their nearest enclosing form. Explicit form owners, submission, reset and constraint validation are unavailable. |
 | [`<label>`](https://html.spec.whatwg.org/multipage/forms.html#the-label-element) | Partial | A for/id pair or wrapping label names and activates a control. The first matching external label supplies its accessible name. |
 | [`<button>`, `<input type="button">`](https://html.spec.whatwg.org/multipage/form-elements.html#the-button-element) | Partial | Pointer, Enter and Space activate the button. Input buttons display value. Buttons support modal commands. Standard submit and reset behavior is unavailable. |
-| [`<input type="text">`](https://html.spec.whatwg.org/multipage/input.html) | Partial | This is the default when type is omitted. Supports selection, clipboard, IME, `readonly` and `maxlength`. Unhandled types also use this editor. For example, password displays plain text and number has no numeric validation. |
+| [`<input type="text">`](https://html.spec.whatwg.org/multipage/input.html) | Partial | This is the default when type is omitted. Supports selection, clipboard, IME, `readonly` and `maxlength`. Unhandled types also use this editor. For example, number has no numeric validation. |
+| [`<input type="password">`](https://html.spec.whatwg.org/multipage/input.html#password-state-(type=password)) | Partial | [Password fields](input.md#password-fields) mask committed and composing text, expose protected accessibility semantics and block copy and cut. The application retains the value. Browser password management and autofill are outside this control. |
 | `<input type="checkbox">`, `<input type="radio">` | Partial | Pointer and Space change `checked` state. Radios use name and enclosing form for mutual exclusion. Interaction rewrites the `checked` attribute. HTML tracks live checkedness separately from its default. |
 | `<input type="range">` | Partial | Pointer and keyboard adjust value using min, max and `step`. A slider with `step="any"` falls back to a `step` of 1. |
 | `<input type="hidden">` | Partial | Creates no visible box or focus stop. Its value has no form-submission path. |

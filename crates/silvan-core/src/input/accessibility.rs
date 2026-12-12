@@ -75,7 +75,7 @@ fn text_offsets(s: &str) -> Vec<usize> {
     out
 }
 impl InputView<'_> {
-    fn text_segments(&self, id: NodeId) -> Vec<(usize, &str)> {
+    fn text_segments<'a>(&self, id: NodeId, displayed: &'a str) -> Vec<(usize, &'a str)> {
         let e = &self.editors[&id];
         if !e.composing()
             && let Some(v) = self.visuals.get(&id)
@@ -85,11 +85,11 @@ impl InputView<'_> {
                 .map(|s| {
                     let start = s.points.first().unwrap().0;
                     let end = s.points.last().unwrap().0;
-                    (start, &e.value()[start..end])
+                    (start, &displayed[start..end])
                 })
                 .collect()
         } else {
-            lines(e.value())
+            lines(displayed)
         }
     }
     fn aid(&self, id: NodeId) -> Aid {
@@ -195,6 +195,7 @@ impl InputView<'_> {
         let kind = self.widget(id);
         let role = match kind {
             Widget::Text => Role::TextInput,
+            Widget::Password => Role::PasswordInput,
             Widget::Multiline => Role::MultilineTextInput,
             Widget::Check => Role::CheckBox,
             Widget::Radio => Role::RadioButton,
@@ -321,10 +322,13 @@ impl InputView<'_> {
         }
         let mut children = vec![];
         match kind {
-            Widget::Text | Widget::Multiline => {
+            Widget::Text | Widget::Password | Widget::Multiline => {
                 n.set_clips_children();
                 let e = &self.editors[&id];
-                n.set_value(e.value());
+                // The parent, all descendant runs and their byte lengths must
+                // describe the same masked string, including during composition.
+                let displayed = e.display_value();
+                n.set_value(displayed.as_ref());
                 if let Some(p) = dom.attribute("placeholder") {
                     n.set_placeholder(p);
                 }
@@ -337,9 +341,10 @@ impl InputView<'_> {
                 if enabled {
                     n.add_action(Action::SetTextSelection);
                 }
-                let lines = self.text_segments(id);
+                let lines = self.text_segments(id, &displayed);
                 let run_ids = &self.semantics.nodes[&id].1;
-                let pos = |byte| {
+                let pos = |source| {
+                    let byte = e.display_offset(source);
                     let mut row = lines.partition_point(|(start, _)| *start <= byte) - 1;
                     if !e.composing()
                         && let Some(v) = self.visuals.get(&id)
@@ -347,7 +352,7 @@ impl InputView<'_> {
                         let i = v.caret_index(
                             byte,
                             self.caret_hint
-                                .filter(|hint| hint.0 == id && byte == e.caret()),
+                                .filter(|hint| hint.0 == id && source == e.caret()),
                         );
                         if let Some(point) = v.stops.get(i)
                             && let Some(visual_row) =
@@ -651,7 +656,8 @@ impl InputView<'_> {
             (Action::SetTextSelection, Some(ActionData::SetTextSelection(s)))
                 if self.editors.contains_key(&id) =>
             {
-                let lines = self.text_segments(id);
+                let displayed = self.editors[&id].display_value();
+                let lines = self.text_segments(id, &displayed);
                 let offset = |p: TextPosition| {
                     let row = self.semantics.nodes[&id]
                         .1
@@ -663,8 +669,13 @@ impl InputView<'_> {
                 let (Some(a), Some(c)) = (offset(s.anchor), offset(s.focus)) else {
                     return Ok(false);
                 };
+                let e = &self.editors[&id];
+                let selection = (e.source_offset(a), e.source_offset(c));
                 self.focus(Some(id));
-                self.editors.get_mut(&id).unwrap().select(a, c);
+                self.editors
+                    .get_mut(&id)
+                    .unwrap()
+                    .select(selection.0, selection.1);
                 self.caret_hint = self.semantics.nodes[&id]
                     .1
                     .iter()

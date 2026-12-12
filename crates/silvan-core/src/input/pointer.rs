@@ -299,10 +299,11 @@ impl InputView<'_> {
                     })
         {
             self.caret_hint = Some((id, *i, slot));
+            let byte = e.source_offset(*i);
             match selection_mode {
                 Some(crate::cascade::SelectionMode::All) => e.select(0, usize::MAX),
                 Some(crate::cascade::SelectionMode::None) => {}
-                _ => e.select(if extend { e.anchor() } else { *i }, *i),
+                _ => e.select(if extend { e.anchor() } else { byte }, byte),
             }
         }
     }

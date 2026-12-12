@@ -5,7 +5,7 @@ use winit::{
     dpi::{LogicalPosition, LogicalSize},
     event::{ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent},
     keyboard::{Key, ModifiersState, NamedKey},
-    window::{CursorIcon, Window},
+    window::{CursorIcon, ImePurpose, Window},
 };
 
 pub fn run_input_window(
@@ -57,7 +57,7 @@ pub(super) struct DesktopInput<'a> {
     cursor_icon: Option<CursorIcon>,
     modifiers: ModifiersState,
     clipboard: Option<arboard::Clipboard>,
-    ime_focus: Option<silvan_core::NodeId>,
+    ime_focus: Option<(silvan_core::NodeId, ImePurpose)>,
 }
 impl<'a> DesktopInput<'a> {
     pub fn new(view: InputView<'a>, clear: Option<Color>) -> Self {
@@ -100,12 +100,24 @@ impl<'a> DesktopInput<'a> {
             }
         }
         let area = self.view.ime_area();
-        let focus = self.view.focused().filter(|_| self.view.accepts_ime());
+        let focus = self
+            .view
+            .focused()
+            .filter(|_| self.view.accepts_ime())
+            .map(|id| {
+                let purpose = if self.view.editor(id).is_some_and(|e| e.is_password()) {
+                    ImePurpose::Password
+                } else {
+                    ImePurpose::Normal
+                };
+                (id, purpose)
+            });
         if self.ime_focus != focus {
             if self.ime_focus.is_some() {
                 window.set_ime_allowed(false);
             }
-            if focus.is_some() {
+            if let Some((_, purpose)) = focus {
+                window.set_ime_purpose(purpose);
                 window.set_ime_allowed(true);
             }
             self.ime_focus = focus;

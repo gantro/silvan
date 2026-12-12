@@ -4,6 +4,9 @@ use silvan::{
 };
 use std::{cell::RefCell, rc::Rc};
 
+#[path = "input/password.rs"]
+mod password;
+
 fn view(body: View) -> InputView<'static> {
     let mut doc = Document::new();
     let root = doc.mount(body);

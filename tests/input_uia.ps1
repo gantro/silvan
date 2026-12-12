@@ -9,6 +9,16 @@ Invoke-UiaExample $Executable {
         Find-Control (Find-Window $gallery 'Input gallery') 'Site name' ([System.Windows.Automation.ControlType]::Edit)
     } 'the accessible site name field'
     $window = Find-Window $gallery 'Input gallery'
+    $password = Find-Control $window 'Demo password' ([System.Windows.Automation.ControlType]::Edit)
+    if (!$password.Current.IsPassword -or $field.Current.IsPassword) {
+        throw 'Expected only the demo password to be protected'
+    }
+    $masked = $password.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    if ($masked.Current.Value -ne ([string][char]0x2022 * 8)) {
+        throw 'Unexpected password presentation'
+    }
+    $masked.SetValue('Demo123')
+    Wait-For $gallery { $masked.Current.Value -eq ([string][char]0x2022 * 7) } 'the masked edit' | Out-Null
     $value = $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
     $value.SetValue('Glacier station')
     Wait-For $gallery { $value.Current.Value -eq 'Glacier station' } 'the edited value' | Out-Null
@@ -22,5 +32,5 @@ Invoke-UiaExample $Executable {
     if (Find-Control $window 'Site name') { throw 'Background controls remained accessible while modal' }
     $close.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-For $gallery { Find-Control $window 'Site name' } 'return to the form' | Out-Null
-    Write-Output 'Windows UI Automation verified text editing, toggle, modal scope and dismissal.'
+    Write-Output 'Windows UI Automation verified password masking, text editing, toggle, modal scope and dismissal.'
 }
