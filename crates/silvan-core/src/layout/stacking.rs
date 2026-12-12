@@ -55,11 +55,11 @@ impl Order {
                 .flatten();
             let context = matches!(style.word(P::Position), Some("sticky" | "fixed"))
                 || level.is_some()
-                || matches!(style.get(&P::Transform), Some(Value::List(_)))
+                || (!p.inline_box && matches!(style.get(&P::Transform), Some(Value::List(_))))
                 || p.local != Affine::IDENTITY
                 || tree.opacity(p.id) < 1.;
             #[cfg(any(feature = "animations", feature = "canvas"))]
-            let context = context || tree.timeline.establishes_context(p.id);
+            let context = context || tree.timeline.establishes_context(p.id, !p.inline_box);
             let in_positioned_flow = positioned || parent.is_some_and(|j| positioned_flow[j]);
             positioned_flow.push(parent.is_some() && !context && in_positioned_flow);
             if let Some(parent) = parent {

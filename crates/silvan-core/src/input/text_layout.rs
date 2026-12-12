@@ -97,12 +97,12 @@ impl InputView<'_> {
             );
         }
         let shaped = &self.shaped_editors[&id];
-        let clip = Rect::new(
-            r.x + 7.,
-            r.y + 3.,
-            (r.width - 14.).max(0.),
-            (r.height - 6.).max(0.),
-        );
+        let clip = self.layout.content_box(id, r);
+        let align = self
+            .layout
+            .style(id)
+            .unwrap()
+            .word(silvan_schema::css::Property::TextAlign);
         let mut v = Visual {
             #[cfg(feature = "accessibility")]
             text_clip: clip,
@@ -125,17 +125,12 @@ impl InputView<'_> {
                 true,
             ) {
                 if !multiline {
-                    y = r.y + (r.height - line.height) / 2.;
+                    y = clip.y + (clip.height - line.height) / 2.;
                 }
-                let align = self
-                    .layout
-                    .style(id)
-                    .unwrap()
-                    .word(silvan_schema::css::Property::TextAlign);
                 let x = clip.x
                     + crate::paragraph::aligned_offset(
                         align,
-                        line.rtl,
+                        options.rtl.unwrap_or(line.rtl),
                         (clip.width - line.width).max(0.),
                     );
                 let mut segments = vec![];
@@ -239,18 +234,22 @@ impl InputView<'_> {
             translate(r);
         }
         if let Some(label) = placeholder {
-            let para = ShapedParagraph::styled(
+            let para = self.labels.get(
+                (id, false),
                 &mut self.layout.fonts(),
-                &[Span {
-                    text: label.lines().next().unwrap_or(""),
-                    style: &style,
-                }],
-                &[options],
-                false,
+                label.lines().next().unwrap_or(""),
+                &style,
+                options,
             )?;
             for line in para.layout(clip.width, false, false) {
+                let x = clip.x
+                    + crate::paragraph::aligned_offset(
+                        align,
+                        line.rtl,
+                        (clip.width - line.width).max(0.),
+                    );
                 for f in line.fragments {
-                    glyphs.push((f.run, [clip.x + f.x, cursor.y + f.baseline], colors.muted));
+                    glyphs.push((f.run, [x + f.x, cursor.y + f.baseline], colors.muted));
                 }
             }
         }
@@ -284,7 +283,16 @@ impl InputView<'_> {
                     .unwrap_or(color);
                 v.commands.push(PaintCommand::FillRect(cursor, caret_color));
             }
-            let area = self.layout.visible_rect(id, cursor.intersect(clip));
+            let local = cursor.intersect(clip);
+            if !local.is_empty() {
+                v.local_caret = Some(Rect::new(
+                    local.x - r.x,
+                    local.y - r.y,
+                    local.width,
+                    local.height,
+                ));
+            }
+            let area = self.layout.visible_rect(id, local);
             if !area.is_empty() {
                 v.caret = Some(area);
             }

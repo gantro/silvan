@@ -75,6 +75,7 @@ struct Visual {
     stops: Vec<(usize, Rect)>,
     segments: Vec<text_layout::Segment>,
     caret: Option<Rect>,
+    local_caret: Option<Rect>,
 }
 
 /// One window's controls, focus, editor state and logical layout.
@@ -99,7 +100,9 @@ pub struct InputView<'a> {
     #[cfg(feature = "accessibility")]
     semantics: accessibility::SemanticIds,
     visuals: HashMap<NodeId, Visual>,
+    labels: paint::Labels,
     shaped_editors: HashMap<NodeId, text_layout::EditorParagraphs>,
+    reveal_caret: bool,
     caret_hint: Option<(NodeId, usize, usize)>,
     options: Vec<(NodeId, Rect, Vec<PaintCommand>)>,
 }
@@ -132,7 +135,9 @@ impl<'a> InputView<'a> {
             #[cfg(feature = "accessibility")]
             semantics: Default::default(),
             visuals: HashMap::new(),
+            labels: Default::default(),
             shaped_editors: HashMap::new(),
+            reveal_caret: false,
             caret_hint: None,
             options: vec![],
         };
@@ -376,6 +381,7 @@ impl<'a> InputView<'a> {
             .and_then(|id| self.editors.get(&id))
             .map(|e| e.value().to_owned());
         if let Some(id) = target {
+            self.reveal_caret = true;
             self.layout.reveal(id);
             self.document.dispatch(id, "focus", EventData::None);
         }
@@ -488,6 +494,13 @@ impl<'a> InputView<'a> {
     }
     fn refresh_visual_state(&mut self) -> Result<(), String> {
         self.rebuild_visuals()?;
+        if std::mem::take(&mut self.reveal_caret)
+            && let Some(id) = self.focused()
+            && let Some(caret) = self.visuals.get(&id).and_then(|v| v.local_caret)
+            && self.layout.reveal_target(id, Some(caret))
+        {
+            self.rebuild_visuals()?;
+        }
         #[cfg(feature = "accessibility")]
         self.semantics
             .sync(&self.document, self.root, &self.editors, &self.visuals);
@@ -817,6 +830,10 @@ impl<'a> InputView<'a> {
     }
     /// Apply a logical input event and flush its signal writes. True requests a new frame.
     pub fn handle(&mut self, event: InputEvent) -> Result<bool, String> {
+        let editing = matches!(
+            &event,
+            InputEvent::Key { pressed: true, .. } | InputEvent::Commit(_) | InputEvent::Preedit(..)
+        );
         match event {
             InputEvent::Pointer {
                 pointer,
@@ -926,6 +943,7 @@ impl<'a> InputView<'a> {
                 }
             }
         }
+        self.reveal_caret |= editing;
         self.refresh()?;
         Ok(true)
     }

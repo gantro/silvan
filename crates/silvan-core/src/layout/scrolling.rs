@@ -32,8 +32,9 @@ impl LayoutTree<'_> {
 
     // Start dirty layouts without conditional gutters. Adding a gutter can
     // cause overflow on the other axis. Each axis can be added once per solve.
-    pub(super) fn layout_scrollbars(&mut self, viewport: [f32; 2]) {
-        if self.scrollbar_width > 0. && !self.overlay_bars {
+    pub(super) fn layout_scrollbars(&mut self, mut dirty: bool) -> bool {
+        let classic = self.scrollbar_width > 0. && !self.overlay_bars;
+        if classic && dirty {
             for n in self.nodes.values_mut() {
                 if !n.auto_bars.contains(&true) {
                     continue;
@@ -53,15 +54,51 @@ impl LayoutTree<'_> {
             }
         }
         loop {
-            Counter::LayoutPasses.add(1);
-            self.tree.compute(self.canvas, viewport);
-            if self.scrollbar_width == 0. || self.overlay_bars {
+            if dirty {
+                Counter::LayoutPasses.add(1);
+                self.tree.compute(self.canvas, self.viewport);
+            }
+            // Keep the untransformed extent even when the transform shrinks content.
+            for n in self.nodes.values_mut() {
+                let l = self.tree.layout(n.key).unwrap();
+                let overflow = self.tree.style(n.key).unwrap().overflow;
+                n.limit = [
+                    if overflow.x.is_scroll_container() {
+                        l.scroll_width()
+                    } else {
+                        0.
+                    },
+                    if overflow.y.is_scroll_container() {
+                        l.scroll_height()
+                    } else {
+                        0.
+                    },
+                ];
+            }
+            self.position_boxes();
+            if self.placed.iter().any(|p| {
+                p.local != Affine::IDENTITY
+                    || (p.inline_box
+                        && self.nodes[&p.id].style.word(P::Position) == Some("relative"))
+            }) {
+                self.transformed_overflow();
+            }
+            if !classic {
                 break;
+            }
+            // A transform-only change can cross a classic gutter threshold.
+            // Restart once without conditional gutters if a bar disappeared.
+            if !dirty
+                && self
+                    .nodes
+                    .values()
+                    .any(|n| (0..2).any(|i| n.auto_bars[i] && n.limit[i] == 0.))
+            {
+                return self.layout_scrollbars(true);
             }
             let mut added = false;
             for n in self.nodes.values_mut() {
-                let l = self.tree.layout(n.key).unwrap();
-                let overflow = [l.scroll_width(), l.scroll_height()];
+                let overflow = n.limit;
                 for (axis, p) in [P::OverflowX, P::OverflowY].into_iter().enumerate() {
                     if !n.auto_bars[axis] && n.style.word(p) == Some("auto") && overflow[axis] > 0.
                     {
@@ -79,6 +116,81 @@ impl LayoutTree<'_> {
             }
             if !added {
                 break;
+            }
+            dirty = true;
+        }
+        let mut clamped = false;
+        for n in self.nodes.values_mut() {
+            for (offset, limit) in n.offset.iter_mut().zip(n.limit) {
+                if *offset > limit {
+                    *offset = limit;
+                    clamped = true;
+                }
+            }
+        }
+        if clamped {
+            self.position_boxes();
+        }
+        self.order = stacking::Order::new(self, &self.placed);
+        dirty
+    }
+
+    // Project border boxes in the scrollport's coordinate system, before the
+    // viewport clip. A clipped descendant contributes its own border box but
+    // keeps its contents local. Fixed descendants skip up to their actual host.
+    fn transformed_overflow(&mut self) {
+        #[derive(Clone, Copy, Default)]
+        struct Scope {
+            end: usize,
+            ports: [Option<usize>; 2],
+            fixed_host: Option<usize>,
+        }
+        let mut path: Vec<Scope> = Vec::new();
+        for (i, p) in self.placed.iter().enumerate() {
+            while path.last().is_some_and(|s| s.end <= i) {
+                path.pop();
+            }
+            let mut scope = path.last().copied().unwrap_or_default();
+            let style = &self.nodes[&p.id].style;
+            if style.word(P::Position) == Some("fixed") {
+                scope = scope.fixed_host.map(|n| path[n]).unwrap_or_default();
+            }
+            if matches!(style.get(&P::Transform), Some(Value::List(_))) {
+                scope.fixed_host = Some(path.len());
+            }
+            let relative_inline = p.inline_box && style.word(P::Position) == Some("relative");
+            for (axis, port) in scope.ports.iter_mut().enumerate() {
+                if let Some(j) = *port {
+                    let container = &self.placed[j];
+                    if container.space.world != p.space.world || relative_inline {
+                        let bounds = geometry::mapped(
+                            p.rect,
+                            container.space.world.inverse() * p.space.world,
+                        );
+                        let edge = container.overflow.unwrap().rect;
+                        let n = self.nodes.get_mut(&container.id).unwrap();
+                        let extra = if axis == 0 {
+                            bounds.x + bounds.width - edge.x - edge.width
+                        } else {
+                            bounds.y + bounds.height - edge.y - edge.height
+                        };
+                        let extent = extra + n.offset[axis];
+                        if extent.is_finite() {
+                            n.limit[axis] = n.limit[axis].max(extent);
+                        }
+                    }
+                }
+                if p.overflow.is_some() {
+                    let overflow = self.tree.style(self.nodes[&p.id].key).unwrap().overflow;
+                    let value = if axis == 0 { overflow.x } else { overflow.y };
+                    if value != Overflow::Visible {
+                        *port = value.is_scroll_container().then_some(i);
+                    }
+                }
+            }
+            scope.end = p.subtree_end;
+            if scope.end > i + 1 {
+                path.push(scope);
             }
         }
     }

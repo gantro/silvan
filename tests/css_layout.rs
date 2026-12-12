@@ -1160,3 +1160,249 @@ fn fixed_descendant_moves_between_hosts_and_leaves_no_geometry_under_display_non
         }
     }
 }
+
+#[test]
+fn transformed_overflow_respects_nested_clips_fixed_hosts_and_original_bounds() {
+    let sheet = css!(
+        "main{width:100px;height:50px;overflow:auto}
+        div{width:40px;height:20px} #target{transform:translateX(120px)}
+        #nested{transform:translateX(60px)} #nested div{transform:translateX(60px)}
+        #fixed{position:fixed;left:0;top:0;transform:translateX(200px)}
+        #clipped{overflow:clip} #clipped div{transform:translateX(300px)}
+        #scaled{width:160px;transform:scale(.2)}
+        #host{transform:translateX(30px)} #host div{position:fixed;left:90px;top:0}"
+    );
+    for body in [
+        html! {<main><div id="target"/><div id="fixed"/></main>},
+        html! {<main><div id="nested"><div/></div><div id="clipped"><div/></div></main>},
+        html! {<main><div id="scaled"/></main>},
+        html! {<main><div id="host"><div/></div></main>},
+    ] {
+        let mut doc = Document::new();
+        let root = doc.mount(body);
+        let mut t = layout(&[], &[sheet]);
+        update(&mut t, &doc, root, [240., 120.]);
+        near(t.scroll_limit(root).unwrap()[0], 60.);
+        t.scroll_to(root, [100., 0.]);
+        update(&mut t, &doc, root, [240., 120.]);
+        near(t.scroll_offset(root).unwrap()[0], 60.);
+        if let Some(target) = doc.find_id(root, "target") {
+            assert_eq!(t.hit_test([75., 10.]), Some(target));
+            near(t.visible_bounds(target).unwrap().width, 40.);
+        }
+    }
+}
+
+#[cfg(any(feature = "canvas", feature = "animations"))]
+#[test]
+fn transform_animation_updates_scroll_range_and_clamps_on_return() {
+    use std::time::Duration;
+    let mut doc = Document::new();
+    let state = signal(false);
+    let read = state.clone();
+    let root = doc.mount(html! {<main><div class={move||if read.get(){"moved"}else{""}}/></main>});
+    let sheet = css!(
+        "main{width:100px;height:50px;overflow:auto}
+        div{width:40px;height:20px;transform:translateX(0);transition:transform 1s linear}
+        div.moved{transform:translateX(120px)}"
+    );
+    let mut t = layout(&[], &[sheet]);
+    let ms = Duration::from_millis;
+    for (time, moved) in [(0, false), (10, true)] {
+        state.set(moved);
+        doc.flush();
+        let dirty = t
+            .update_at(&doc, root, [240., 120.], Interaction::default(), ms(time))
+            .unwrap();
+        assert_eq!(dirty, !moved);
+    }
+    t.advance_animations_at(ms(760));
+    near(t.scroll_limit(root).unwrap()[0], 30.);
+    t.advance_animations_at(ms(1010));
+    near(t.scroll_limit(root).unwrap()[0], 60.);
+    t.scroll_to(root, [60., 0.]);
+    state.set(false);
+    doc.flush();
+    t.update_at(&doc, root, [240., 120.], Interaction::default(), ms(1100))
+        .unwrap();
+    t.advance_animations_at(ms(2100));
+    assert_eq!(t.scroll_offset(root), Some([0., 0.]));
+}
+
+#[test]
+fn scroll_clearance_shorthands_validate_and_cascade_without_affecting_layout() {
+    use silvan_schema::css::inline_style;
+    for bad in [
+        "scroll-margin:2%",
+        "scroll-margin-inline:auto",
+        "scroll-padding:-1px",
+        "scroll-padding-top:1fr",
+        "scroll-padding-block:1px 2px 3px",
+        "scroll-margin:1px 2px 3px 4px 5px",
+    ] {
+        assert!(inline_style(bad).is_err(), "{bad}");
+    }
+    let sheet=css!("main{width:100px;height:50px;direction:rtl;overflow:auto;
+        scroll-padding:10% auto 20% 0;scroll-padding-inline-start:12px;
+        scroll-margin:1px -2px;scroll-margin-block:3px 4px;scroll-margin-left:8px;scroll-margin-inline-end:-2px}");
+    let mut doc = Document::new();
+    let root = doc.mount(html! {<main/>});
+    let mut t = layout(&[], &[sheet]);
+    update(&mut t, &doc, root, [200., 100.]);
+    let style = t.style(root).unwrap();
+    for (p, value) in [
+        (Property::ScrollPaddingRight, 12.),
+        (Property::ScrollPaddingBottom, 10.),
+        (Property::ScrollMarginLeft, -2.),
+        (Property::ScrollMarginTop, 3.),
+        (Property::ScrollMarginBottom, 4.),
+    ] {
+        near(style.get(&p).unwrap().resolve_length(50.), value);
+    }
+    near(t.bounds(root).unwrap().width, 100.);
+    assert_eq!(t.scroll_limit(root), Some([0.; 2]));
+}
+
+#[cfg(any(feature = "animations", feature = "canvas"))]
+#[test]
+fn display_none_cancels_delayed_and_active_subtrees_without_restarting_on_show() {
+    use std::time::Duration;
+    let ms = Duration::from_millis;
+    let sheet=css!("section,aside{width:10px;height:10px;transition:transform 1s linear}
+        .move section,.both section,.both aside,.hide section,.invisible section,.self section{transform:translateX(80px)}
+        .hide div,.self section,.both div{display:none}
+        .invisible div{visibility:hidden}
+        .delay section{transition-delay:1s;transform:translateX(80px)}");
+    for (from, to, active) in [
+        ("", "self", false),
+        ("move", "hide", false),
+        ("delay", "hide", false),
+        ("move", "both", true),
+        ("move", "invisible", true),
+    ] {
+        let mut doc = Document::new();
+        let class = signal("");
+        let read = class.clone();
+        let root=doc.mount(html!{<main class={move||read.get()}><div><section id="item"/></div><aside id="sibling"/></main>});
+        let item = doc.find_id(root, "item").unwrap();
+        let mut t = layout(&[], &[sheet]);
+        for (time, value) in [(0, ""), (10, from), (210, to)] {
+            class.set(value);
+            doc.flush();
+            t.update_at(&doc, root, [120., 100.], Interaction::default(), ms(time))
+                .unwrap();
+        }
+        assert_eq!(t.advance_animations_at(ms(500)), active, "{from} to {to}");
+        if to == "both" {
+            near(
+                t.bounds(doc.find_id(root, "sibling").unwrap()).unwrap().x,
+                23.2,
+            );
+        } else if to == "invisible" {
+            near(t.bounds(item).unwrap().x, 39.2);
+        } else {
+            assert!(t.bounds(item).is_none());
+            class.set("");
+            doc.flush();
+            t.update_at(&doc, root, [120., 100.], Interaction::default(), ms(510))
+                .unwrap();
+            near(t.bounds(item).unwrap().x, 0.);
+            assert!(!t.advance_animations_at(ms(520)));
+        }
+    }
+}
+
+#[test]
+fn inline_labels_keep_local_wrapping_edges_relative_offsets_and_atomic_transforms() {
+    let sheet = css!(
+        "p{width:65px;line-height:20px}span{display:inline}
+        #nowrap{white-space:nowrap} #outer{white-space:nowrap} #normal{white-space:normal}
+        section{width:240px;line-height:20px}
+        #badge{padding:2px 12px;margin:0 5px;border:2px solid red;background:blue}
+        #relative{position:relative;left:10px;top:2px;transform:translateX(50px)}
+        #plain{transform:translateX(50px)}
+        #atom,#flex{width:20px;height:10px;transform:translateX(12px)}
+        #atom{display:inline-block} #flex{display:inline-flex}
+        #tight{line-height:0} #mixed span{font-size:30px;line-height:40px}"
+    );
+    let mut doc = Document::new();
+    let root = doc.mount(html! {<main>
+        <p><span id="nowrap">"alpha beta"</span></p>
+        <p id="outer"><span id="normal">"alpha beta"</span></p>
+        <section><span id="base">"alpha beta"</span><span id="baseafter">"!"</span></section>
+        <section><span id="badge">"alpha beta"</span><span id="after">"!"</span></section>
+        <section><span id="relative">"abc"</span><span id="tail">"!"</span></section>
+        <section><span id="plain">"abc"</span></section>
+        <section><span id="atom"/></section><section><span id="flex"/></section>
+        <p id="tight">"abc"</p><p id="mixed">"a"<span>"b"</span></p>
+    </main>});
+    let mut t = layout(&[], &[sheet]);
+    update(&mut t, &doc, root, [300., 360.]);
+    let id = |name| doc.find_id(root, name).unwrap();
+    let r = |name| t.bounds(id(name)).unwrap();
+    near(r("nowrap").height, 20.);
+    near(r("normal").height, 40.);
+    near(r("badge").x, 5.);
+    near(r("badge").width, r("base").width + 28.);
+    near(r("after").x, r("baseafter").x + 38.);
+    near(r("after").y, r("baseafter").y + 20.);
+    assert_eq!(t.hit_test([7., r("badge").y + 10.]), Some(id("badge")));
+    near(r("plain").x, 0.);
+    near(r("relative").x, 10.);
+    near(r("relative").y, r("tail").y + 2.);
+    near(r("tail").x, r("plain").width);
+    near(r("atom").x, 12.);
+    near(r("flex").x, 12.);
+    near(r("tight").height, 0.);
+    near(r("mixed").height, 40.);
+    let scene = t.display_list(Color([0; 4]), TextRenderMode::Raster);
+    let painted: Vec<_> = scene
+        .commands
+        .iter()
+        .filter_map(|cmd| match cmd {
+            silvan::PaintCommand::FillRect(rect, Color([0, 0, 255, 255])) => Some(*rect),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(painted, [r("badge")]);
+}
+
+#[test]
+fn inline_edges_change_breaks_and_follow_rtl_text_on_resize() {
+    let mut doc = Document::new();
+    let root=doc.mount(html!{<main><p><span id="chip">"word"</span>" end"</p><section><span id="rtl">"שלום"</span></section></main>});
+    let sheet = css!(
+        "p,section{line-height:20px} #chip{padding-inline:10%} section{direction:rtl}
+        #rtl{padding-inline-start:8px;margin-inline-start:6px}"
+    );
+    let mut t = layout(&[], &[sheet]);
+    let chip = doc.find_id(root, "chip").unwrap();
+    let rtl = doc.find_id(root, "rtl").unwrap();
+    update(&mut t, &doc, root, [78., 160.]);
+    let small = t.bounds(chip).unwrap().width;
+    near(t.bounds(child(&doc, root, 0)).unwrap().height, 40.);
+    let r = t.bounds(rtl).unwrap();
+    near(r.x + r.width, 72.);
+    update(&mut t, &doc, root, [178., 160.]);
+    near(t.bounds(child(&doc, root, 0)).unwrap().height, 20.);
+    near(t.bounds(chip).unwrap().width, small + 20.);
+}
+
+#[cfg(feature = "runtime-html")]
+#[test]
+fn p3_scroll_properties_match_in_literal_file_and_runtime_sheets() {
+    let runtime = silvan::compile_css(include_str!("fixtures/css_p3.css")).unwrap();
+    let file = silvan::css_file!("fixtures/css_p3.css");
+    let inline = css!(
+        "section { scroll-padding: auto 10% 2px 0; scroll-margin: -1em 0; scroll-padding-inline: 15% calc(25% - 2px); scroll-margin-block-end: 3px; }"
+    );
+    for sheet in [inline, file] {
+        let expected = &runtime.rules[0].declarations;
+        let actual = &sheet.rules[0].declarations;
+        assert_eq!(actual.len(), expected.len());
+        for (a, b) in actual.iter().zip(expected.iter()) {
+            assert_eq!(a.property, b.property);
+            assert_eq!(a.value, b.value);
+        }
+    }
+}

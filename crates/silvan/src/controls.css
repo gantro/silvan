@@ -5,12 +5,14 @@ button, input, select, textarea {
     border: 1px solid #82989a;
     font-size: 16px;
 }
+input, select, textarea { padding: 2px 6px; }
 input, select { height: 36px; }
 textarea { height: 78px; }
 button { padding: 8px 15px; }
 menu[popover] { width: 160px; padding: 3px; background: white; border: 1px solid #82989a; }
 menu[popover] > button { display: block; width: 100%; }
 button[aria-disabled="true"] { color: #667475; }
+input[type="checkbox"], input[type="radio"], input[type="range"] { padding: 0; }
 input[type="checkbox"], input[type="radio"] { width: 23px; height: 23px; flex-shrink: 0; }
 input[type="range"] { width: 180px; height: 30px; }
 button:hover { background: #edf5f1; }

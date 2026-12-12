@@ -38,7 +38,10 @@ impl LayoutTree<'_> {
                 continue;
             }
             let edge = if inset {
-                let b = self.tree.layout(node.key).unwrap().border;
+                let b = p
+                    .insets
+                    .as_ref()
+                    .map_or_else(|| self.tree.layout(node.key).unwrap().border, |i| i.border);
                 region.inset(Rect::new(
                     p.rect.x + b.left,
                     p.rect.y + b.top,

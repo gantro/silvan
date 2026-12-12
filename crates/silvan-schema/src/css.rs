@@ -149,6 +149,28 @@ pub enum Property {
     PaddingRight,
     PaddingBottom,
     PaddingLeft,
+    ScrollPadding,
+    ScrollPaddingTop,
+    ScrollPaddingRight,
+    ScrollPaddingBottom,
+    ScrollPaddingLeft,
+    ScrollPaddingInline,
+    ScrollPaddingInlineStart,
+    ScrollPaddingInlineEnd,
+    ScrollPaddingBlock,
+    ScrollPaddingBlockStart,
+    ScrollPaddingBlockEnd,
+    ScrollMargin,
+    ScrollMarginTop,
+    ScrollMarginRight,
+    ScrollMarginBottom,
+    ScrollMarginLeft,
+    ScrollMarginInline,
+    ScrollMarginInlineStart,
+    ScrollMarginInlineEnd,
+    ScrollMarginBlock,
+    ScrollMarginBlockStart,
+    ScrollMarginBlockEnd,
     Inset,
     Top,
     Right,
@@ -309,6 +331,28 @@ impl Property {
             "padding-right" => Self::PaddingRight,
             "padding-bottom" => Self::PaddingBottom,
             "padding-left" => Self::PaddingLeft,
+            "scroll-padding" => Self::ScrollPadding,
+            "scroll-padding-top" => Self::ScrollPaddingTop,
+            "scroll-padding-right" => Self::ScrollPaddingRight,
+            "scroll-padding-bottom" => Self::ScrollPaddingBottom,
+            "scroll-padding-left" => Self::ScrollPaddingLeft,
+            "scroll-padding-inline" => Self::ScrollPaddingInline,
+            "scroll-padding-inline-start" => Self::ScrollPaddingInlineStart,
+            "scroll-padding-inline-end" => Self::ScrollPaddingInlineEnd,
+            "scroll-padding-block" => Self::ScrollPaddingBlock,
+            "scroll-padding-block-start" => Self::ScrollPaddingBlockStart,
+            "scroll-padding-block-end" => Self::ScrollPaddingBlockEnd,
+            "scroll-margin" => Self::ScrollMargin,
+            "scroll-margin-top" => Self::ScrollMarginTop,
+            "scroll-margin-right" => Self::ScrollMarginRight,
+            "scroll-margin-bottom" => Self::ScrollMarginBottom,
+            "scroll-margin-left" => Self::ScrollMarginLeft,
+            "scroll-margin-inline" => Self::ScrollMarginInline,
+            "scroll-margin-inline-start" => Self::ScrollMarginInlineStart,
+            "scroll-margin-inline-end" => Self::ScrollMarginInlineEnd,
+            "scroll-margin-block" => Self::ScrollMarginBlock,
+            "scroll-margin-block-start" => Self::ScrollMarginBlockStart,
+            "scroll-margin-block-end" => Self::ScrollMarginBlockEnd,
             "inset" => Self::Inset,
             "top" => Self::Top,
             "right" => Self::Right,
@@ -589,6 +633,38 @@ impl Property {
     pub fn physical(&self, rtl: bool) -> Self {
         use Property::*;
         match self {
+            ScrollMarginInlineStart => {
+                if rtl {
+                    ScrollMarginRight
+                } else {
+                    ScrollMarginLeft
+                }
+            }
+            ScrollMarginInlineEnd => {
+                if rtl {
+                    ScrollMarginLeft
+                } else {
+                    ScrollMarginRight
+                }
+            }
+            ScrollMarginBlockStart => ScrollMarginTop,
+            ScrollMarginBlockEnd => ScrollMarginBottom,
+            ScrollPaddingInlineStart => {
+                if rtl {
+                    ScrollPaddingRight
+                } else {
+                    ScrollPaddingLeft
+                }
+            }
+            ScrollPaddingInlineEnd => {
+                if rtl {
+                    ScrollPaddingLeft
+                } else {
+                    ScrollPaddingRight
+                }
+            }
+            ScrollPaddingBlockStart => ScrollPaddingTop,
+            ScrollPaddingBlockEnd => ScrollPaddingBottom,
             MarginInlineStart => {
                 if rtl {
                     MarginRight
@@ -649,6 +725,22 @@ impl Property {
     pub fn longhands(&self) -> Vec<Self> {
         use Property::*;
         match self {
+            ScrollMargin => vec![
+                ScrollMarginTop,
+                ScrollMarginRight,
+                ScrollMarginBottom,
+                ScrollMarginLeft,
+            ],
+            ScrollMarginInline => vec![ScrollMarginInlineStart, ScrollMarginInlineEnd],
+            ScrollMarginBlock => vec![ScrollMarginBlockStart, ScrollMarginBlockEnd],
+            ScrollPadding => vec![
+                ScrollPaddingTop,
+                ScrollPaddingRight,
+                ScrollPaddingBottom,
+                ScrollPaddingLeft,
+            ],
+            ScrollPaddingInline => vec![ScrollPaddingInlineStart, ScrollPaddingInlineEnd],
+            ScrollPaddingBlock => vec![ScrollPaddingBlockStart, ScrollPaddingBlockEnd],
             MarginInline => vec![MarginInlineStart, MarginInlineEnd],
             MarginBlock => vec![MarginBlockStart, MarginBlockEnd],
             PaddingInline => vec![PaddingInlineStart, PaddingInlineEnd],
@@ -743,6 +835,12 @@ impl Property {
             Width | Height if matches!(v, Value::Calc { .. }) => true,
             Width | Height | MinWidth | MinHeight | FlexBasis => one_of("auto") || v.length(false),
             MaxWidth | MaxHeight => one_of("none") || v.length(false),
+            ScrollPaddingTop | ScrollPaddingRight | ScrollPaddingBottom | ScrollPaddingLeft => {
+                one_of("auto") || v.length(false)
+            }
+            ScrollMarginTop | ScrollMarginRight | ScrollMarginBottom | ScrollMarginLeft => {
+                v.length(true) && !v.has_percentage()
+            }
             MarginTop | MarginRight | MarginBottom | MarginLeft | Top | Right | Bottom | Left => {
                 one_of("auto") || v.length(true)
             }
@@ -1067,9 +1165,8 @@ impl Property {
                     vec![Value::List(xs)]
                 }
                 BoxShadow | TextShadow if values.len() > 1 => vec![Value::List(values.to_vec())],
-                Margin | Padding | Inset | BorderWidth | BorderStyle | BorderColor => {
-                    four_sides(values)?.into_iter().cloned().collect()
-                }
+                ScrollPadding | ScrollMargin | Margin | Padding | Inset | BorderWidth
+                | BorderStyle | BorderColor => four_sides(values)?.into_iter().cloned().collect(),
                 AspectRatio if !matches!(values,[v] if v.word()==Some("auto")) => {
                     let (auto, rest) = match values {
                         [a, rest @ ..] if a.word() == Some("auto") => (true, rest),
@@ -1117,8 +1214,9 @@ impl Property {
                         wrap.unwrap_or(Value::Word("nowrap".into())),
                     ]
                 }
-                MarginInline | MarginBlock | PaddingInline | PaddingBlock | InsetInline
-                | InsetBlock | Overflow | Gap => match values {
+                ScrollPaddingInline | ScrollPaddingBlock | ScrollMarginInline
+                | ScrollMarginBlock | MarginInline | MarginBlock | PaddingInline | PaddingBlock
+                | InsetInline | InsetBlock | Overflow | Gap => match values {
                     [a] => vec![a.clone(), a.clone()],
                     [a, b] => vec![a.clone(), b.clone()],
                     _ => return None,

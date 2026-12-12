@@ -37,6 +37,29 @@ impl LayoutTree<'_> {
         let (lines, line, index, start) = self.selection_frag(p)?;
         let f = &lines[line].fragments[index];
         let x = p.space.local(point)?.x as f32 - p.rect.x + f.x;
+        // A selection ending on the marker includes the elided logical text.
+        let row = &lines[line];
+        if let Some(e) = row.ellipsis.as_deref()
+            && let Some((mark, mx)) = &e.marker
+            && x >= *mx
+            && x < mx + mark.advance[0]
+            && let Some((key, _, _)) = p.fragment
+            && self
+                .placed
+                .iter()
+                .any(|b| b.fragment == Some((key, line, e.boundary)) && b.marker.is_some())
+            && let Some(Leaf::Text(para)) = self.tree.get_node_context(key)
+            && let Some((span, byte)) = row
+                .fragments
+                .iter()
+                .filter_map(|f| f.stops.last().map(|s| (f.span, s.0)))
+                .max_by_key(|s| s.1)
+        {
+            return Some(Endpoint {
+                id: para.sources[span].id,
+                byte: byte.saturating_sub(para.starts[span]),
+            });
+        }
         let byte = f
             .stops
             .iter()

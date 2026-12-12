@@ -176,15 +176,21 @@ impl StyleTimeline {
             !tracks.is_empty()
         });
     }
+    pub fn animates_transform(&self) -> bool {
+        self.tracks
+            .values()
+            .any(|t| t.contains_key(&Property::Transform))
+    }
     pub fn advance(&mut self, now: Duration) -> bool {
         let changed = !self.tracks.is_empty();
         self.begin_update(now);
         self.finish_update();
         changed
     }
-    pub fn establishes_context(&self, id: NodeId) -> bool {
+    pub fn establishes_context(&self, id: NodeId, transformable: bool) -> bool {
         self.tracks.get(&id).is_some_and(|t| {
-            t.contains_key(&Property::Transform) || t.contains_key(&Property::Opacity)
+            (transformable && t.contains_key(&Property::Transform))
+                || t.contains_key(&Property::Opacity)
         })
     }
     pub fn forget(&mut self, id: NodeId) {

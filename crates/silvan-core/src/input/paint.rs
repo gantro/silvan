@@ -1,5 +1,7 @@
 use super::*;
-use crate::paragraph::text_style;
+use crate::paragraph::{aligned_offset, text_options, text_style};
+use silvan_schema::css::Property as P;
+use silvan_text::paragraph::TextOptions;
 use silvan_text::{
     FontRegistry,
     paragraph::{ShapedParagraph, Span, TextStyle},
@@ -32,24 +34,57 @@ impl ControlColors {
 fn fill(out: &mut Vec<PaintCommand>, r: Rect, color: Color) {
     out.push(PaintCommand::FillRect(r, color));
 }
+// Text and artwork (e.g. the select arrow) can coexist on a single control.
+#[derive(Default)]
+pub(super) struct Labels(HashMap<(NodeId, bool), Label>);
+struct Label {
+    text: String,
+    metrics: TextStyle,
+    options: TextOptions,
+    paragraph: ShapedParagraph,
+}
+impl Labels {
+    pub(super) fn get(
+        &mut self,
+        key: (NodeId, bool),
+        fonts: &mut FontRegistry,
+        text: &str,
+        style: &TextStyle,
+        options: TextOptions,
+    ) -> Result<&ShapedParagraph, String> {
+        if !self
+            .0
+            .get(&key)
+            .is_some_and(|l| l.text == text && l.metrics == *style && l.options == options)
+        {
+            self.0.insert(
+                key,
+                Label {
+                    text: text.to_owned(),
+                    metrics: style.clone(),
+                    options,
+                    paragraph: ShapedParagraph::styled(
+                        fonts,
+                        &[Span { text, style }],
+                        &[options],
+                        false,
+                    )?,
+                },
+            );
+        }
+        Ok(&self.0[&key].paragraph)
+    }
+}
 fn label(
-    fonts: &mut FontRegistry,
-    text: &str,
-    style: &TextStyle,
+    para: &ShapedParagraph,
     area: Rect,
-    center: bool,
+    align: Option<&str>,
     color: Color,
     mode: TextRenderMode,
-) -> Result<Vec<PaintCommand>, String> {
-    let para = ShapedParagraph::new(fonts, &[Span { text, style }], false)?;
+) -> Vec<PaintCommand> {
     let mut commands = vec![];
     for line in para.layout(area.width, false, false) {
-        let x = area.x
-            + if center {
-                (area.width - line.width) / 2.
-            } else {
-                0.
-            };
+        let x = area.x + aligned_offset(align, line.rtl, (area.width - line.width).max(0.));
         let top = area.y + (area.height - line.height) / 2.;
         for f in line.fragments {
             if !f.blank {
@@ -62,11 +97,14 @@ fn label(
             }
         }
     }
-    Ok(commands)
+    commands
 }
 impl InputView<'_> {
     pub(super) fn rebuild_visuals(&mut self) -> Result<(), String> {
         let colors = ControlColors::for_scheme(self.layout.theme());
+        self.labels
+            .0
+            .retain(|(id, _), _| self.document.node(*id).is_some());
         self.visuals.clear();
         self.options.clear();
         for id in self.document.subtree(self.root) {
@@ -97,15 +135,20 @@ impl InputView<'_> {
                         let mark = if kind == Widget::Check { "✓" } else { "●" };
                         metrics.size = s;
                         metrics.line_height = s;
-                        out.extend(label(
+                        let para = self.labels.get(
+                            (id, true),
                             &mut self.layout.fonts(),
                             mark,
                             &metrics,
+                            TextOptions::default(),
+                        )?;
+                        out.extend(label(
+                            para,
                             Rect::new(x, y, s, s),
-                            true,
+                            Some("center"),
                             color,
                             self.mode,
-                        )?);
+                        ));
                     }
                 }
                 Widget::Range => {
@@ -138,26 +181,47 @@ impl InputView<'_> {
                         self.attr(id, "value").unwrap_or_default().to_owned()
                     };
                     let label = label.replace(['\r', '\n'], " ");
-                    out.extend(self::label(
+                    let mut area = self.layout.content_box(id, r);
+                    out.push(PaintCommand::PushClip(area));
+                    if kind == Widget::Select {
+                        let rtl = style.word(P::Direction) == Some("rtl");
+                        let slot = size.min(area.width);
+                        area.width -= slot;
+                        let x = if rtl { area.x } else { area.x + area.width };
+                        if rtl {
+                            area.x += slot;
+                        }
+                        let arrow = self.labels.get(
+                            (id, true),
+                            &mut self.layout.fonts(),
+                            "\u{25be}",
+                            &metrics,
+                            TextOptions::default(),
+                        )?;
+                        out.extend(self::label(
+                            arrow,
+                            Rect::new(x, area.y, slot, area.height),
+                            Some("center"),
+                            color,
+                            self.mode,
+                        ));
+                    }
+                    out.push(PaintCommand::PushClip(area));
+                    let para = self.labels.get(
+                        (id, false),
                         &mut self.layout.fonts(),
                         &label,
                         &metrics,
-                        Rect::new(r.x + 8., r.y, r.width - 16., r.height),
-                        false,
+                        text_options(style),
+                    )?;
+                    out.extend(self::label(
+                        para,
+                        area,
+                        style.word(P::TextAlign),
                         color,
                         self.mode,
-                    )?);
-                    if kind == Widget::Select {
-                        out.extend(self::label(
-                            &mut self.layout.fonts(),
-                            "▾",
-                            &metrics,
-                            Rect::new(r.x + r.width - size - 5., r.y, size, r.height),
-                            false,
-                            color,
-                            self.mode,
-                        )?);
-                    }
+                    ));
+                    out.extend([PaintCommand::PopClip, PaintCommand::PopClip]);
                 }
                 _ => {}
             }
@@ -205,15 +269,21 @@ impl InputView<'_> {
                 } else {
                     colors.ink
                 };
-                out.extend(label(
+                let style = self.layout.style(id).unwrap();
+                let para = self.labels.get(
+                    (opt, false),
                     &mut self.layout.fonts(),
                     &text,
                     &metrics,
-                    Rect::new(area.x + 8., area.y, area.width - 16., area.height),
-                    false,
+                    text_options(style),
+                )?;
+                out.extend(label(
+                    para,
+                    Rect::new(area.x + 8., area.y, (area.width - 16.).max(0.), area.height),
+                    style.word(P::TextAlign),
                     ink,
                     self.mode,
-                )?);
+                ));
                 out.push(PaintCommand::PopClip);
                 self.options.push((opt, area, out));
             }

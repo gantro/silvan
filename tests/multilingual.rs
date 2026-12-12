@@ -122,7 +122,7 @@ fn bidi_pointer_keyboard_ime_and_accessible_selection_agree() -> silvan::Result<
     for mode in [TextRenderMode::Raster, TextRenderMode::Slug] {
         for scale in [1., 2.] {
             let mut v = example::app(mode, 300)?
-                .stylesheet(css!("#draft,#preview{letter-spacing:1px;word-spacing:2px}"))
+                .stylesheet(css!("#draft,#preview{letter-spacing:1px;word-spacing:2px} #draft{padding:4px 3px 2px 14px;border-left:5px solid navy}"))
                 .mount(example::component)?;
             let draft = v.document.find_id(v.root, "draft").unwrap();
             v.focus_node(draft)?;

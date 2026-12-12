@@ -11,7 +11,10 @@ fn edge(style: Option<&str>) -> EdgeStyle {
 impl LayoutTree<'_> {
     pub(super) fn paint_edges(&self, p: &Placed, out: &mut Vec<PaintCommand>) {
         let n = &self.nodes[&p.id];
-        let b = self.tree.layout(n.key).unwrap().border;
+        let b = p
+            .insets
+            .as_ref()
+            .map_or_else(|| self.tree.layout(n.key).unwrap().border, |i| i.border);
         let widths = [b.top, b.right, b.bottom, b.left];
         if widths == [0.; 4] {
             return;

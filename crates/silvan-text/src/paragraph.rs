@@ -40,6 +40,8 @@ pub struct Span<'a> {
 }
 
 struct Piece {
+    first: bool,
+    last: bool,
     hard_break: bool,
     base: Level,
     span: usize,
@@ -54,6 +56,15 @@ struct Piece {
     line_height: f32,
 }
 impl Piece {
+    fn edges(&self, edges: &[[f32; 2]]) -> [f32; 2] {
+        let Some([start, end]) = edges.get(self.span) else {
+            return [0.; 2];
+        };
+        [
+            if self.first { *start } else { 0. },
+            if self.last { *end } else { 0. },
+        ]
+    }
     fn width_at(&self, x: f32) -> f32 {
         if self.tab_size > 0. {
             self.tab_size - x.rem_euclid(self.tab_size)
@@ -69,10 +80,22 @@ pub struct Fragment {
     pub x: f32,
     pub baseline: f32,
     pub stops: Vec<(usize, f32)>,
+    /// Logical boundaries of the source span (independent of bidi reordering).
+    pub first: bool,
+    pub last: bool,
     pub blank: bool,
     pub rtl: bool,
 }
+/// Paint-only replacement for the last visible fragment. Logical runs and
+/// caret stops stay intact for measurement, scrolling and selection.
+pub struct Ellipsis {
+    pub boundary: usize,
+    pub run: Arc<GlyphRun>,
+    pub x: f32,
+    pub marker: Option<(Arc<GlyphRun>, f32)>,
+}
 pub struct Line {
+    pub ellipsis: Option<Box<Ellipsis>>,
     /// First logical byte on this line, including empty lines.
     pub start: usize,
     pub fragments: Vec<Fragment>,
@@ -86,6 +109,7 @@ pub struct ShapedParagraph {
     len: usize,
     line_height: f32,
     ellipsis: Option<Arc<GlyphRun>>,
+    strut: Option<(f32, f32)>,
 }
 
 /// Distribute a ligature's advance among its extended graphemes. RTL offsets
@@ -234,6 +258,11 @@ impl ShapedParagraph {
                 &breaks,
             )?);
         }
+        for i in 0..pieces.len() {
+            let span = pieces[i].span;
+            pieces[i].first = i == 0 || pieces[i - 1].span != span;
+            pieces[i].last = i + 1 == pieces.len() || pieces[i + 1].span != span;
+        }
         let ellipsis = if ellipsize
             && let Some(span) = spans.first()
             && span.style.size > 0.
@@ -249,19 +278,69 @@ impl ShapedParagraph {
         };
         Ok(Self {
             pieces,
+            strut: None,
             len: text.len(),
             line_height: spans.first().map_or(0., |s| s.style.line_height),
             ellipsis,
         })
     }
 
+    /// Configure CSS inline formatting without reshaping on width changes.
+    pub fn configure_inline(
+        &mut self,
+        fonts: &mut FontRegistry,
+        parent: &TextStyle,
+        first: Option<&TextStyle>,
+        nowrap: impl Fn(usize) -> bool,
+    ) -> Result<(), String> {
+        if first != Some(parent) && !self.pieces.is_empty() {
+            let candidates = fonts.candidates(&parent.font);
+            let (face, _) = fonts.resolve(&candidates, &parent.font, " ");
+            let run = fonts
+                .instance(face, parent.font.weight)
+                .shape(" ", parent.size.max(0.01))?;
+            let above = if parent.size == 0. {
+                parent.line_height * 0.5
+            } else {
+                (parent.line_height + run.ascent - run.descent) * 0.5
+            };
+            self.strut = Some((above, parent.line_height - above));
+            self.line_height = parent.line_height;
+        }
+        for i in 0..self.pieces.len() {
+            let next = self.pieces.get(i + 1).is_some_and(|p| nowrap(p.span));
+            let p = &mut self.pieces[i];
+            if nowrap(p.span) {
+                if next && !p.hard_break {
+                    p.break_after = false;
+                }
+                p.emergency = EmergencyWrap::Normal;
+            }
+        }
+        Ok(())
+    }
+    /// Logical start/end advances for each span, resolved by the containing block.
+    pub fn inline_lines(&self, width: f32, edges: &[[f32; 2]], minimum: bool) -> Vec<Line> {
+        self.lines(width, true, false, minimum, edges)
+    }
     pub fn layout(&self, width: f32, wrap: bool, preserve_spaces: bool) -> Vec<Line> {
-        self.lines(width, wrap, preserve_spaces, false)
+        self.lines(width, wrap, preserve_spaces, false, &[])
     }
     pub fn min_content(&self, wrap: bool) -> Vec<Line> {
-        self.lines(0., wrap, false, true)
+        self.lines(0., wrap, false, true, &[])
     }
-    fn lines(&self, width: f32, wrap: bool, preserve_spaces: bool, min_content: bool) -> Vec<Line> {
+    fn lines(
+        &self,
+        width: f32,
+        wrap: bool,
+        preserve_spaces: bool,
+        min_content: bool,
+        edges: &[[f32; 2]],
+    ) -> Vec<Line> {
+        let advance = |p: &Piece, x: f32| {
+            let [start, end] = p.edges(edges);
+            start + p.width_at(x + start) + end
+        };
         let paint_limit = if min_content { f32::INFINITY } else { width };
         let mut lines = vec![];
         let mut start = 0;
@@ -275,7 +354,7 @@ impl ShapedParagraph {
             let group_extent = |start: f32| {
                 self.pieces[group..=i]
                     .iter()
-                    .fold(start, |x, p| x + p.width_at(x))
+                    .fold(start, |x, p| x + advance(p, x))
                     - start
             };
             let mut group_width = group_extent(used);
@@ -286,7 +365,7 @@ impl ShapedParagraph {
                 .map(|p| p.run.advance[0])
                 .sum();
             if wrap && group > start && used + group_width - trailing > width {
-                lines.push(self.line(start..group, paint_limit, preserve_spaces));
+                lines.push(self.line(start..group, paint_limit, preserve_spaces, edges));
                 start = group;
                 used = 0.;
                 group_width = group_extent(used);
@@ -300,19 +379,19 @@ impl ShapedParagraph {
             {
                 for j in group..=i {
                     let p = &self.pieces[j];
-                    if j > start && used + p.width_at(used) > width && !p.blank {
-                        lines.push(self.line(start..j, paint_limit, preserve_spaces));
+                    if j > start && used + advance(p, used) > width && !p.blank {
+                        lines.push(self.line(start..j, paint_limit, preserve_spaces, edges));
                         start = j;
                         used = 0.;
                     }
-                    used += p.width_at(used);
+                    used += advance(p, used);
                 }
             } else {
                 used += group_width;
             }
             group = i + 1;
             if self.pieces[i].hard_break {
-                lines.push(self.line(start..group, paint_limit, preserve_spaces));
+                lines.push(self.line(start..group, paint_limit, preserve_spaces, edges));
                 start = group;
                 used = 0.;
             }
@@ -320,12 +399,23 @@ impl ShapedParagraph {
         // A terminal preserved break ends the last CSS line. Editors also need
         // an empty line for the insertion point after that break.
         if preserve_spaces || start < self.pieces.len() || lines.is_empty() {
-            lines.push(self.line(start..self.pieces.len(), paint_limit, preserve_spaces));
+            lines.push(self.line(
+                start..self.pieces.len(),
+                paint_limit,
+                preserve_spaces,
+                edges,
+            ));
         }
         lines
     }
 
-    fn line(&self, range: Range<usize>, limit: f32, preserve_spaces: bool) -> Line {
+    fn line(
+        &self,
+        range: Range<usize>,
+        limit: f32,
+        preserve_spaces: bool,
+        edges: &[[f32; 2]],
+    ) -> Line {
         let pieces = &self.pieces[range];
         let start = pieces
             .first()
@@ -347,8 +437,13 @@ impl ShapedParagraph {
         {
             *level = base;
         }
-        let mut baseline = 0_f32;
-        let mut below = 0_f32;
+        // Negative half-leading is valid. Clamping either side to zero
+        // increases the line box for tight or zero line heights.
+        let (mut baseline, mut below) = self.strut.unwrap_or(if pieces.is_empty() {
+            (0., 0.)
+        } else {
+            (f32::NEG_INFINITY, f32::NEG_INFINITY)
+        });
         for p in pieces {
             let ascent = p.run.ascent + (p.line_height - p.run.ascent - p.run.descent) * 0.5;
             baseline = baseline.max(ascent);
@@ -358,6 +453,13 @@ impl ShapedParagraph {
         let mut fragments = vec![];
         for i in BidiInfo::reorder_visual(&levels) {
             let p = &pieces[i];
+            let [start_edge, end_edge] = p.edges(edges);
+            let (left, right) = if levels[i].is_rtl() {
+                (end_edge, start_edge)
+            } else {
+                (start_edge, end_edge)
+            };
+            x += left;
             let advance = p.width_at(x);
             let run = if p.tab_size > 0. {
                 let mut run = (*p.run).clone();
@@ -386,6 +488,8 @@ impl ShapedParagraph {
                 })
                 .collect();
             fragments.push(Fragment {
+                first: p.first,
+                last: p.last,
                 span: p.span,
                 run,
                 x,
@@ -394,9 +498,10 @@ impl ShapedParagraph {
                 blank: p.blank,
                 rtl: levels[i].is_rtl(),
             });
-            x += advance;
+            x += advance + right;
         }
         let mut line = Line {
+            ellipsis: None,
             start,
             fragments,
             width: x,
@@ -407,7 +512,7 @@ impl ShapedParagraph {
         if x > limit
             && let Some(mark) = &self.ellipsis
         {
-            line.truncate(limit, mark);
+            line.ellipsis = line.elide(limit, mark);
         }
         line
     }
@@ -504,6 +609,8 @@ fn shape_segment(
     let owner = |byte| boundaries.partition_point(|&end| end <= byte);
     let tab_width = run.advance[0] * 8.;
     let piece = |span, run, stops, break_after| Piece {
+        first: false,
+        last: false,
         hard_break,
         base,
         span,
@@ -572,60 +679,70 @@ fn shape_segment(
 }
 
 impl Line {
-    /// Keep complete visual glyph clusters at the inline end, then append the shaped marker.
-    fn truncate(&mut self, limit: f32, marker: &Arc<GlyphRun>) {
+    fn elide(&self, limit: f32, marker: &Arc<GlyphRun>) -> Option<Box<Ellipsis>> {
         let room = (limit - marker.advance[0]).max(0.);
-        let min = if self.rtl { self.width - room } else { 0. };
-        let max = if self.rtl { self.width } else { room };
-        let mut fragments = Vec::new();
-        let mut x = if self.rtl { marker.advance[0] } else { 0. };
-        for mut f in self.fragments.drain(..) {
-            let mut pen = f.x;
-            let mut kept = vec![];
-            let mut left = None;
-            for cluster in f.run.glyphs.chunk_by(|a, b| a.cluster == b.cluster) {
-                let width: f32 = cluster.iter().map(|g| g.advance[0]).sum();
-                if pen >= min && pen + width <= max {
-                    left.get_or_insert(pen);
-                    kept.extend_from_slice(cluster);
+        let mut boundary = None;
+        'outer: for n in 0..self.fragments.len() {
+            let i = if self.rtl {
+                self.fragments.len() - 1 - n
+            } else {
+                n
+            };
+            let f = &self.fragments[i];
+            let mut extent = 0.;
+            let mut count = 0;
+            let mut clusters = f.run.glyphs.chunk_by(|a, b| a.cluster == b.cluster);
+            while let Some(group) = if self.rtl {
+                clusters.next_back()
+            } else {
+                clusters.next()
+            } {
+                extent += group.iter().map(|g| g.advance[0]).sum::<f32>();
+                let used = if self.rtl {
+                    self.width - f.x - f.run.advance[0]
+                } else {
+                    f.x
+                } + extent;
+                // The first visual cluster is always painted, clipped by the scrollport.
+                if used > room && boundary.is_some() {
+                    break 'outer;
                 }
-                pen += width;
-            }
-            if let Some(left) = left {
-                let mut run = (*f.run).clone();
-                run.advance[0] = kept.iter().map(|g| g.advance[0]).sum();
-                for g in &mut kept {
-                    g.origin[0] -= left - f.x;
-                }
-                run.glyphs = kept;
-                f.stops
-                    .retain(|&(_, pos)| pos >= left && pos <= left + run.advance[0]);
-                for (_, pos) in &mut f.stops {
-                    *pos += x - left;
-                }
-                f.x = x;
-                x += run.advance[0];
-                f.run = Arc::new(run);
-                fragments.push(f);
+                count += group.len();
+                boundary = Some((i, count, extent, used));
             }
         }
-        if marker.advance[0] <= limit {
-            fragments.push(Fragment {
-                span: 0,
-                run: marker.clone(),
-                x: if self.rtl { 0. } else { x },
-                baseline: self.baseline,
-                stops: vec![],
-                blank: false,
-                rtl: self.rtl,
-            });
-            if !self.rtl {
-                x += marker.advance[0];
-            }
+        let (i, count, extent, used) = boundary?;
+        let f = &self.fragments[i];
+        let x = if self.rtl {
+            f.x + f.run.advance[0] - extent
         } else {
-            x = 0.;
-        }
-        self.fragments = fragments;
-        self.width = x;
+            f.x
+        };
+        let run = if count == f.run.glyphs.len() {
+            f.run.clone()
+        } else {
+            let mut run = (*f.run).clone();
+            if self.rtl {
+                run.glyphs.drain(..run.glyphs.len() - count);
+                for g in &mut run.glyphs {
+                    g.origin[0] -= x - f.x;
+                }
+            } else {
+                run.glyphs.truncate(count);
+            }
+            run.advance[0] = extent;
+            Arc::new(run)
+        };
+        let mx = if self.rtl {
+            x - marker.advance[0]
+        } else {
+            x + extent
+        };
+        Some(Box::new(Ellipsis {
+            boundary: i,
+            run,
+            x,
+            marker: (used < limit).then(|| (marker.clone(), mx)),
+        }))
     }
 }

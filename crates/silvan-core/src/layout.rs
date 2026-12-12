@@ -3,6 +3,7 @@ mod decoration;
 mod edges;
 mod engine;
 pub(crate) mod geometry;
+mod inline;
 mod scrolling;
 mod selection;
 mod shadows;
@@ -42,6 +43,8 @@ struct BoxNode {
     flows: Vec<tf::NodeId>,
     rows: Vec<tf::NodeId>,
     escapes: bool,
+    #[cfg(any(feature = "animations", feature = "canvas"))]
+    rendered: bool,
     style: ComputedStyle,
     inline: Option<(String, Vec<Declaration>)>,
     offset: [f32; 2],
@@ -56,9 +59,13 @@ enum Item {
     EndRow,
 }
 
+type PositionedRun = (Arc<silvan_schema::GlyphRun>, [f32; 2]);
 struct Placed {
     fragment: Option<(tf::NodeId, usize, usize)>,
-    glyph: Option<(Arc<silvan_schema::GlyphRun>, [f32; 2])>,
+    glyph: Option<PositionedRun>,
+    marker: Option<Box<PositionedRun>>,
+    inline_box: bool,
+    insets: Option<Box<inline::Insets>>,
     subtree_end: usize,
     id: NodeId,
     rect: Rect,
@@ -216,7 +223,7 @@ impl<'a> LayoutTree<'a> {
     pub(crate) fn local_bounds(&self, id: NodeId) -> Option<Rect> {
         union(self.placed.iter().filter(|p| p.id == id).map(|p| p.rect))
     }
-    fn content_box(&self, id: NodeId, rect: Rect) -> Rect {
+    pub(crate) fn content_box(&self, id: NodeId, rect: Rect) -> Rect {
         let layout = self.tree.layout(self.nodes[&id].key).unwrap();
         let (b, p) = (layout.border, layout.padding);
         Rect::new(
@@ -280,38 +287,94 @@ impl<'a> LayoutTree<'a> {
         self.fonts.borrow_mut()
     }
     pub(crate) fn reveal(&mut self, id: NodeId) {
-        let mut parent = self.nodes.get(&id).and_then(|n| n.parent);
+        self.reveal_target(id, None);
+    }
+    // Caret rectangles are relative to the editor, so they can be remapped
+    // after each inner scroll moves the editor in its outer scrollport.
+    pub(crate) fn reveal_target(&mut self, id: NodeId, caret: Option<Rect>) -> bool {
+        // Fixed content skips intervening scroll containers, just as in placement.
+        let scroll_parent = |tree: &Self, child: NodeId| {
+            let node = tree.nodes.get(&child)?;
+            if node.style.word(P::Position) != Some("fixed") {
+                return node.parent;
+            }
+            std::iter::successors(node.parent, |a| tree.nodes[a].parent)
+                .find(|a| matches!(tree.nodes[a].style.get(&P::Transform), Some(Value::List(_))))
+        };
+        let mut parent = scroll_parent(self, id);
+        let mut changed = false;
         while let Some(p) = parent {
-            if let Some(container) = self.placed.iter().find(|b| b.id == p)
+            if self.nodes[&p].limit != [0.; 2]
+                && let Some(container) = self.placed.iter().find(|b| b.id == p)
+                && let Some(port) = container.overflow
                 && let Some(rect) = union(self.placed.iter().filter(|b| b.id == id).map(|b| {
-                    geometry::mapped(b.rect, container.space.world.inverse() * b.space.world)
+                    let r = caret.map_or(b.rect, |c| {
+                        Rect::new(b.rect.x + c.x, b.rect.y + c.y, c.width, c.height)
+                    });
+                    geometry::mapped(r, container.space.world.inverse() * b.space.world)
                 }))
             {
-                let area = container
-                    .overflow
-                    .map_or(container.rect, |region| region.rect);
-                let delta = |x: f32, w: f32, a: f32, b: f32| {
-                    if x < a {
-                        x - a
+                let area = port.rect;
+                let pad = |side, basis| {
+                    self.nodes[&p]
+                        .style
+                        .get(&side)
+                        .map_or(0., |v| v.resolve_length(basis).max(0.))
+                };
+                let margin = |side| {
+                    self.nodes[&id]
+                        .style
+                        .get(&side)
+                        .map_or(0., |v| v.resolve_length(0.))
+                };
+                let delta = |x: f32, w: f32, a: f32, b: f32, [ps, pe, ms, me]: [P; 4]| {
+                    let lo = a + pad(ps, b);
+                    let hi = (a + b - pad(pe, b)).max(lo);
+                    let start = x - margin(ms);
+                    let end = (x + w + margin(me)).max(start);
+                    if start < lo {
+                        start - lo
                     } else {
-                        (x + w - a - b).max(0.)
+                        (end - hi).max(0.)
                     }
                 };
-                if self.consume(
-                    p,
-                    &mut [
-                        delta(rect.x, rect.width, area.x, area.width),
-                        delta(rect.y, rect.height, area.y, area.height),
-                    ],
-                ) {
+                let mut d = [
+                    delta(
+                        rect.x,
+                        rect.width,
+                        area.x,
+                        area.width,
+                        [
+                            P::ScrollPaddingLeft,
+                            P::ScrollPaddingRight,
+                            P::ScrollMarginLeft,
+                            P::ScrollMarginRight,
+                        ],
+                    ),
+                    delta(
+                        rect.y,
+                        rect.height,
+                        area.y,
+                        area.height,
+                        [
+                            P::ScrollPaddingTop,
+                            P::ScrollPaddingBottom,
+                            P::ScrollMarginTop,
+                            P::ScrollMarginBottom,
+                        ],
+                    ),
+                ];
+                if self.consume(p, &mut d) {
+                    changed = true;
                     self.place();
                 }
             }
             if self.modal == Some(p) || self.popup.is_some_and(|popup| popup.panel == p) {
                 break;
             }
-            parent = self.nodes[&p].parent;
+            parent = scroll_parent(self, p);
         }
+        changed
     }
     pub fn scroll_offset(&self, id: NodeId) -> Option<[f32; 2]> {
         Some(self.nodes.get(&id)?.offset)
@@ -381,8 +444,11 @@ impl<'a> LayoutTree<'a> {
     }
     #[cfg(any(feature = "animations", feature = "canvas"))]
     pub fn advance_animations_at(&mut self, now: std::time::Duration) -> bool {
+        let transforms = self.timeline.animates_transform();
         let changed = self.timeline.advance(now);
-        if changed {
+        if transforms {
+            self.layout_scrollbars(false);
+        } else if changed {
             self.place();
         }
         changed
@@ -475,30 +541,7 @@ impl<'a> LayoutTree<'a> {
                 )
                 .unwrap();
         }
-        let dirty = self.tree.dirty(self.canvas).unwrap();
-        if dirty {
-            self.layout_scrollbars(viewport);
-        }
-        for node in self.nodes.values_mut() {
-            let l = self.tree.layout(node.key).unwrap();
-            let overflow = self.tree.style(node.key).unwrap().overflow;
-            node.limit = [
-                if overflow.x.is_scroll_container() {
-                    l.scroll_width()
-                } else {
-                    0.
-                },
-                if overflow.y.is_scroll_container() {
-                    l.scroll_height()
-                } else {
-                    0.
-                },
-            ];
-            for (o, limit) in node.offset.iter_mut().zip(node.limit) {
-                *o = o.clamp(0., limit);
-            }
-        }
-        self.place();
+        let dirty = self.layout_scrollbars(self.tree.dirty(self.canvas).unwrap());
         self.update_selection(doc, root);
         Ok(dirty)
     }
@@ -514,8 +557,6 @@ impl<'a> LayoutTree<'a> {
     ) -> Result<(), String> {
         let dom = doc.node(id).unwrap();
         live.insert(id);
-        #[cfg(any(feature = "animations", feature = "canvas"))]
-        let mounted = self.nodes.contains_key(&id);
         let node = self.nodes.entry(id).or_insert_with(|| BoxNode {
             key: self.tree.new_leaf(tf::Style::default()).unwrap(),
             children: vec![],
@@ -523,6 +564,8 @@ impl<'a> LayoutTree<'a> {
             flows: vec![],
             rows: vec![],
             escapes: false,
+            #[cfg(any(feature = "animations", feature = "canvas"))]
+            rendered: false,
             style: ComputedStyle::default(),
             parent,
             inline: None,
@@ -544,16 +587,6 @@ impl<'a> LayoutTree<'a> {
         Counter::NodesVisited.add(1);
         Counter::NodesRestyled.add(1);
         let style = self.cascade.compute(doc, id, inherited, env, inline);
-        #[cfg(any(feature = "animations", feature = "canvas"))]
-        if mounted {
-            let size = self.tree.layout(node.key).unwrap().size;
-            self.timeline.resolve(
-                id,
-                &node.style,
-                &style,
-                Rect::new(0., 0., size.width, size.height),
-            );
-        }
         if parent.is_none() {
             env.rem = style.font_size();
         }
@@ -646,6 +679,23 @@ impl<'a> LayoutTree<'a> {
             }
         }
         env.rendered &= geometry.display != tf::Display::None;
+        #[cfg(any(feature = "animations", feature = "canvas"))]
+        {
+            // A transition needs two consecutive rendered styles. A retained
+            // node can outlive its box (including under a hidden ancestor).
+            if env.rendered && node.rendered {
+                let size = self.tree.layout(key).unwrap().size;
+                self.timeline.resolve(
+                    id,
+                    &node.style,
+                    &style,
+                    Rect::new(0., 0., size.width, size.height),
+                );
+            } else if node.rendered {
+                self.timeline.forget(id);
+            }
+            node.rendered = env.rendered;
+        }
         if style.word(P::Position) == Some("fixed") && parent.is_some() {
             self.project_fixed = true;
             self.fixed_keys.insert(key);
@@ -725,13 +775,20 @@ impl<'a> LayoutTree<'a> {
             out.push(Source {
                 id,
                 text: text.into(),
+                edges: vec![],
+                nowrap: matches!(
+                    self.nodes[&id].style.word(P::WhiteSpace),
+                    Some("nowrap" | "pre")
+                ),
                 style: text_style(&self.nodes[&id].style),
                 options: crate::paragraph::text_options(&self.nodes[&id].style),
             });
         } else {
+            let first = out.len();
             for &child in &self.nodes[&id].children {
                 self.collect_text(doc, child, out);
             }
+            self.inline_edges(id, &mut out[first..]);
         }
     }
     fn project(&mut self, doc: &Document, id: NodeId) -> Result<(), String> {
@@ -786,16 +843,20 @@ impl<'a> LayoutTree<'a> {
                 node.flows.push(key);
                 key
             };
-            let nowrap = matches!(node.style.word(P::WhiteSpace), Some("nowrap" | "pre"));
+            let parent_style = text_style(&node.style);
             let ellipsis = node.style.word(P::TextOverflow) == Some("ellipsis")
                 && matches!(
                     node.style.word(P::OverflowX),
                     Some("hidden" | "clip" | "auto" | "scroll")
                 );
-            if !matches!(self.tree.get_node_context(key),Some(Leaf::Text(p)) if p.sources==sources && p.nowrap==nowrap && p.ellipsis==ellipsis)
+            if !matches!(self.tree.get_node_context(key),Some(Leaf::Text(p)) if p.sources==sources && p.parent_style==parent_style && p.ellipsis==ellipsis)
             {
-                let paragraph =
-                    Paragraph::shape(&mut self.fonts.borrow_mut(), sources, nowrap, ellipsis)?;
+                let paragraph = Paragraph::shape(
+                    &mut self.fonts.borrow_mut(),
+                    sources,
+                    parent_style,
+                    ellipsis,
+                )?;
                 self.tree
                     .set_node_context(key, Some(Leaf::Text(paragraph)))
                     .unwrap();
@@ -927,6 +988,10 @@ impl<'a> LayoutTree<'a> {
         self.order.ranks.get(&id).copied()
     }
     fn place(&mut self) {
+        self.position_boxes();
+        self.order = stacking::Order::new(self, &self.placed);
+    }
+    fn position_boxes(&mut self) {
         let mut placed = std::mem::take(&mut self.placed);
         placed.clear();
         if let Some(root) = self.root
@@ -982,7 +1047,6 @@ impl<'a> LayoutTree<'a> {
                 &mut placed,
             );
         }
-        self.order = stacking::Order::new(self, &placed);
         self.placed = placed;
     }
     fn placed_ancestors<'b>(
@@ -1162,6 +1226,9 @@ impl<'a> LayoutTree<'a> {
             rect,
             fragment: None,
             glyph: None,
+            marker: None,
+            inline_box: false,
+            insets: None,
             subtree_end: 0,
             local,
             region,
@@ -1213,49 +1280,67 @@ impl<'a> LayoutTree<'a> {
         let mut y = origin[1] + layout.location.y;
         let align = self.nodes[&parent].style.word(P::TextAlign);
         for (line_index, line) in p.lines(width).iter().enumerate() {
-            let dx = crate::paragraph::aligned_offset(align, line.rtl, width - line.width);
+            let scroll = self.nodes[&parent].offset[0];
+            // Scrolling exposes the original run through the scrollport clip.
+            let elide = line.ellipsis.as_deref().filter(|_| scroll == 0.);
+            let dx = crate::paragraph::aligned_offset(align, line.rtl, width - line.width)
+                + if line.rtl && line.width > width {
+                    // Origin already subtracts the physical scroll offset. A
+                    // positive inline offset moves overflowing RTL text right.
+                    scroll + scroll.min(line.width - width)
+                } else {
+                    0.
+                };
+            let mut active = Vec::new();
             for (index, f) in line.fragments.iter().enumerate() {
                 let id = p.sources[f.span].id;
                 let x = origin[0] + layout.location.x + dx + f.x;
                 let rect = Rect::new(x, y, f.run.advance[0], line.height);
-                let mut ancestors = vec![];
-                let mut up = self.nodes[&id].parent;
-                while let Some(a) = up {
-                    if a == parent {
-                        break;
+                let rect = if self.nodes[&id].parent == Some(parent) {
+                    active.clear();
+                    rect
+                } else {
+                    self.inline_boxes(
+                        inline::FragmentBox {
+                            parent,
+                            space: parent_space,
+                            source: &p.sources[f.span],
+                            fragment: f,
+                            rect,
+                            width,
+                        },
+                        &mut active,
+                        out,
+                    )
+                };
+                let x = rect.x;
+                let baseline = rect.y + f.baseline;
+                let mut marker = None;
+                let glyph = match elide {
+                    Some(e) if index == e.boundary => {
+                        marker = e
+                            .marker
+                            .as_ref()
+                            .map(|(run, mx)| Box::new((run.clone(), [x - f.x + mx, baseline])));
+                        Some((e.run.clone(), [x - f.x + e.x, baseline]))
                     }
-                    ancestors.push(a);
-                    up = self.nodes[&a].parent;
-                }
-                let end = out.len() + ancestors.len() + 1;
-                let mut space = parent_space.clone();
-                for a in ancestors.into_iter().rev() {
-                    let style = &self.nodes[&a].style;
-                    let local = self.transform(a, rect);
-                    space = space.transformed(local);
-                    out.push(Placed {
-                        id: a,
-                        rect,
-                        local,
-                        space: space.clone(),
-                        region: Region::for_style(rect, style),
-                        overflow: None,
-                        fragment: None,
-                        glyph: None,
-                        subtree_end: end,
-                    });
-                }
+                    Some(e) if (index > e.boundary) != line.rtl => None,
+                    _ => (!f.blank || self.nodes[&id].style.decorated)
+                        .then(|| (f.run.clone(), [x, baseline])),
+                };
                 out.push(Placed {
                     id,
                     rect,
                     local: Affine::IDENTITY,
-                    space,
+                    inline_box: false,
+                    insets: None,
+                    space: parent_space.clone(),
                     region: Region::new(rect, 0.),
                     overflow: None,
                     fragment: Some((key, line_index, index)),
-                    glyph: (!f.blank || self.nodes[&id].style.decorated)
-                        .then_some((f.run.clone(), [x, y + f.baseline])),
-                    subtree_end: end,
+                    glyph,
+                    marker,
+                    subtree_end: out.len() + 1,
                 });
             }
             y += line.height;
@@ -1488,7 +1573,7 @@ impl<'a> LayoutTree<'a> {
                 None => {}
             }
             self.paint_selection(p, &mut commands);
-            if let Some((run, baseline)) = &p.glyph {
+            if p.glyph.is_some() {
                 if rank >= shadows_through && node.style.get(&P::TextShadow).is_some() {
                     let siblings = self.order.steps[rank..].iter().map_while(|s| match *s {
                         stacking::Step::Paint(i) if self.placed[i].id == p.id => {
@@ -1499,18 +1584,22 @@ impl<'a> LayoutTree<'a> {
                     shadows_through = rank + siblings.clone().count();
                     self.paint_text_shadows(
                         p.id,
-                        siblings.filter_map(|s| s.glyph.as_ref().map(|(r, b)| (r, *b))),
+                        siblings
+                            .flat_map(|s| s.glyph.iter().chain(s.marker.as_deref()))
+                            .map(|(r, b)| (r, *b)),
                         mode,
                         &mut commands,
                     );
                 }
-                self.paint_decoration(p.id, run, *baseline, &mut commands);
-                commands.push(PaintCommand::DrawGlyphRun {
-                    run: run.clone(),
-                    baseline: *baseline,
-                    color: self.paint_color(p.id),
-                    mode,
-                });
+                for (run, baseline) in p.glyph.iter().chain(p.marker.as_deref()) {
+                    self.paint_decoration(p.id, run, *baseline, &mut commands);
+                    commands.push(PaintCommand::DrawGlyphRun {
+                        run: run.clone(),
+                        baseline: *baseline,
+                        color: self.paint_color(p.id),
+                        mode,
+                    });
+                }
             }
             paint(p.id, rect, &mut commands);
             if p.region.radius > 0. && p.overflow != Some(p.region) {

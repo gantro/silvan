@@ -420,7 +420,9 @@ fn changing_input_type_releases_editor_state_and_popup_escape_restores_selection
 fn offscreen_selection_paints_at_the_same_scaled_bounds_as_input()
 -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     use silvan::{Color, OffscreenRenderer};
-    let mut v = view(html! {<main><input id="field" value="    "/></main>});
+    let mut v = view(
+        html! {<main><input id="field" value="    " style="padding-inline-start:23px;border-left:6px solid navy"/></main>},
+    );
     let field = id(&v, "field");
     v.focus_node(field)?;
     let clear = Color([255; 4]);
@@ -440,7 +442,9 @@ fn offscreen_selection_paints_at_the_same_scaled_bounds_as_input()
     let after = gpu.render(640, 480, 2.)?;
     let r = v.layout.bounds(field).unwrap();
     let at = |x: f32, y: f32| 4 * ((2. * y) as usize * 640 + (2. * x) as usize);
-    let inside = at(r.x + 12., r.y + r.height / 2.);
+    let inside = at(r.x + 32., r.y + r.height / 2.);
+    let padding = at(r.x + 12., r.y + r.height / 2.);
+    assert_eq!(after[padding..padding + 4], before[padding..padding + 4]);
     let outside = at(r.x + 12., r.y + r.height + 2.);
     assert_eq!(before[inside..inside + 4], [255; 4]);
     assert_eq!(after[inside..inside + 4], [155, 201, 225, 255]);
@@ -817,4 +821,239 @@ fn caret_color_and_user_select_preserve_mutable_editor_selection() {
     pointer(&mut v, Pointer::Mouse, PointerPhase::Down, p);
     pointer(&mut v, Pointer::Mouse, PointerPhase::Up, p);
     assert_eq!(v.editor(atomic).unwrap().selected_text(), "world");
+}
+
+#[test]
+fn editor_content_box_controls_glyphs_caret_and_pointer_mapping() {
+    let mut v = view(html! {<main>
+        <input id="a" value="abc" style="width:160px;height:50px;padding:9px 2px 1px 24px;border-left:12px solid red"/>
+        <textarea id="b" style="width:160px;height:50px;direction:rtl;padding-inline-start:35px;padding-top:8px"/>
+        <input id="c" value="abc"/>
+    </main>});
+    key(&mut v, "Tab");
+    key(&mut v, "Home");
+    let r = v.ime_area().unwrap();
+    assert_eq!(r.x, 36.);
+    assert!((r.y + r.height / 2. - 29.).abs() < 0.01);
+    key(&mut v, "End");
+    for phase in [PointerPhase::Down, PointerPhase::Up] {
+        pointer(&mut v, Pointer::Mouse, phase, [r.x + 0.25, r.y + 4.]);
+    }
+    assert_eq!(v.editor(id(&v, "a")).unwrap().caret(), 0);
+    assert_eq!(v.ime_area(), Some(r));
+    key(&mut v, "Tab");
+    let rtl = v.ime_area().unwrap();
+    assert_eq!(rtl.y, 59.);
+    assert!((rtl.x + rtl.width - 124.).abs() < 0.01);
+    key(&mut v, "Tab");
+    key(&mut v, "Home");
+    assert_eq!(v.ime_area().unwrap().x, 7.);
+}
+
+#[test]
+fn unthemed_controls_use_author_content_and_label_alignment() {
+    use silvan::{Color, PaintCommand};
+    let mut doc = Document::new();
+    let root = doc.mount(html! {<main>
+        <input placeholder="abc"/><input type="button" value="abc"/>
+        <select><option selected="">"abc"</option></select>
+    </main>});
+    let sheet = css!(
+        "input,select{box-sizing:border-box;width:160px;height:40px;padding-right:20px;text-align:right}"
+    );
+    let font = Font::from_bytes(
+        include_bytes!("../assets/fonts/InterVariable.ttf").to_vec(),
+        0,
+    )
+    .unwrap();
+    let mut v = InputView::new(
+        doc,
+        root,
+        LayoutTree::new(Cascade::new(&[], &[sheet]), font),
+        [200., 150.],
+        TextRenderMode::Raster,
+    )
+    .unwrap();
+    let ends = v
+        .scene(Color([0; 4]))
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            PaintCommand::DrawGlyphRun { run, baseline, .. } if run.glyphs.len() == 3 => {
+                Some(baseline[0] + run.advance[0])
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(ends, [140., 140., 124.]);
+    key(&mut v, "Tab");
+    assert_eq!(v.ime_area().unwrap().x, 138.5);
+}
+
+#[test]
+fn ellipsis_preserves_scroll_hit_selection_and_narrow_first_cluster() {
+    use silvan::{Color, PaintCommand};
+    let mut v = view(html! {<main>
+        <p id="clip" style="width:64px;white-space:nowrap;overflow:auto">"Supercalifragilisticexpialidocious"</p>
+        <p id="cut" style="width:64px;white-space:nowrap;overflow:auto;text-overflow:ellipsis">"Supercalifragilisticexpialidocious"</p>
+        <p id="tiny" style="width:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">"Super"</p>
+        <p id="rtl" style="width:64px;direction:rtl;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">"Supercalifragilisticexpialidocious"</p>
+    </main>});
+    let [clip, cut, tiny, rtl] = ["clip", "cut", "tiny", "rtl"].map(|n| id(&v, n));
+    let range = v.layout.scroll_limit(clip).unwrap();
+    assert!(range[0] > 180.);
+    assert_eq!(v.layout.scroll_limit(cut), Some(range));
+    let runs = |v: &InputView<'_>, id| {
+        let r = v.layout.bounds(id).unwrap();
+        v.scene(Color([0; 4]))
+            .commands
+            .iter()
+            .filter_map(|c| match c {
+                PaintCommand::DrawGlyphRun { baseline, run, .. }
+                    if baseline[1] >= r.y && baseline[1] < r.y + r.height =>
+                {
+                    Some((baseline[0], run.advance[0], run.glyphs.len()))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(runs(&v, tiny)[0].2, 1);
+    let before = runs(&v, cut);
+    assert_eq!(before.len(), 2);
+    let y = v.layout.bounds(cut).unwrap().y + 8.;
+    let end = [before[1].0 + 2., y];
+    assert_eq!(v.layout.hit_test(end), v.layout.hit_test([1., y]));
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Down, [0.1, y]);
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Move, end);
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Up, end);
+    key_event(
+        &mut v,
+        "c",
+        true,
+        Modifiers {
+            shortcut: true,
+            ..Default::default()
+        },
+        None,
+    );
+    assert_eq!(
+        v.pending_clipboard_text(),
+        Some("Supercalifragilisticexpialidocious")
+    );
+    assert!(v.layout.scroll_to(cut, range));
+    let after = runs(&v, cut);
+    assert_eq!(after.len(), 1);
+    assert!((after[0].0 + after[0].1 - 64.).abs() < 0.05);
+    v.layout.scroll_to(cut, [0.; 2]);
+    assert_eq!(runs(&v, cut), before);
+    let reversed = runs(&v, rtl);
+    assert!(
+        reversed[1].0 >= 0. && reversed[1].0 < reversed[0].0,
+        "{reversed:?}"
+    );
+    assert!(v.layout.scroll_to(rtl, range));
+    assert!(runs(&v, rtl)[0].0.abs() < 0.05);
+}
+
+#[test]
+fn focus_reveals_translated_button_and_reserves_classic_gutter() {
+    let mut v = view(
+        html! {<main><section id="port" style="width:100px;height:50px;overflow:auto">
+            <button id="target" style="width:40px;height:45px;padding:0;transform:translateX(120px)"/>
+        </section></main>},
+    );
+    v.layout.set_scrollbar_metrics(10., false);
+    v.handle(InputEvent::Resize([321., 240.])).unwrap();
+    key(&mut v, "Tab");
+    let port = id(&v, "port");
+    assert_eq!(v.layout.scroll_limit(port), Some([70., 5.]));
+    assert_eq!(v.layout.scroll_offset(port), Some([70., 5.]));
+    assert_eq!(v.layout.hit_test([65., 20.]), Some(id(&v, "target")));
+}
+
+#[test]
+fn scroll_clearance_keeps_tab_focus_below_a_sticky_header() {
+    let mut v = view(
+        html! {<main><section id="port" style="width:100px;height:50px;overflow:auto;scroll-padding:48% 0 0">
+            <header style="height:24px;position:sticky;top:0;z-index:1"/>
+            <button id="field" style="height:18px;padding:0;width:80px"/>
+            <div style="height:140px"/><button id="last" style="height:18px;padding:0;width:80px"/>
+        </section></main>},
+    );
+    let port = id(&v, "port");
+    let field = id(&v, "field");
+    v.layout.scroll_to(port, [0., 50.]);
+    key(&mut v, "Tab");
+    assert_eq!(v.focused(), Some(field));
+    assert_eq!(v.layout.scroll_offset(port), Some([0., 0.]));
+    assert_eq!(v.layout.hit_test([5., 29.]), Some(field));
+    key(&mut v, "Tab");
+    assert_eq!(v.layout.scroll_offset(port), v.layout.scroll_limit(port));
+    key_event(
+        &mut v,
+        "Tab",
+        true,
+        Modifiers {
+            shift: true,
+            ..Default::default()
+        },
+        None,
+    );
+    assert_eq!(v.layout.bounds(field).unwrap().y, 24.);
+    v.handle(InputEvent::Scroll {
+        position: [30., 30.],
+        delta: [0., 10.],
+    })
+    .unwrap();
+    assert_eq!(v.layout.scroll_offset(port).unwrap()[1], 10.);
+}
+
+#[test]
+fn nested_scroll_margin_and_caret_reveal_use_each_scrollport() {
+    let mut v = view(
+        html! {<main><section id="outer" style="width:180px;height:80px;overflow:hidden;scroll-padding-bottom:10px">
+            <div style="height:110px"/>
+            <section id="inner" style="width:140px;height:60px;overflow:auto;scroll-padding-block:8px">
+                <div style="height:90px"/>
+                <input id="field" value="abc" style="height:32px;width:100px;scroll-margin-block:4px"/>
+                <div style="height:90px"/>
+            </section><div style="height:60px"/>
+        </section></main>},
+    );
+    key(&mut v, "Tab");
+    assert_eq!(v.layout.scroll_offset(id(&v, "inner")).unwrap()[1], 74.);
+    assert_eq!(v.layout.scroll_offset(id(&v, "outer")).unwrap()[1], 92.);
+    let inner = id(&v, "inner");
+    v.layout.scroll_to(inner, [0., 120.]);
+    key(&mut v, "Home");
+    assert!((v.ime_area().unwrap().y - v.layout.bounds(inner).unwrap().y - 12.).abs() < 0.05);
+}
+
+#[test]
+fn relative_padded_inline_selection_uses_painted_coordinates() {
+    let mut v = view(
+        html! {<main><p><span id="link" style="padding:0 12px;position:relative;left:32px;top:12px">"click me"</span></p></main>},
+    );
+    let r = v.layout.bounds(id(&v, "link")).unwrap();
+    let a = [r.x + 12.1, r.y + 8.];
+    let b = [r.x + r.width - 12.1, r.y + 8.];
+    for (phase, pos) in [
+        (PointerPhase::Down, a),
+        (PointerPhase::Move, b),
+        (PointerPhase::Up, b),
+    ] {
+        pointer(&mut v, Pointer::Mouse, phase, pos);
+    }
+    key_event(
+        &mut v,
+        "c",
+        true,
+        Modifiers {
+            shortcut: true,
+            ..Default::default()
+        },
+        None,
+    );
+    assert_eq!(v.pending_clipboard_text(), Some("click me"));
 }

@@ -81,16 +81,36 @@ pub(crate) fn text_style(s: &ComputedStyle) -> TextStyle {
 }
 
 #[derive(PartialEq)]
+pub(crate) struct InlineEdge {
+    pub id: NodeId,
+    pub end: bool,
+    pub margin: Option<Value>,
+    pub padding: Option<Value>,
+    pub border: f32,
+}
+impl InlineEdge {
+    pub fn padding(&self, w: f32) -> f32 {
+        self.padding
+            .as_ref()
+            .map_or(0., |v| v.resolve_length(w).max(0.))
+    }
+    pub fn advance(&self, w: f32) -> f32 {
+        self.margin.as_ref().map_or(0., |v| v.resolve_length(w)) + self.padding(w) + self.border
+    }
+}
+#[derive(PartialEq)]
 pub(crate) struct Source {
     pub id: NodeId,
     pub text: String,
     pub style: TextStyle,
     pub options: silvan_text::paragraph::TextOptions,
+    pub edges: Vec<InlineEdge>,
+    pub nowrap: bool,
 }
 pub(crate) struct Paragraph {
     pub starts: Vec<usize>,
     pub sources: Vec<Source>,
-    pub nowrap: bool,
+    pub parent_style: TextStyle,
     pub ellipsis: bool,
     shaped: ShapedParagraph,
     layouts: RefCell<Vec<(u32, Rc<[Line]>)>>,
@@ -132,7 +152,7 @@ impl Paragraph {
     pub fn shape(
         fonts: &mut FontRegistry,
         sources: Vec<Source>,
-        nowrap: bool,
+        parent_style: TextStyle,
         ellipsis: bool,
     ) -> Result<Self, String> {
         let normalized = Self::normalize(&sources);
@@ -149,15 +169,35 @@ impl Paragraph {
             })
             .collect();
         let options: Vec<_> = sources.iter().map(|s| s.options).collect();
-        let shaped = ShapedParagraph::styled(fonts, &spans, &options, ellipsis)?;
+        let mut shaped = ShapedParagraph::styled(fonts, &spans, &options, ellipsis)?;
+        shaped.configure_inline(
+            fonts,
+            &parent_style,
+            sources.first().map(|s| &s.style),
+            |i| sources[i].nowrap,
+        )?;
         Ok(Self {
             starts,
             sources,
-            nowrap,
+            parent_style,
             ellipsis,
             shaped,
             layouts: Default::default(),
         })
+    }
+    fn inline_lines(&self, width: f32, minimum: bool) -> Rc<[Line]> {
+        let mut edges = Vec::new();
+        if self.sources.iter().any(|s| !s.edges.is_empty()) {
+            let basis = if width.is_finite() { width } else { 0. };
+            for s in &self.sources {
+                let mut advances = [0., 0.];
+                for e in &s.edges {
+                    advances[usize::from(e.end)] += e.advance(basis);
+                }
+                edges.push(advances);
+            }
+        }
+        self.shaped.inline_lines(width, &edges, minimum).into()
     }
     pub fn lines(&self, width: f32) -> Rc<[Line]> {
         // Taffy normally asks for min-content, max-content and the final width.
@@ -165,7 +205,7 @@ impl Paragraph {
         if let Some((_, lines)) = layouts.iter().find(|(w, _)| *w == width.to_bits()) {
             return lines.clone();
         }
-        let lines: Rc<[Line]> = self.shaped.layout(width, !self.nowrap, false).into();
+        let lines: Rc<[Line]> = self.inline_lines(width, false);
         if layouts.len() == 3 {
             layouts.remove(0);
         }
@@ -179,7 +219,7 @@ impl Paragraph {
             AvailableSpace::MaxContent => f32::INFINITY,
         });
         let lines = if known.width.is_none() && available.width == AvailableSpace::MinContent {
-            self.shaped.min_content(!self.nowrap).into()
+            self.inline_lines(0., true)
         } else {
             self.lines(width)
         };

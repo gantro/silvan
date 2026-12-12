@@ -85,6 +85,20 @@ The same 100,000-row list scrolls in a 360 × 400 logical-pixel viewport at 1× 
 
 All reference release budgets passed. Update style/layout measured 0.056 ms p95 and update paint measured 0.0026 ms p95. Static first paint took 527 ms. The P1 flat-list control measured 1.27 ms through readback in its original run. At 1.5×, the cold and warm editor color edits each visited 1,000 nodes, recomputed 999 styles, shaped zero paragraphs, ran zero layouts and presented one editor frame. The native idle probe submitted zero frames. [P1 comparison](results/css-p1-windows-dx12.json) · [Release budgets](budgets.json)
 
+## CSS P3 reference run
+
+The Windows 11 DX12 reference run used a Ryzen 5 5600X, RTX 4060 and the [P2 list workloads](#css-p2-reference-run) at 1×. Each kept 52 live nodes out of 100,000 rows. The table shows p95 across 32 frames on a retained renderer, with draw calls for the final frame. [Machine, metrics and editor cache states](results/css-p3-windows-dx12.json)
+
+| Rows | Paint | GPU preparation | GPU draw | Scroll through readback | Draw calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Flat | 0.019 ms | 0.092 ms | 0.003 ms | 2.10 ms | 1 |
+| P1 styles | 0.058 ms | 0.109 ms | 0.070 ms | 2.62 ms | 80 |
+| P2 shadowed cards | 0.056 ms | 0.092 ms | 0.469 ms | 3.28 ms | 102 |
+
+All configured [budgets](budgets.json) passed. Style/layout updates measured 0.027 ms p95 and update paint measured 0.0013 ms. Draw counts match P2. Flat and shadowed readback times increased from 1.16 and 2.47 ms in the historical P2 run. A preliminary run overlapping other builds measured 17.24 ms for P1 styles. The recorded run above was repeated after the builds finished. These end-to-end timings include synchronous GPU readback and vary with system load.
+
+At 1.5×, both the cold and warm editor color edits visited 1,000 nodes and recomputed 999 styles. Each presented one editor frame with zero paragraphs shaped, layout passes or preview frames. The two-window idle probe submitted zero frames.
+
 ## Recorded results
 
 | Reference workload | Observed | Budget |
