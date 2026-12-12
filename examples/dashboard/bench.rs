@@ -1,4 +1,6 @@
 //! Drive the mounted view with real pointer events, on a retained headless device.
+#[path = "../../benchmarks/suite/readback.rs"]
+mod readback;
 use super::{Dashboard, PAPER, SIZE, chart, model};
 use silvan::{InputEvent, OffscreenRenderer, Pointer, PointerPhase, Result};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -33,6 +35,7 @@ fn p95(name: &str, mut values: Vec<f64>) {
 
 #[derive(Default)]
 struct Samples {
+    readbacks: readback::Readbacks,
     input: Vec<f64>,
     paint: Vec<f64>,
     prepare: Vec<f64>,
@@ -72,6 +75,7 @@ fn replay(d: &mut Dashboard, gpu: &mut OffscreenRenderer) -> Result<Samples> {
             samples.prepare.push(ms(prepare));
             std::hint::black_box(gpu.render(SIZE[0], SIZE[1], 1.)?);
             samples.frame.push(ms(start));
+            samples.readbacks.record(gpu);
             samples
                 .encode
                 .push(gpu.last_frame.encode_time.as_secs_f64() * 1000.);
@@ -144,6 +148,7 @@ pub fn run(mut d: Dashboard) -> Result<()> {
         (gpu.glyph_cache_stats().upload_bytes - before.upload_bytes) as f64,
     );
     metric("draw_calls", gpu.last_frame.draw_calls.into());
+    samples.readbacks.report(metric);
     p95("input_p95_ms", samples.input);
     p95("paint_p95_ms", samples.paint);
     p95("prepare_p95_ms", samples.prepare);

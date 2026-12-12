@@ -26,6 +26,8 @@
     "list.retained_heap_bytes": 2097152,
     "static.geometry_upload_bytes": 1048576,
     "canvas.draw_calls": 32,
+    "dashboard.instance_write_calls": 64,
+    "dashboard.warm_instance_bytes": 702218,
     "text.*.*.warm_upload_bytes": 0,
     "text.raster.*.resident_bytes": 4194304,
     "text.slug.*.resident_bytes": 8388608,
@@ -36,6 +38,7 @@
     "static.slug_uploads": 100,
     "windows.producer_devices": 1,
     "dashboard.warm_frames": 64,
+    "dashboard.warm_restyles": 0,
     "dashboard.warm_surface_passes": 96,
     "dashboard.warm_instance_allocations": 0,
     "dashboard.warm_glyph_and_path_bytes": 0

@@ -1,6 +1,7 @@
 mod heap;
 #[cfg(feature = "devtools")]
 mod qualify;
+mod readback;
 mod rendering;
 mod table;
 use silvan::{
@@ -100,6 +101,7 @@ fn list(name: &str, sheet: &'static silvan::Stylesheet) -> Result {
     metric(&format!("{name}.retained_heap_bytes"), peak_bytes as f64);
     let mut gpu = silvan::OffscreenRenderer::profiled(&view.scene(CLEAR))?;
     let mut frames = vec![];
+    let mut readbacks = readback::Readbacks::default();
     let (mut paint, mut prepare, mut draw) = (vec![], vec![], vec![]);
     for _ in 0..32 {
         let start = Instant::now();
@@ -115,11 +117,13 @@ fn list(name: &str, sheet: &'static silvan::Stylesheet) -> Result {
         prepare.push(ms(prepare_start));
         black_box(gpu.render(360, 400, 1.)?);
         frames.push(ms(start));
+        readbacks.record(&gpu);
         if let Some(time) = gpu.last_frame.gpu_time {
             draw.push(time.as_secs_f64() * 1000.);
         }
     }
     metric(&format!("{name}.scroll_readback_p95_ms"), p95(frames));
+    readbacks.report(|key, value| metric(&format!("{name}.{key}"), value));
     metric(&format!("{name}.paint_p95_ms"), p95(paint));
     metric(&format!("{name}.prepare_p95_ms"), p95(prepare));
     metric(

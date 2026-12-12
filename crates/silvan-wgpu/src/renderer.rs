@@ -8,6 +8,7 @@ use wgpu::util::{DeviceExt, TextureDataOrder};
 
 use crate::{ExternalTextures, RenderError};
 use silvan_schema::canvas::ExternalTextureId;
+mod instances;
 mod prepare;
 
 pub(crate) const SRGB: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -81,6 +82,10 @@ pub(crate) struct PreparedScene {
     surfaces: Vec<ExternalTextureId>,
     clear: wgpu::Color,
     instances: wgpu::Buffer,
+    // Exact initialized prefix of this scene's GPU buffer, including any
+    // inactive tail left by a shorter frame. Bindings are tracked separately.
+    instance_data: Vec<Instance>,
+    pending: Option<Vec<Instance>>,
     segments: Vec<Segment>,
     depth: usize,
     pub scale: f32,
@@ -92,6 +97,12 @@ pub(crate) struct PreparedScene {
 type GradientKey = (bool, Vec<(u32, [u8; 4])>);
 
 pub(crate) struct Renderer {
+    #[cfg(feature = "headless")]
+    profiling: bool,
+    #[cfg(feature = "headless")]
+    pub upload: crate::InstanceUpload,
+    staging: wgpu::util::StagingBelt,
+    changed: Vec<Range<usize>>,
     instance_scratch: Vec<Instance>,
     #[cfg(all(feature = "raster-text", feature = "slug"))]
     auto_slug_max_ppem: Option<f32>,
@@ -277,7 +288,9 @@ impl Renderer {
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
                 label: Some("Silvan renderer"),
                 required_features: if profiling {
-                    adapter.features() & wgpu::Features::TIMESTAMP_QUERY
+                    adapter.features()
+                        & (wgpu::Features::TIMESTAMP_QUERY
+                            | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS)
                 } else {
                     wgpu::Features::empty()
                 },
@@ -373,6 +386,12 @@ impl Renderer {
         );
         let external = textures.bind(&device, &queue, &texture_layout)?;
         Ok(Self {
+            #[cfg(feature = "headless")]
+            profiling,
+            #[cfg(feature = "headless")]
+            upload: Default::default(),
+            staging: wgpu::util::StagingBelt::new(device.clone(), instances::CHUNK_SIZE),
+            changed: Vec::new(),
             instance_scratch: Vec::new(),
             // Largest measured size within the warm GPU budget in the rotated
             // 10,000-glyph workload. Other backends await native qualification.
@@ -433,9 +452,15 @@ impl Renderer {
             return Err("scale factor must be positive and finite".into());
         }
         if scene.scale != scale
-            && let Some(source) = &scene.raster_source
+            && let Some(source) = scene.raster_source.take()
         {
-            *scene = self.prepare(source, scale, Some(scene))?;
+            match self.prepare(&source, scale, Some(scene)) {
+                Ok(new) => *scene = new,
+                Err(error) => {
+                    scene.raster_source = Some(source);
+                    return Err(error);
+                }
+            }
         }
         scene.scale = scale;
         Ok(())
@@ -472,7 +497,7 @@ impl Renderer {
     }
     pub fn encode(
         &mut self,
-        scene: &PreparedScene,
+        scene: &mut PreparedScene,
         encoder: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,
         size: [u32; 2],
@@ -489,6 +514,7 @@ impl Renderer {
             0.,
         ];
         self.layer_targets(size, scene.depth)?;
+        self.upload_instances(scene, encoder);
         for id in &scene.surfaces {
             self.external
                 .get_mut(id)

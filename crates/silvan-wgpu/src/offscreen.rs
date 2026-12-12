@@ -1,4 +1,7 @@
-use std::sync::mpsc;
+use std::{
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 
 use crate::{
     DisplayList, RenderError,
@@ -11,6 +14,8 @@ pub struct OffscreenRenderer {
     scene: PreparedScene,
     adapter: wgpu::AdapterInfo,
     timer: Option<(wgpu::QuerySet, wgpu::Buffer)>,
+    profiling: bool,
+    readback: Option<ReadbackProfile>,
     target: Option<ReadbackTarget>,
     pub last_frame: FrameProfile,
 }
@@ -27,6 +32,45 @@ pub struct FrameProfile {
     /// Time between first and last render pass on timestamp-capable adapters.
     pub gpu_time: Option<std::time::Duration>,
     pub encode_time: std::time::Duration,
+}
+
+/// Instance buffer work for the last encoded frame.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct InstanceUpload {
+    /// Bytes of pending instance records considered for this draw.
+    pub payload_bytes: u64,
+    /// Actual bytes sent, excluding unchanged records.
+    pub written_bytes: u64,
+    /// Direct queue writes plus contiguous staging allocations.
+    pub write_calls: u64,
+    /// Separate runs of changed instances at their original buffer offsets.
+    pub changed_ranges: u64,
+    /// CPU comparison and transfer recording on profiled renderers.
+    pub cpu_time: Option<Duration>,
+}
+
+/// Disjoint CPU intervals following scene encoding. GPU work overlaps these intervals.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ReadbackProfile {
+    /// Recording copies and query resolves, then finishing the command buffer.
+    pub finish: Duration,
+    pub submit: Duration,
+    pub map_request: Duration,
+    /// Blocking device poll, including any map callbacks dispatched by the driver.
+    pub wait: Duration,
+    /// Receiving the map result and obtaining the mapped range after polling.
+    pub map_finish: Duration,
+    /// Allocating the output and packing RGBA rows without padding.
+    pub pixel_copy: Duration,
+    pub unmap: Duration,
+    /// GPU timestamps bracketing the texture-to-buffer copy when supported.
+    pub gpu_copy: Option<Duration>,
+}
+
+fn gpu_interval(stamps: &[u8], period: f32) -> Option<Duration> {
+    let begin = u64::from_ne_bytes(stamps[..8].try_into().unwrap());
+    let end = u64::from_ne_bytes(stamps[8..16].try_into().unwrap());
+    Duration::try_from_secs_f64(end.checked_sub(begin)? as f64 * f64::from(period) / 1e9).ok()
 }
 
 impl OffscreenRenderer {
@@ -54,6 +98,14 @@ impl OffscreenRenderer {
     pub fn adapter_info(&self) -> &wgpu::AdapterInfo {
         &self.adapter
     }
+    /// The last completed readback on a profiled renderer, even without GPU timestamps.
+    pub fn last_readback(&self) -> Option<ReadbackProfile> {
+        self.readback
+    }
+    /// The last frame's actual instance transfers. Repeated draws need no new uploads.
+    pub fn last_instance_upload(&self) -> InstanceUpload {
+        self.renderer.upload
+    }
     fn create(
         scene: &DisplayList,
         textures: &crate::ExternalTextures,
@@ -69,14 +121,23 @@ impl OffscreenRenderer {
             .features()
             .contains(wgpu::Features::TIMESTAMP_QUERY)
             .then(|| {
+                let count = if renderer
+                    .device
+                    .features()
+                    .contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS)
+                {
+                    4
+                } else {
+                    2
+                };
                 let query = renderer.device.create_query_set(&wgpu::QuerySetDescriptor {
                     label: Some("Silvan frame time"),
                     ty: wgpu::QueryType::Timestamp,
-                    count: 2,
+                    count,
                 });
                 let resolve = renderer.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("Silvan timestamps"),
-                    size: 16,
+                    size: u64::from(count) * 8,
                     usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
                     mapped_at_creation: false,
                 });
@@ -87,6 +148,8 @@ impl OffscreenRenderer {
             scene,
             adapter: adapter.get_info(),
             timer,
+            profiling,
+            readback: None,
             target: None,
             last_frame: Default::default(),
         })
@@ -103,7 +166,7 @@ impl OffscreenRenderer {
         if !scale.is_finite() || scale <= 0. {
             return Err("invalid device scale".into());
         }
-        self.scene = self.renderer.prepare(scene, scale, Some(&self.scene))?;
+        self.scene = self.renderer.prepare(scene, scale, Some(&mut self.scene))?;
         Ok(())
     }
 
@@ -121,7 +184,8 @@ impl OffscreenRenderer {
         let row = width * 4;
         let stride = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let pixel_bytes = u64::from(stride) * u64::from(height);
-        let buffer_size = pixel_bytes + if self.timer.is_some() { 16 } else { 0 };
+        let stamp_bytes = self.timer.as_ref().map_or(0, |(_, resolve)| resolve.size());
+        let buffer_size = pixel_bytes + stamp_bytes;
         if buffer_size > device.limits().max_buffer_size {
             return Err("offscreen readback exceeds the device buffer limit".into());
         }
@@ -156,9 +220,9 @@ impl OffscreenRenderer {
             buffer,
         } = &target;
         let mut encoder = device.create_command_encoder(&Default::default());
-        let start = std::time::Instant::now();
+        let start = Instant::now();
         let draw_calls = self.renderer.encode(
-            &self.scene,
+            &mut self.scene,
             &mut encoder,
             view,
             [width, height],
@@ -166,9 +230,17 @@ impl OffscreenRenderer {
             self.timer.as_ref().map(|(q, _)| q),
         )?;
         let encode_time = start.elapsed();
-        if let Some((q, resolve)) = &self.timer {
-            encoder.resolve_query_set(q, 0..2, resolve, 0);
-            encoder.copy_buffer_to_buffer(resolve, 0, buffer, pixel_bytes, 16);
+        let mut mark = self.profiling.then(Instant::now);
+        let mut lap = || {
+            mark.as_mut().map_or(Duration::ZERO, |last| {
+                let now = Instant::now();
+                now.duration_since(std::mem::replace(last, now))
+            })
+        };
+        if let Some((q, _)) = &self.timer
+            && stamp_bytes == 32
+        {
+            encoder.write_timestamp(q, 2);
         }
         encoder.copy_texture_to_buffer(
             texture.as_image_copy(),
@@ -182,38 +254,37 @@ impl OffscreenRenderer {
             },
             texture.size(),
         );
+        if let Some((q, resolve)) = &self.timer {
+            if stamp_bytes == 32 {
+                encoder.write_timestamp(q, 3);
+            }
+            encoder.resolve_query_set(q, 0..(stamp_bytes / 8) as u32, resolve, 0);
+            encoder.copy_buffer_to_buffer(resolve, 0, buffer, pixel_bytes, stamp_bytes);
+        }
+        let commands = encoder.finish();
+        let finish = lap();
         let submission = self
             .renderer
             .queue
-            .submit([encoder.finish()])
+            .submit([commands])
             .ok_or("offscreen submission failed")?;
+        let submit = lap();
         let (sender, receiver) = mpsc::channel();
         let slice = buffer.slice(..);
         slice.map_async(wgpu::MapMode::Read, move |result| {
             let _ = sender.send(result);
         });
+        let map_request = lap();
         device.poll(wgpu::PollType::Wait {
             submission_index: Some(submission),
             timeout: None,
         })?;
+        let wait = lap();
         receiver.recv()??;
         let mapped = slice.get_mapped_range()?;
+        let map_finish = lap();
         let mut pixels = Vec::with_capacity(row as usize * height as usize);
         let (image, stamps) = mapped.split_at(pixel_bytes as usize);
-        let gpu_time = self.timer.as_ref().and_then(|_| {
-            let begin = u64::from_ne_bytes(stamps[..8].try_into().unwrap());
-            let end = u64::from_ne_bytes(stamps[8..].try_into().unwrap());
-            end.checked_sub(begin).map(|ticks| {
-                std::time::Duration::from_secs_f64(
-                    ticks as f64 * f64::from(self.renderer.queue.get_timestamp_period()) / 1e9,
-                )
-            })
-        });
-        self.last_frame = FrameProfile {
-            draw_calls,
-            encode_time,
-            gpu_time,
-        };
         if row == stride {
             pixels.extend_from_slice(image);
         } else {
@@ -221,8 +292,35 @@ impl OffscreenRenderer {
                 pixels.extend_from_slice(&scanline[..row as usize]);
             }
         }
+        let pixel_copy = lap();
+        let (gpu_time, gpu_copy) = if self.timer.is_some() {
+            let period = self.renderer.queue.get_timestamp_period();
+            (
+                gpu_interval(stamps, period),
+                stamps.get(16..32).and_then(|s| gpu_interval(s, period)),
+            )
+        } else {
+            (None, None)
+        };
+        lap();
         drop(mapped);
         buffer.unmap();
+        let unmap = lap();
+        self.last_frame = FrameProfile {
+            draw_calls,
+            encode_time,
+            gpu_time,
+        };
+        self.readback = self.profiling.then_some(ReadbackProfile {
+            finish,
+            submit,
+            map_request,
+            wait,
+            map_finish,
+            pixel_copy,
+            unmap,
+            gpu_copy,
+        });
         self.target = Some(target);
         Ok(pixels)
     }

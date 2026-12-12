@@ -161,17 +161,20 @@ impl Plan {
         Ok(())
     }
 }
+
 impl Renderer {
     pub fn prepare(
         &mut self,
         scene: &DisplayList,
         scale: f32,
-        previous: Option<&PreparedScene>,
+        previous: Option<&mut PreparedScene>,
     ) -> Result<PreparedScene, RenderError> {
         let mut plan = Plan {
             surfaces: vec![],
             #[cfg(all(feature = "raster-text", feature = "slug"))]
-            auto_modes: previous.map_or_else(Vec::new, |s| s.auto_modes.clone()),
+            auto_modes: previous
+                .as_ref()
+                .map_or_else(Vec::new, |s| s.auto_modes.clone()),
             #[cfg(all(feature = "raster-text", feature = "slug"))]
             auto_count: 0,
             scale,
@@ -193,42 +196,34 @@ impl Renderer {
             },
             &mut plan,
         )?;
-        let bytes = bytemuck::cast_slice(&plan.instances);
-        let required = bytes.len() as u64;
+        let required = std::mem::size_of_val(plan.instances.as_slice()) as u64;
         let limit = self.device.limits().max_buffer_size;
         if required > limit {
             return Err("scene exceeds the device buffer limit".into());
         }
-        // Each surface owns its buffer. After validation, queue writes follow
-        // any earlier submissions that still read the previous frame.
-        let instances = if let Some(old) = previous
+        let (instances, instance_data) = if let Some(old) = previous
             && old.instances.size() >= required
             && old.instances.size() <= required.saturating_mul(4).max(4096)
         {
-            old.instances.clone()
+            (
+                old.instances.clone(),
+                std::mem::take(&mut old.instance_data),
+            )
         } else {
             silvan_schema::profile::Counter::InstanceAllocations.add(1);
-            self.device.create_buffer(&wgpu::BufferDescriptor {
+            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Silvan quad instances"),
                 size: required.max(4).next_power_of_two().min(limit),
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
-            })
+            });
+            (buffer, Vec::new())
         };
-        if !bytes.is_empty() {
-            self.queue.write_buffer(&instances, 0, bytes);
-            silvan_schema::profile::Counter::InstanceBytes.add(required);
-        }
-        // Keep ordinary staging storage across frames, but release large
-        // one-off allocations (including transient zoom and export workloads).
-        if plan.instances.capacity() * size_of::<Instance>() <= 2 * 1024 * 1024 {
-            plan.instances.clear();
-            self.instance_scratch = plan.instances;
-        }
         let [r, g, b, a] = linear(scene.clear).map(f64::from);
         #[cfg(all(feature = "raster-text", feature = "slug"))]
         plan.auto_modes.truncate(plan.auto_count);
         Ok(PreparedScene {
+            pending: Some(plan.instances),
             surfaces: plan.surfaces,
             #[cfg(all(feature = "raster-text", feature = "slug"))]
             auto_modes: plan.auto_modes,
@@ -239,6 +234,7 @@ impl Renderer {
                 a,
             },
             instances,
+            instance_data,
             segments: plan.segments,
             depth: plan.depth,
             scale: plan.scale,

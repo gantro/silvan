@@ -148,7 +148,7 @@ impl SurfaceRenderer {
             .renderer
             .lock()
             .map_err(|_| "renderer lock poisoned")?
-            .prepare(scene, self.scene.scale, Some(&self.scene))?;
+            .prepare(scene, self.scene.scale, Some(&mut self.scene))?;
         Ok(())
     }
 
@@ -190,7 +190,7 @@ impl SurfaceRenderer {
         let view = frame.texture.create_view(&Default::default());
         let mut encoder = renderer.device.create_command_encoder(&Default::default());
         renderer.encode(
-            &self.scene,
+            &mut self.scene,
             &mut encoder,
             &view,
             [width, height],

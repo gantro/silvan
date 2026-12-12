@@ -449,6 +449,10 @@ pub struct Cascade<'a> {
     ids: HashMap<String, Vec<usize>>,
     classes: HashMap<String, Vec<usize>>,
     tags: HashMap<String, Vec<usize>>,
+    pub(crate) adjacent: bool,
+    // Selector compounds containing input-dependent pseudo-classes. Include
+    // compounds left of combinators, e.g. the button in button:hover > span.
+    interactive: Vec<(usize, std::ops::Range<usize>)>,
 }
 impl<'a> Cascade<'a> {
     pub fn new(defaults: &[&'a Stylesheet], authors: &[&'a Stylesheet]) -> Self {
@@ -478,6 +482,8 @@ impl<'a> Cascade<'a> {
         self.ids.clear();
         self.classes.clear();
         self.tags.clear();
+        self.adjacent = false;
+        self.interactive.clear();
         for (sheet, s) in self.sheets.iter().enumerate() {
             for (rule, r) in s.rules().iter().enumerate() {
                 for (selector, sel) in r.selectors.iter().enumerate() {
@@ -488,6 +494,27 @@ impl<'a> Cascade<'a> {
                         selector,
                         author: sheet >= self.defaults,
                     });
+                    self.adjacent |= sel.parts.contains(&Test::Adjacent);
+                    let mut start = 0;
+                    for part in sel.parts.split(|test| {
+                        matches!(test, Test::Child | Test::Descendant | Test::Adjacent)
+                    }) {
+                        if part.iter().any(|test| {
+                            matches!(
+                                test,
+                                Test::State(
+                                    State::Hover
+                                        | State::Active
+                                        | State::Focus
+                                        | State::FocusVisible
+                                        | State::FocusWithin
+                                )
+                            )
+                        }) {
+                            self.interactive.push((i, start..start + part.len()));
+                        }
+                        start += part.len() + 1;
+                    }
                     let mut bucket = None;
                     for part in &sel.parts {
                         let (map, key) = match part {
@@ -504,6 +531,20 @@ impl<'a> Cascade<'a> {
                 }
             }
         }
+    }
+    pub(crate) fn interaction_changed(
+        &self,
+        doc: &Document,
+        id: NodeId,
+        old: StyleEnv,
+        new: StyleEnv,
+    ) -> bool {
+        self.interactive.iter().any(|(index, range)| {
+            let entry = self.entries[*index];
+            let sel = &self.sheets[entry.sheet].rules()[entry.rule].selectors[entry.selector];
+            let compound = &sel.parts[range.clone()];
+            matches(doc, id, compound, old) != matches(doc, id, compound, new)
+        })
     }
     fn candidates(&self, node: &Node) -> Vec<usize> {
         let mut ids = self.generic.clone();

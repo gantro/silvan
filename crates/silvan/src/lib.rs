@@ -161,7 +161,7 @@ pub use silvan_vector::svg_icon;
 #[cfg(all(feature = "headless", any(feature = "slug", feature = "raster-text")))]
 pub use silvan_wgpu::GlyphCacheStats;
 #[cfg(feature = "headless")]
-pub use silvan_wgpu::OffscreenRenderer;
+pub use silvan_wgpu::{FrameProfile, InstanceUpload, OffscreenRenderer, ReadbackProfile};
 #[cfg(feature = "desktop")]
 pub use silvan_winit::{
     FileDialog, FileSelection, InputWindowEvent, SceneEvent, WindowAction, WindowHandle, event,

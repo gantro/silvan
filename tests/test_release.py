@@ -47,14 +47,27 @@ class ReleaseChecks(unittest.TestCase):
             "dashboard.warm_frames": 64,
             "dashboard.warm_surface_passes": 96,
             "dashboard.warm_instance_allocations": 0,
+            "dashboard.warm_restyles": 0,
+            "dashboard.warm_instance_bytes": 236456,
+            "dashboard.instance_written_bytes": 236456,
+            "dashboard.instance_payload_bytes": 2808872,
+            "dashboard.instance_write_calls": 64,
+            "dashboard.instance_changed_ranges": 543,
             "dashboard.warm_glyph_and_path_bytes": 0,
             "dashboard.readback_frame_p95_ms": 20,
         }
+        for stage in ("instance_upload", "finish", "submit", "map_request", "wait",
+                      "map_finish", "pixel_copy", "unmap"):
+            metrics[f"dashboard.{stage}_p95_ms"] = 0.01
 
         def dashboard_errors(sample, timed=False):
             return [e for e in runner.evaluate(sample, budgets, timed, False) if "dashboard." in e]
 
         self.assertFalse(dashboard_errors(metrics))
+        self.assertTrue(dashboard_errors(metrics | {"dashboard.instance_write_calls": 500}))
+        self.assertTrue(dashboard_errors(metrics | {"dashboard.instance_written_bytes": 2808872,
+                                                    "dashboard.warm_instance_bytes": 2808872}))
+        self.assertTrue(dashboard_errors({k: v for k, v in metrics.items() if k != "dashboard.wait_p95_ms"}))
         self.assertTrue(any("readback_frame_p95_ms" in e for e in dashboard_errors(metrics, True)))
         for key in metrics:
             if key.startswith("dashboard.warm_"):
@@ -64,9 +77,10 @@ class ReleaseChecks(unittest.TestCase):
 
     def test_editor_gate_detects_missing_work_and_cross_window_frames(self):
         sample = dict.fromkeys(runner.EDIT_COUNTS, 0)
-        sample.update(editor_frames=1, present_ms=5, nodes_visited=1000, nodes_restyled=999)
+        sample.update(editor_frames=1, present_ms=5, nodes_visited=2, nodes_restyled=2)
         self.assertFalse(runner.check_edit("color", "warm", sample))
         for op, change in [("color", {"paragraphs_shaped": 1}), ("color", {"layout_passes": 1}),
+                           ("color", {"nodes_visited": 1000, "nodes_restyled": 999}),
                            ("resize", {"stylesheets_compiled": 1, "layout_passes": 1}),
                            ("grapheme", {"paragraphs_shaped": 0}), ("stylesheet", {"stylesheets_compiled": 0}),
                            ("color", {"preview_frames": 1})]:

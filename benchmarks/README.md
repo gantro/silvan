@@ -40,15 +40,15 @@ The timeline drag visits 32 quarter-hour samples, 45 minutes apart, starting at 
 | --- | --- |
 | `input_p95_ms` | Pointer dispatch, effect flush, retained style and layout update, control and accessibility state |
 | `paint_p95_ms`, `prepare_p95_ms` | Display-list construction and WGPU preparation, measured separately |
-| `encode_p95_ms` | CPU encoding of the embedded passes and UI |
+| `encode_p95_ms` | CPU encoding of instance transfers, embedded passes and UI |
 | `composite_gpu_p95_ms`, `draw_calls` | Timestamped UI passes on supported adapters and the last frame's Silvan draws. Both exclude the application passes. |
 | `readback_frame_p95_ms` | From pointer dispatch through both application and UI GPU work to an RGBA buffer in CPU memory. Native presentation and display refresh are outside this interval. |
 | `warm_surface_passes` | 32 flow field updates plus 64 compass updates. Selecting a different turbine reuses the field. |
 | `warm_glyph_and_path_bytes`, `warm_instance_allocations` | Additional glyph and path payload bytes and vertex buffer allocations. The latter requires `devtools`. Instance data and application uniforms still change. |
 
-The portable checks require 64 measured frames, 96 producer passes, zero new warm instance buffers and zero warm glyph or path uploads. The DX12 reference run also checks the existing 16.7 ms synchronous frame target for this workload.
+The portable checks require 64 measured frames, 96 producer passes, zero warm restyles, zero new warm instance buffers and zero warm glyph or path uploads. The dashboard may send at most 702,218 instance bytes (one quarter of the original replay) in at most 64 host writes. The DX12 reference run also checks the existing 16.7 ms synchronous frame target for this workload.
 
-### Dashboard results
+### Original dashboard results
 
 The [full Windows 11 DX12 reference run](results/dashboard-windows-dx12.json) and the [final offscreen repeat](results/dashboard-offscreen-windows-dx12.json) on a Ryzen 5 5600X and RTX 4060 passed every applicable budget. First render through readback took 510 and 711 ms on fresh devices. The 64 warm frames measured **3.20 and 3.16 ms p95** from pointer input through readback. These measurements exclude display refresh and compositor latency.
 
@@ -91,11 +91,48 @@ CPU scroll time fell in all six pairs for every list. The flat list retained 560
 - A prepared scene reuses its instance buffer across frames. Capacity grows to a power of two within the device limit. A buffer larger than both 4 KiB and four times the next payload is replaced. Each renderer also keeps up to 2 MiB of temporary CPU instance storage. The renderer skips redundant pipeline, binding, viewport and scissor changes without reordering draws.
 - An offscreen renderer keeps the most recent target and readback buffer until the next size change or renderer drop. At 1160 × 764 this costs about 7 MiB for the two RGBA copies including row padding, before driver overhead. The dashboard's two application targets add about 1.8 MiB per device. This trades a higher idle memory footprint for fewer allocations on subsequent frames.
 
-### Recommended follow-ups
+## GPU synchronization and incremental updates
 
-1. Instrument upload, submission, completion wait, buffer mapping and pixel copy independently on DX12, Vulkan and Metal. Measure native presentation alongside readback. For export throughput, evaluate a bounded asynchronous readback queue while preserving synchronous capture and interactive latency.
-2. Track which selectors can be affected by an attribute edit. One color-class change in the native editor still recomputed 999 styles despite zero paragraph shapes and zero layout passes. Start with simple local selectors, keep the full cascade for uncertain ancestor, sibling, inheritance or pseudo-class dependencies, and compare results against full recomputation.
-3. Measure the cost of comparing unchanged instance ranges against the cost of uploading all 2.81 MB in a replay. Try partial writes only when the saved transfers justify the CPU work and retained memory. Keep painter order, clipping and a full upload on device recovery.
+The list, dynamic canvas and dashboard workloads share [readback instrumentation](suite/readback.rs). Each measures CPU p95 in milliseconds for instance comparison and transfer recording, command buffer completion, queue submission, map request, blocking device poll, mapped range acquisition, RGBA packing and unmapping. Composition uses render-pass timestamps. Adapters with encoder timestamps also measure the texture-to-buffer copy. GPU times overlap CPU intervals. Percentiles are computed independently.
+
+Instance comparison and transfer recording now take place during encoding. Earlier builds charged queue writes to preparation. Compare whole frames or the dedicated `instance_upload_p95_ms` metric across builds. The dynamic canvas timer starts after preparation. The lists and dashboard include preparation. The first list draw initializes a new instance buffer. The dashboard includes a separate unmeasured warm-up.
+
+Each surface keeps the initialized prefix of its instance buffer on the CPU, including any unused tail until the buffer is replaced. The comparison is byte-exact at the granularity of an 88-byte instance. The renderer packs scattered ranges into 64 KiB staging chunks and records separate copies into the original offsets. Single contiguous runs use queue writes. A replacement buffer or device needs the full payload on its first draw. If several scene updates precede one draw, only the last scene is compared with the last encoded data. Draw order, resource bindings and redraws of external surfaces remain independent of those byte comparisons.
+
+### Dashboard timing
+
+The [paired dashboard runs](results/dashboard-profile-windows.json) used Windows 11, a Ryzen 5 5600X and a GeForce RTX 4060. Both builds included timing instrumentation. The baseline otherwise used `ddc3f5f835b0`. Six pairs of release processes per backend alternated which build launched first. Each process used the same 1× warm-up and 64-frame replay described above. The values below are medians of the six per-process p95s in milliseconds.
+
+| Phase | DX12 before | DX12 after | Vulkan before | Vulkan after |
+| --- | ---: | ---: | ---: | ---: |
+| Input through layout | 0.698 | 0.566 | 0.687 | 0.545 |
+| Scene preparation | 0.121 | 0.074 | 0.090 | 0.070 |
+| Command encoding | 0.042 | 0.082 | 0.026 | 0.042 |
+| Instance transfer work within preparation or encoding | 0.041 | 0.010 | 0.013 | 0.010 |
+| Finish command buffer | 0.422 | 0.356 | 0.223 | 0.206 |
+| Queue submission | 0.092 | 0.092 | 0.056 | 0.053 |
+| Blocking device poll | 1.808 | 1.664 | 1.894 | 1.908 |
+| GPU texture copy | 0.354 | 0.383 | 0.274 | 0.274 |
+| CPU allocation and row packing | 0.542 | 0.542 | 0.532 | 0.543 |
+| **Input through readback** | **3.547** | **3.479** | **3.479** | **3.343** |
+
+Input time fell about 19% on DX12 and 21% on Vulkan. Median end-to-end time fell about 2% and 4% respectively, with overlapping run ranges. The largest measured CPU interval was the blocking poll. Each map request and post-poll acquisition took under 0.002 ms at the reported median p95, though callbacks may run inside the poll. Command encoding includes the new instance comparisons and scattered copies. The [DX12 desktop report](results/sync-windows-dx12.json) and [Vulkan offscreen report](results/sync-windows-vulkan.json) also include the three lists and fully changing canvas.
+
+### Upload volume and restyles
+
+The [Windows DX12 release suite](results/sync-windows-dx12.json) recorded 199 metrics and 12 editor samples on a Ryzen 5 5600X and RTX 4060. All reference budgets passed. The following totals cover each workload's measured frames at 1×. Payload counts the instance bytes in the prepared scenes. Sent counts the bytes actually transferred.
+
+| Workload | Frames | Payload (bytes) | Sent (bytes) | Reduction | Changed ranges | Host writes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Dashboard | 64 | 2,808,872 | 236,456 | 91.6% | 543 | 64 |
+| Flat list | 32 | 281,600 | 69,520 | 75.3% | 621 | 32 |
+| P1 styled list | 32 | 450,560 | 129,360 | 71.3% | 1,241 | 32 |
+| P2 shadowed cards | 32 | 512,512 | 76,736 | 85.0% | 621 | 32 |
+| Dynamic canvas | 16 | 45,056 | 45,056 | 0% | 16 | 16 |
+
+All 32 paths in the dynamic canvas change each frame. The dashboard retained 55 draws and 96 producer passes, with zero new glyph or path bytes. Its gestures went from 528 restyles to zero because the affected selectors did not change their match. The changing text still caused 399 paragraph shapes and 64 layout passes.
+
+At 1.5×, both color edits in the 1,000-node editor visited and restyled only the paragraph and its text. Each transferred 4,136 instance bytes, shaped zero paragraphs and ran zero layouts. The [previous run](results/dashboard-windows-dx12.json) restyled 999 nodes and sent 8,976 bytes per edit. The grapheme edit restyled one node. The viewport resize and stylesheet replacement still restyled 999 nodes each. All edits left the preview idle. The [invalidation rules](../docs/css-support.md#retained-style-updates) describe the full-update fallbacks.
 
 ## Retained editor edits
 
@@ -114,7 +151,7 @@ python benchmarks/run.py --editor-only --backend dx12 --output target/editor-edi
 | Native resize | Request a change from 420 to 320 logical pixels wide and wait for the actual surface size | 0 | 1 | 0 | 1 / 0 |
 | Stylesheet save | Atomically replace the watched file and observe the new 8 px paragraph padding | 0 | 1 | 1 | 1 / 0 |
 
-These counts held on the Ryzen 5 5600X / RTX 4060 at 1.5× under Windows DX12 and Vulkan for both the first edit and the repeat. Each visit count was **1,000**. The cascade computed styles for **999** nodes and traversed one transparent keyed fragment. Each edit allocated one GPU instance buffer. The first grapheme commit uploaded 2,140 raster bytes and the first resize uploaded 5,101. Both warm repeats reused those glyphs. [DX12 records](results/v0.3-m1-windows-dx12.json) · [Vulkan records](results/v0.3-m1-windows-vulkan.json)
+The historical v0.3 milestone 1 runs on the Ryzen 5 5600X / RTX 4060 at 1.5× under Windows DX12 and Vulkan recorded 1,000 visits, 999 computed styles, one transparent fragment and one new GPU instance buffer for each edit. The first grapheme commit uploaded 2,140 raster bytes and the first resize uploaded 5,101. Both warm repeats reused those glyphs. See [current edit counts](#upload-volume-and-restyles), [original DX12 records](results/v0.3-m1-windows-dx12.json) and [original Vulkan records](results/v0.3-m1-windows-vulkan.json).
 
 The JSON records the source revision, machine, actual backend, adapter, driver, scale per window, operation and cache state. A revision suffix fingerprints local source changes. Counters are process-wide deltas across each isolated interval, including the CSS compiler's worker thread. Node visits count the style traversal including structural fragments, and restyles count cascade evaluations. Paragraph shapes count calls to the shared paragraph shaper, including editor text. GPU bytes count instance payloads, raster masks, Slug geometry, RGBA images, gradient stops and viewport uniforms at their upload sites. They exclude readbacks, empty attachments and writes made by external producers. Frame counts come from successful native presentations.
 

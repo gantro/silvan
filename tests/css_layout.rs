@@ -1945,6 +1945,120 @@ fn retained_text_updates_preserve_inherited_variables_and_invalidate_sibling_sel
 }
 
 #[test]
+fn incremental_styles_match_full_cascade_across_views_and_input_changes() {
+    let tone = signal("quiet");
+    let weight = signal("plain");
+    let (a, b) = (tone.clone(), weight.clone());
+    let mut doc = Document::new();
+    let root = doc.mount(html! {
+        <main>
+            <section class={a.get()}>
+                <div id="box" class={b.get()}><p id="note">"Reading"</p></div>
+                <button id="action">"Next"</button>
+            </section>
+            <footer>"Static"</footer>
+        </main>
+    });
+    let css = css!(
+        "main { font-size: 20px; --ink: blue }
+         .loud { --ink: red }
+         .bold > p { width: 4rem }
+         section p { color: var(--ink) }
+         section:focus-within > div { padding: 2px }
+         div:hover p { color: green }
+         button:active { height: 42px }
+         button:focus { color: red }"
+    );
+    let mut current = layout(&[], &[css]);
+    let mut occasional = layout(&[], &[css]);
+    let size = [320., 240.];
+    let button = doc.find_id(root, "action").unwrap();
+    let note = doc.find_id(root, "note").unwrap();
+    let compare = |tree: &mut LayoutTree<'_>, doc: &Document, interaction| {
+        let mut fresh = layout(&[], &[css]);
+        fresh.update(doc, root, size, interaction).unwrap();
+        tree.update(doc, root, size, interaction).unwrap();
+        for id in doc.subtree(root) {
+            assert_eq!(tree.style(id), fresh.style(id), "{id:?}");
+            assert_eq!(tree.bounds(id), fresh.bounds(id), "{id:?}");
+        }
+    };
+    compare(&mut current, &doc, Interaction::default());
+    compare(&mut occasional, &doc, Interaction::default());
+    tone.set("loud");
+    weight.set("bold");
+    assert_eq!(doc.flush().len(), 2);
+    compare(&mut current, &doc, Interaction::default());
+    near(current.bounds(note).unwrap().width, 80.);
+    assert_eq!(
+        current.style(note).unwrap().color(),
+        Color([255, 0, 0, 255])
+    );
+    let active = Interaction {
+        hovered: Some(note),
+        focused: Some(button),
+        active: Some(button),
+    };
+    compare(&mut current, &doc, active);
+    compare(&mut occasional, &doc, active);
+    compare(&mut current, &doc, Interaction::default());
+    // The slower view falls behind the bounded journal. Its next projection
+    // must account for every edit, including those no longer in the journal.
+    weight.set("plain");
+    doc.flush();
+    for i in 0..67 {
+        tone.set(if i % 2 == 0 { "quiet" } else { "loud" });
+        doc.flush();
+        update(&mut current, &doc, root, size);
+    }
+    compare(&mut occasional, &doc, Interaction::default());
+    compare(&mut current, &doc, Interaction::default());
+}
+
+#[test]
+fn adjacent_interaction_and_attribute_edits_cross_transparent_fragments() {
+    let selected = signal("off");
+    let read = selected.clone();
+    let mut doc = Document::new();
+    let root = doc.mount(html! {
+        <main><section>
+            <button id="left" class={read.get()}/>
+            if true { html! { <div><p id="right">"Target"</p></div> } }
+        </section><footer/></main>
+    });
+    let sheet = css!(
+        "p { color: blue }
+         .on + div p { color: red }
+         button:hover + div > p { width: 47px }"
+    );
+    let mut tree = layout(&[], &[sheet]);
+    let viewport = [300., 200.];
+    update(&mut tree, &doc, root, viewport);
+    let left = doc.find_id(root, "left").unwrap();
+    let right = doc.find_id(root, "right").unwrap();
+    selected.set("on");
+    doc.flush();
+    update(&mut tree, &doc, root, viewport);
+    assert_eq!(tree.style(right).unwrap().color(), Color([255, 0, 0, 255]));
+    tree.update(
+        &doc,
+        root,
+        viewport,
+        Interaction {
+            hovered: Some(left),
+            ..Interaction::default()
+        },
+    )
+    .unwrap();
+    near(tree.bounds(right).unwrap().width, 47.);
+    selected.set("off");
+    doc.flush();
+    update(&mut tree, &doc, root, viewport);
+    assert_eq!(tree.style(right).unwrap().color(), Color([0, 0, 255, 255]));
+    near(tree.bounds(right).unwrap().width, 300.);
+}
+
+#[test]
 fn p4_stable_text_wrap_does_not_change_when_a_scrollbar_appears() {
     let tall = signal(false);
     let read = tall.clone();

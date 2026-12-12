@@ -91,6 +91,23 @@ Each device draws a surface on first use, then retains its pixels until `surface
 
 `OffscreenRenderer::profiled_with_textures` accepts the same registry. The reported encode time includes the producer callbacks. GPU pass timestamps and draw counts cover Silvan's composition only. The [dashboard replay](../benchmarks/README.md#dashboard-replay) measures the full cost through synchronous readback.
 
+## Measuring transfers and readback
+
+With the `headless` feature, use `OffscreenRenderer::profiled` or `profiled_with_textures` to measure a draw. Inspect these results after `render` succeeds.
+
+```rust
+let mut gpu = silvan::OffscreenRenderer::profiled(&scene)?;
+let pixels = gpu.render(1160, 764, 1.)?;
+let transfer = gpu.last_instance_upload();
+let readback = gpu.last_readback().unwrap();
+println!("{} of {} instance bytes uploaded", transfer.written_bytes, transfer.payload_bytes);
+println!("Device wait {:?}, CPU pixel copy {:?}", readback.wait, readback.pixel_copy);
+```
+
+`last_instance_upload()` reports how many bytes the renderer compared and sent, how many separate ranges changed, and how many queue writes or staging allocations carried them. Its optional CPU time falls within `last_frame.encode_time`. A second draw without scene preparation reports zero new work. An identical replacement can compare a full payload and send zero bytes. Changes to image bindings or embedded surfaces still appear even when vertex bytes are identical.
+
+`last_readback()` returns an optional `ReadbackProfile`. Its CPU intervals cover finishing the command buffer, queue submission, requesting the map, polling for completion, obtaining the mapped view, allocating and packing the RGBA rows, and unmapping. The blocking poll can include map callbacks. GPU composition and the texture-to-buffer copy overlap CPU activity. Avoid adding the GPU intervals to the CPU totals. GPU intervals are optional and depend on adapter timestamp support. Ordinary renderers retain byte counts with the extra timing disabled.
+
 ## Transitions and redraws
 
 `Transition::retarget` takes a target value, monotonic time, duration and easing. `value_at` samples the transition. Retargeting an active transition starts from its current value. Schedule frames while `active_at` is true and present the final value once. The gallery uses presentation callbacks for this and rests between interactions.

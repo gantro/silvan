@@ -58,6 +58,20 @@ def source_revision():
 
 def evaluate(metrics, budgets, timed, desktop):
     failures = [f"invalid {k}: {v}" for k, v in metrics.items() if not math.isfinite(v) or v < 0]
+    for probe in ("list", "p1_list", "p2_cards", "canvas", "dashboard"):
+        for stage in ("instance_upload", "finish", "submit", "map_request", "wait",
+                      "map_finish", "pixel_copy", "unmap"):
+            key = f"{probe}.{stage}_p95_ms"
+            if key not in metrics:
+                failures.append(f"missing {key}")
+        written = metrics.get(f"{probe}.instance_written_bytes", -1)
+        payload = metrics.get(f"{probe}.instance_payload_bytes", -1)
+        writes = metrics.get(f"{probe}.instance_write_calls", -1)
+        ranges = metrics.get(f"{probe}.instance_changed_ranges", -1)
+        if not (0 < written <= payload and 0 < writes <= ranges):
+            failures.append(f"invalid {probe}.instance transfer counts")
+        if probe == "dashboard" and written != metrics.get("dashboard.warm_instance_bytes"):
+            failures.append("dashboard.warm_instance_bytes disagrees with the frame profiles")
     # Require all providers and zooms. A missing sample must never pass a wildcard.
     for name in ("raster", "slug"):
         for zoom in ("05", "1", "2", "4", "8"):
@@ -117,6 +131,8 @@ def check_edit(operation, phase, values):
         errors.append("unexpected stylesheet compilation count")
     if operation == "color" and (values["paragraphs_shaped"] or values["layout_passes"]):
         errors.append("color edit shaped a paragraph or ran box layout")
+    if operation == "color" and not 0 < values["nodes_restyled"] <= 2:
+        errors.append("color edit must restyle only the paragraph and its text")
     if operation == "grapheme" and not values["paragraphs_shaped"]:
         errors.append("grapheme edit did not shape the changed paragraph")
     if operation == "resize" and not values["layout_passes"]:

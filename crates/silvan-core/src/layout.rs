@@ -4,6 +4,7 @@ mod edges;
 mod engine;
 pub(crate) mod geometry;
 mod inline;
+mod invalidation;
 mod scrolling;
 pub(crate) use scrolling::Bar;
 mod selection;
@@ -548,10 +549,7 @@ impl<'a> LayoutTree<'a> {
         };
         // Reuse the cascade for text and drawing edits. Always project the
         // current paragraphs, reconcile scrollbars and advance transitions.
-        let reuse = self.style_inputs.take().as_ref() == Some(&inputs);
-        if !reuse {
-            self.refresh_styles(doc, root, env)?;
-        }
+        let cacheable = self.update_styles(doc, &inputs)?;
         #[cfg(feature = "canvas")]
         for (&id, binding) in &doc.canvases {
             if self.nodes.contains_key(&id) {
@@ -561,15 +559,7 @@ impl<'a> LayoutTree<'a> {
         #[cfg(any(feature = "animations", feature = "canvas"))]
         self.timeline.finish_update();
         self.project(doc, root)?;
-        // Custom revisions, shared font metrics and option fallback text
-        // can all change independently of the selector inputs above.
-        if reuse
-            || (doc.custom.is_empty()
-                && self.nodes.iter().all(|(&id, n)| {
-                    !n.style.depends_on_font_metrics
-                        && doc.node(id).and_then(crate::Node::tag) != Some("select")
-                }))
-        {
+        if cacheable {
             self.style_inputs = Some(inputs);
         }
         let key = self.nodes[&root].key;

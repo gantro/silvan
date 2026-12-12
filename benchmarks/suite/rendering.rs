@@ -52,6 +52,7 @@ pub fn canvas() -> Result {
     let mut gpu = OffscreenRenderer::profiled(&empty())?;
     let (mut encoding, mut submitted, mut times) = (vec![], vec![], vec![]);
     let mut covered = 0;
+    let mut readbacks = readback::Readbacks::default();
     for frame in 0..16 {
         let mut c = Canvas::new();
         let start = Instant::now();
@@ -72,12 +73,14 @@ pub fn canvas() -> Result {
         let start = Instant::now();
         let p = gpu.render(256, 128, 1.)?;
         submitted.push(ms(start));
+        readbacks.record(&gpu);
         covered = p.as_chunks::<4>().0.iter().filter(|p| p[3] > 0).count();
         if let Some(t) = gpu.last_frame.gpu_time {
             times.push(t.as_secs_f64() * 1000.);
         }
     }
     metric("canvas.prepare_p95_ms", p95(encoding));
+    readbacks.report(|key, value| metric(&format!("canvas.{key}"), value));
     metric("canvas.readback_frame_p95_ms", p95(submitted));
     metric("canvas.draw_calls", gpu.last_frame.draw_calls.into());
     metric("canvas.covered_pixels", covered as f64);

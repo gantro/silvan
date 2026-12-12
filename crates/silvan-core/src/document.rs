@@ -7,7 +7,7 @@ use silvan_schema::{
 use slotmap::{DefaultKey, SlotMap};
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
     hash::Hash,
     rc::Rc,
     sync::atomic::{AtomicU64, Ordering},
@@ -189,6 +189,9 @@ pub struct Document {
     // Selectors can observe attributes, structure and sibling order. Text
     // content is handled separately by paragraph projection and native selects.
     pub(crate) style_revision: u64,
+    // A bounded suffix of attribute-only edits. Each layout has its own
+    // cursor, so updating one view never consumes another view's changes.
+    attribute_edits: VecDeque<NodeId>,
     nodes: SlotMap<DefaultKey, Node>,
     effects: HashMap<NodeId, Vec<Rc<Effect>>>,
     #[cfg(feature = "canvas")]
@@ -215,6 +218,7 @@ impl Default for Document {
         Self {
             id,
             style_revision: 0,
+            attribute_edits: VecDeque::new(),
             nodes: SlotMap::new(),
             effects: HashMap::new(),
             #[cfg(feature = "canvas")]
@@ -239,7 +243,14 @@ impl Document {
 
     fn node_mut(&mut self, id: NodeId) -> Option<&mut Node> {
         self.style_revision = self.style_revision.wrapping_add(1);
+        self.attribute_edits.clear();
         self.nodes.get_mut(id.key_for(self.id)?)
+    }
+
+    pub(crate) fn edits_since(&self, revision: u64) -> Option<impl Iterator<Item = NodeId> + '_> {
+        let delta = usize::try_from(self.style_revision.wrapping_sub(revision)).ok()?;
+        let start = self.attribute_edits.len().checked_sub(delta)?;
+        Some(self.attribute_edits.range(start..).copied())
     }
 
     /// Instantiate the compiled preorder table once; subsequent updates address its live IDs.
@@ -301,16 +312,9 @@ impl Document {
                     node.content = Content::Text(Cow::Owned(value));
                     true
                 }),
-                (SlotKind::Attribute(i), Binding::Value(read)) => Box::new(move |doc, id| {
-                    let node = doc.node_mut(id).unwrap();
-                    let name = strings[i];
-                    let value = read();
-                    if node.attribute(name) == Some(&value) {
-                        return false;
-                    }
-                    node.attributes.insert(name, Cow::Owned(value));
-                    true
-                }),
+                (SlotKind::Attribute(i), Binding::Value(read)) => {
+                    Box::new(move |doc, id| doc.set_attr(id, strings[i], Some(read())))
+                }
                 (SlotKind::Conditional | SlotKind::Keyed, Binding::Children(update)) => update,
                 _ => panic!("binding does not match the compiled slot kind"),
             };
@@ -465,14 +469,29 @@ impl Document {
         }
         !event.prevented
     }
-    pub(crate) fn set_attr(&mut self, id: NodeId, name: &'static str, value: Option<String>) {
-        if let Some(node) = self.node_mut(id) {
-            if let Some(value) = value {
-                node.attributes.insert(name, Cow::Owned(value));
-            } else {
-                node.attributes.remove(name);
-            }
+    pub(crate) fn set_attr(
+        &mut self,
+        id: NodeId,
+        name: &'static str,
+        value: Option<String>,
+    ) -> bool {
+        let Some(node) = id.key_for(self.id).and_then(|k| self.nodes.get_mut(k)) else {
+            return false;
+        };
+        if node.attribute(name) == value.as_deref() {
+            return false;
         }
+        if let Some(value) = value {
+            node.attributes.insert(name, Cow::Owned(value));
+        } else {
+            node.attributes.remove(name);
+        }
+        self.style_revision = self.style_revision.wrapping_add(1);
+        if self.attribute_edits.len() == 64 {
+            self.attribute_edits.pop_front();
+        }
+        self.attribute_edits.push_back(id);
+        true
     }
     pub fn subtree(&self, root: NodeId) -> Vec<NodeId> {
         let mut result = vec![];

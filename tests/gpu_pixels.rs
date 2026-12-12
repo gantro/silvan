@@ -97,5 +97,97 @@ fn offscreen_matches_paint_order_clips_and_image_texels()
         commands: vec![],
     })?;
     assert_eq!(gpu.render(3, 1, 1.)?, RED.0.repeat(3));
+    assert!(gpu.last_readback().is_none());
+    assert!(gpu.last_instance_upload().cpu_time.is_none());
+    Ok(())
+}
+
+#[test]
+fn sparse_instance_writes_match_fresh_pixels_and_survive_rejected_updates() -> silvan::Result<()> {
+    let scene = |colors: &[Color]| DisplayList {
+        clear: BLACK,
+        commands: colors
+            .iter()
+            .enumerate()
+            .map(|(i, &color)| FillRect(Rect::new(i as f32, 0., 1., 1.), color))
+            .collect(),
+    };
+    let original = scene(&[RED; 6]);
+    let mut gpu = OffscreenRenderer::profiled(&original)?;
+    assert!(gpu.last_readback().is_none());
+    assert_eq!(gpu.render(6, 1, 1.)?, RED.0.repeat(6));
+    let first = gpu.last_instance_upload();
+    assert!(first.cpu_time.is_some());
+    assert_eq!(first.write_calls, 1);
+    assert_eq!(first.payload_bytes, first.written_bytes);
+    let stride = first.written_bytes / 6;
+    assert!(stride > 0);
+    // A superseded edit must never reach the device.
+    gpu.set_scene(&scene(&[BLUE; 6]))?;
+    gpu.set_scene(&original)?;
+    assert_eq!(gpu.render(6, 1, 1.)?, RED.0.repeat(6));
+    assert_eq!(gpu.last_instance_upload().written_bytes, 0);
+    assert_eq!(gpu.last_instance_upload().write_calls, 0);
+    let colors = [RED, GREEN, GREEN, RED, BLUE, RED];
+    gpu.set_scene(&scene(&colors))?;
+    let pixels: Vec<u8> = colors.into_iter().flat_map(|c| c.0).collect();
+    assert_eq!(gpu.render(6, 1, 1.)?, pixels);
+    let changed = gpu.last_instance_upload();
+    assert_eq!(changed.written_bytes, 3 * stride);
+    assert_eq!(changed.changed_ranges, 2);
+    assert_eq!(changed.write_calls, 1);
+    let mut invalid = original.clone();
+    invalid.commands.push(PopClip);
+    assert!(gpu.set_scene(&invalid).is_err());
+    assert_eq!(
+        gpu.last_instance_upload().written_bytes,
+        changed.written_bytes
+    );
+    assert_eq!(gpu.render(6, 1, 1.)?, pixels);
+    assert_eq!(gpu.last_instance_upload().written_bytes, 0);
+    let profile = gpu.last_readback().unwrap();
+    assert!(profile.gpu_copy.is_none() || gpu.last_frame.gpu_time.is_some());
+    gpu.set_scene(&scene(&colors[..3]))?;
+    assert_eq!(&gpu.render(6, 1, 1.)?[12..], BLACK.0.repeat(3));
+    assert_eq!(gpu.last_instance_upload().written_bytes, 0);
+    gpu.set_scene(&scene(&colors))?;
+    assert_eq!(gpu.render(6, 1, 1.)?, pixels);
+    assert_eq!(gpu.last_instance_upload().written_bytes, 0);
+    // The final changed record and appended records form one run.
+    gpu.set_scene(&scene(&[RED, GREEN, GREEN, RED, BLUE, GREEN, BLUE]))?;
+    assert_eq!(&gpu.render(7, 1, 1.)?[24..], BLUE.0);
+    assert_eq!(gpu.last_instance_upload().written_bytes, 2 * stride);
+    assert_eq!(gpu.last_instance_upload().write_calls, 1);
+    gpu.set_scene(&scene(&[GREEN; 64]))?;
+    assert_eq!(gpu.render(64, 1, 1.)?, GREEN.0.repeat(64));
+    assert_eq!(gpu.last_instance_upload().written_bytes, 64 * stride);
+    // Sparse runs span more than one staging allocation.
+    gpu.set_scene(&scene(&[GREEN; 1600]))?;
+    gpu.render(1600, 1, 1.)?;
+    let striped = [BLUE, GREEN].repeat(800);
+    gpu.set_scene(&scene(&striped))?;
+    let expected: Vec<u8> = striped.iter().flat_map(|color| color.0).collect();
+    assert_eq!(gpu.render(1600, 1, 1.)?, expected);
+    let upload = gpu.last_instance_upload();
+    assert_eq!(upload.written_bytes, 800 * stride);
+    assert_eq!(upload.changed_ranges, 800);
+    assert_eq!(upload.write_calls, 2);
+    Ok(())
+}
+
+#[test]
+fn identical_vertices_can_sample_a_replaced_image() -> silvan::Result<()> {
+    let image = |color: Color| -> silvan::Result<DisplayList> {
+        let image = Arc::new(Image::from_rgba8(1, 1, color.0.to_vec())?);
+        Ok(DisplayList {
+            clear: BLACK,
+            commands: vec![DrawImage(Rect::new(0., 0., 1., 1.), image)],
+        })
+    };
+    let mut gpu = OffscreenRenderer::new(&image(RED)?)?;
+    assert_eq!(gpu.render(1, 1, 1.)?, RED.0);
+    gpu.set_scene(&image(BLUE)?)?;
+    assert_eq!(gpu.render(1, 1, 1.)?, BLUE.0);
+    assert_eq!(gpu.last_instance_upload().written_bytes, 0);
     Ok(())
 }

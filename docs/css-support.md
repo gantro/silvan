@@ -6,6 +6,14 @@ The [P4 verification notes](#p4-verification-and-remaining-deviations) cover the
 
 `css!` compiles a string literal. `css_file!` compiles a file relative to the invoking Rust source and tracks edits through Cargo. Both emit typed selector and declaration data. The optional `runtime-html` feature exposes the same stylesheet compiler as `compile_css`. Static HTML style attributes compile into shared declaration lists. For signal-bound style attributes, the layout tree caches declarations until the source changes.
 
+## Retained style updates
+
+Each layout tree tracks its own position in a document's history of the last 64 attribute edits. Assigning the same value leaves the history unchanged. On a stable tree, a class, attribute or inline-style change recomputes the affected element and its descendants. This preserves inherited values, custom properties and descendant selector matching. Overlapping changes in a batch share one traversal. A stylesheet containing an adjacent sibling selector widens these updates to the layout parent, across transparent template fragments.
+
+For hover, active, focus, focus-visible and focus-within, Silvan checks the relevant selector compounds on the old and new input paths. A state change that cannot affect a selector needs no cascade work. Text and canvas bindings can still trigger measurement, layout and repaint.
+
+Structural edits, skipped history, stylesheet replacement and changes to global style inputs such as viewport size trigger full reconciliation. The same fallback covers uncertain dependencies including custom elements, selects, `ch` measurements and changes to fixed positioning or containing blocks. No manual invalidation is required. The [layout tests](../tests/css_layout.rs) compare incremental and fresh trees across multiple views and input changes.
+
 ## Supported features
 
 | Area | Accepted syntax and behavior |
