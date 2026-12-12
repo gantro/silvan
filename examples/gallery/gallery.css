@@ -38,7 +38,8 @@ button:active { background: #bed0b1; }
 .samples { height: 112px; overflow: auto; border: 1px solid #a4b29f; background: #fbfaf4; }
 .samples p { padding: 9px 14px; }
 .samples .alternate { background: #e6eadf; }
-.cascade { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 6px; }
+.cascade { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+.cascade.compact { max-width: 499px; }
 .chip.accent { background: #b8c79d; }
 .chip[data-fixed] { background: #e6ce95 !important; }
 @media (max-width: 560px) {
@@ -46,5 +47,4 @@ button:active { background: #bed0b1; }
     header > h1 { font-size: 36px; }
     .tracks { grid-template-columns: 68px 1fr 2fr; }
     .tile { padding: 8px; }
-    .cascade { grid-template-columns: 1fr 1fr; }
 }

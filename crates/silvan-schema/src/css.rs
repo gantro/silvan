@@ -9,6 +9,9 @@ mod paint;
 mod transitions;
 mod variables;
 
+/// Bound on explicit track lists, implicit sizing patterns and numeric grid lines.
+pub const MAX_GRID_TRACKS: usize = 1024;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CssColorStop {
     pub offset: f32,
@@ -1203,7 +1206,7 @@ impl Property {
             ZIndex => one_of("auto") || v.number().is_some_and(|n| n.fract() == 0.),
             GridTemplateColumns | GridTemplateRows if one_of("none") => true,
             GridTemplateColumns | GridTemplateRows | GridAutoColumns | GridAutoRows => {
-                matches!(v,Value::List(xs) if !xs.is_empty() && xs.len()<=1024 && xs.iter().all(grid::track))
+                matches!(v, Value::List(xs) if grid::valid_tracks(xs, *self == GridTemplateColumns))
             }
             _ => {
                 let physical = self.physical(false);
@@ -1808,6 +1811,11 @@ pub fn parse_declarations<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Declaration>
                 && !value.iter().any(|v| matches!(v, Value::Var(..)))
                 && prop.expand(&value).is_none()
             {
+                if value.iter().any(grid::is_auto_repeat) {
+                    return Err(loc.new_custom_error(format!(
+                        "unsupported automatic repeat for {name}. Use a single grid-template-columns repeat with auto-fit or auto-fill and minmax(<positive length>, <positive fr>)"
+                    )));
+                }
                 return Err(loc.new_custom_error(format!("unsupported value for {name}")));
             }
             Ok(Declaration {

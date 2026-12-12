@@ -1093,6 +1093,64 @@ fn p4_touch_none_stops_scroll_at_inner_boundary() {
 }
 
 #[test]
+fn grid_auto_repeat_keeps_focus_pointer_targets_and_dom_tab_order() {
+    let styles = silvan::css_file!("fixtures/grid_auto_repeat.css");
+    for class in ["", "fill", "rtl", "fill rtl"] {
+        let sidebar = signal("");
+        let side = sidebar.clone();
+        let third = signal(true);
+        let shown = third.clone();
+        let mut v = styled_view(
+            html! {<main><aside class={side.get()}/><section class={class}>
+                <button id="a"/><button id="b"/>if shown.get() {html!{<button id="c"/>}}
+            </section></main>},
+            styles,
+        );
+        v.handle(InputEvent::Resize([640., 160.])).unwrap();
+        let [a, b, c] = ["a", "b", "c"].map(|s| id(&v, s));
+        let clicks = Rc::new(RefCell::new(Vec::new()));
+        let log = clicks.clone();
+        v.document.listen(v.root, "click", false, move |e| {
+            log.borrow_mut().push(e.target)
+        });
+        for card in [a, b] {
+            key(&mut v, "Tab");
+            assert_eq!(v.focused(), Some(card));
+        }
+        let old_c = center(&v, c);
+        sidebar.set("narrow");
+        v.refresh().unwrap();
+        assert_eq!(v.focused(), Some(b));
+        assert_ne!(v.layout.hit_test(old_c), Some(c));
+        key(&mut v, "Tab");
+        assert_eq!(v.focused(), Some(c));
+        let point = center(&v, b);
+        for phase in [PointerPhase::Down, PointerPhase::Up] {
+            pointer(&mut v, Pointer::Mouse, phase, point);
+        }
+        assert_eq!(v.focused(), Some(b));
+        let removed = center(&v, c);
+        third.set(false);
+        v.refresh().unwrap();
+        assert_eq!(v.focused(), Some(b));
+        assert_eq!(v.document.find_id(v.root, "b"), Some(b));
+        assert_eq!(
+            v.layout.hit_test(removed) == Some(b),
+            !class.contains("fill")
+        );
+        for card in [a, b] {
+            key(&mut v, "Tab");
+            assert_eq!(v.focused(), Some(card));
+            let point = center(&v, card);
+            for phase in [PointerPhase::Down, PointerPhase::Up] {
+                pointer(&mut v, Pointer::Mouse, phase, point);
+            }
+        }
+        assert_eq!(*clicks.borrow(), [b, a, b]);
+    }
+}
+
+#[test]
 fn p4_implicit_grid_tab_order_remains_dom_order() {
     let mut v = view(
         html! {<main style="display:grid;direction:rtl;grid-auto-flow:column;grid-auto-columns:80px">

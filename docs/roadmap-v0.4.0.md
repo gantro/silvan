@@ -1,6 +1,6 @@
 # Silvan v0.4.0 roadmap
 
-**Proposed on 12 December 2026** after reviewing `main` at `7dac561da21b`. The [v0.3.0 release record](roadmap-v0.3.0.md#release-gates--11-december-2026) covers the starting point. The milestones below describe proposed behavior. The [HTML and CSS comparison](web-standards-support.md) describes current support.
+**Proposed on 12 December 2026** after reviewing `main` at `7dac561da21b`. The [v0.3.0 release record](roadmap-v0.3.0.md#release-gates--11-december-2026) covers the starting point. The milestones below record implementation and verification. The [HTML and CSS comparison](web-standards-support.md) describes current support.
 
 The first two milestones address accidental disclosure and lost work. The third targets the cost of typing and navigating long notes. The last two remove workarounds for form bindings and responsive panels.
 
@@ -62,11 +62,11 @@ The [document](../crates/silvan-core/src/document/controls.rs) keeps live checke
 
 ## 5. Let a grid adapt to its panel
 
-The [gallery](../examples/gallery/gallery.css) switches between four and two columns at a viewport breakpoint. A sidebar can shrink the content area without changing that viewport. Authors currently have to measure the panel themselves to choose a column count.
+**Implemented on 12 December 2026.** The [gallery](../examples/gallery/gallery.css) uses `repeat(auto-fit, minmax(160px, 1fr))` for its cascade cards. Click **Narrow panel** and **Full width** to change the panel width while the window stays the same size.
 
-Support [automatic grid repetition](https://www.w3.org/TR/css-grid-2/#auto-repeat) for a single column repeat with a fixed positive length minimum and flexible maximum, starting with `repeat(auto-fit, minmax(160px, 1fr))` and its `auto-fill` counterpart. Retain the [1,024-track bound](css-support.md#p4-verification-and-remaining-deviations). Keep compiled and runtime CSS validation consistent and diagnose unsupported forms.
+[Automatic grid columns](css-support.md#automatic-grid-columns) support a single `auto-fit` or `auto-fill` repeat with a positive length minimum and a positive `fr` maximum. Layout resolves the repeat against the available panel width and caps the explicit grid at 1,024 columns before placement. Inline, file-backed and runtime stylesheets share validation. [Compiler tests](../tests/test_compiled_assets.py) check source locations for unsupported forms.
 
-**Acceptance.** Resize a gallery panel at fixed viewport width. With 10 px gaps and three cards, 499 CSS px fits two columns and 500 fits three. Remove the third card at 500 px. With `auto-fit` the remaining cards each occupy 245 px. With `auto-fill` each stays 160 px wide. Check [geometry](../tests/css_layout.rs), RTL placement, pointer targets, retained focus and DOM Tab order without recompiling CSS.
+**Verified.** At a fixed 640 × 160 viewport, [geometry tests](../tests/css_layout.rs) changed the sidebar width by 1 CSS px. With three cards and 10 px gaps, a 499 px panel fit two 244.5 px columns and a 500 px panel fit three 160 px columns. Removing the third card at 500 px gave each remaining card 245 px with `auto-fit` and 160 px with `auto-fill`. [Input tests](../tests/input.rs) verified pointer targets, retained focus and DOM Tab order in LTR and RTL with the same compiled stylesheet. The Windows gallery smoke test presented the initial and scrolled frames. All-feature cross-checks passed for Linux x86-64 and macOS arm64. Native gallery runs on those platforms remain open.
 
 ## What to preserve
 

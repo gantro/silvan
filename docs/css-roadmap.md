@@ -81,7 +81,7 @@ All eight items are implemented for the [documented subset](css-support.md#p4-ve
 
 ### Revisit with a desktop fixture
 
-- **Responsive galleries.** Consider `repeat(auto-fit/auto-fill, minmax(…))`, named areas and dense placement after implicit tracks. The current alternative is explicit tracks at viewport breakpoints. Measure placement and resize costs before extending the grid algorithm. [Grid](https://www.w3.org/TR/css-grid-2/)
+- **Responsive galleries.** The [gallery](../examples/README.md#css-gallery) uses [automatic grid columns](css-support.md#automatic-grid-columns) as of v0.4.0 milestone 5. Consider named areas and dense placement when a desktop fixture needs them. Measure placement and resize costs before extending the grid algorithm. [Grid](https://www.w3.org/TR/css-grid-2/)
 - **Rich text.** Add `vertical-align` for inline icons after the fragment fixes. Prioritize `white-space:break-spaces` and `word-break` if code or CJK fixtures need them. Require language-sensitive casing and selection mapping before `text-transform`. [CSS Text](https://www.w3.org/TR/css-text-3/) · [Inline alignment](https://www.w3.org/TR/CSS2/visudet.html#propdef-vertical-align)
 - **Theming and polish.** Defer `appearance:none` until each affected control remains operable and focusable without its artwork. Defer [scrollbar colors and thickness](https://www.w3.org/TR/css-scrollbars-1/), smooth scrolling, gradient variants and additional transition targets until a component justifies the platform or rendering work. Existing [P2 limits](css-support.md#p2-verification-and-remaining-deviations) on auto-inset fixed positioning and decoration shadows have lower impact than obscured content.
 

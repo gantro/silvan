@@ -61,6 +61,8 @@ Append `-- --smoke` for a self-closing edit and dialog presentation check. See t
 
 Run the gallery, click **Reverse order** to change the flex layout, and resize the window to exercise the grid and viewport rules. Scroll inside the sample panel to see remaining wheel movement pass to the page.
 
+In **The cascade**, click **Narrow panel** to limit the grid to 499 CSS px, then **Full width** to release the limit. Keep the window wide enough for at least three cards. The [automatic columns](../docs/css-support.md#automatic-grid-columns) wrap and expand as the panel changes width.
+
 ```sh
 cargo run --locked -p silvan --example gallery
 ```

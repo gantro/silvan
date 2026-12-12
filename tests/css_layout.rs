@@ -367,6 +367,35 @@ fn dynamic_inline_styles_relayout_only_when_geometry_changes() {
 }
 
 #[test]
+fn gallery_panel_toggle_reflows_cards_without_a_window_resize() {
+    let mut g = gallery::Gallery::new([780., 1050.]).unwrap();
+    let toggle = g.doc.find_id(g.root, "resize-panel").unwrap();
+    let panel = g.doc.find_id(g.root, "sources").unwrap();
+    let first = child(&g.doc, panel, 0);
+    let third = child(&g.doc, panel, 2);
+    for compact in [false, true, false] {
+        let a = g.layout.bounds(first).unwrap();
+        let c = g.layout.bounds(third).unwrap();
+        if compact {
+            near(g.layout.bounds(panel).unwrap().width, 499.);
+            near(a.width, 244.5);
+            near(c.x, a.x);
+            near(c.y, a.y + a.height + 10.);
+        } else {
+            near(c.y, a.y);
+            assert!(c.x > a.x);
+        }
+        let b = g.layout.bounds(toggle).unwrap();
+        assert_eq!(
+            g.button(g.layout.hit_test([b.x + 4., b.y + 4.])),
+            Some(toggle)
+        );
+        g.doc.click(toggle);
+        g.update().unwrap();
+    }
+}
+
+#[test]
 fn gallery_reverses_the_mounted_swatches_and_preserves_scroll_on_restyle() {
     let mut g = gallery::Gallery::new([780., 600.]).unwrap();
     let article = child(&g.doc, g.root, 1);
@@ -881,6 +910,175 @@ fn transformed_containing_block_changes_only_relayout_on_entry_and_exit() {
         near(r.x, x);
         near(r.width, width);
     }
+}
+
+#[test]
+fn grid_auto_repeat_follows_panel_width_and_collapses_only_empty_fit_tracks() {
+    let sheet = silvan::css_file!("fixtures/grid_auto_repeat.css");
+    let viewport = [640., 160.];
+    for (class, rtl, fill) in [
+        ("", false, false),
+        ("fill", false, true),
+        ("rtl", true, false),
+        ("fill rtl", true, true),
+    ] {
+        let sidebar = signal("");
+        let side = sidebar.clone();
+        let third = signal(true);
+        let shown = third.clone();
+        let mut doc = Document::new();
+        let root = doc.mount(
+            html! {<main><aside class={side.get()}/><section class={class}>
+                <button id="a"/><button id="b"/>if shown.get() {html!{<button id="c"/>}}
+            </section></main>},
+        );
+        let grid = child(&doc, root, 1);
+        let [a, b, c] = ["a", "b", "c"].map(|s| doc.find_id(root, s).unwrap());
+        let mut t = layout(&[], &[sheet]);
+        for (side, show, width, column) in [
+            ("", true, 499., 244.5),
+            ("narrow", true, 500., 160.),
+            ("narrow", false, 500., if fill { 160. } else { 245. }),
+            ("", false, 499., 244.5),
+            ("narrow", true, 500., 160.),
+        ] {
+            sidebar.set(side);
+            third.set(show);
+            doc.flush();
+            update(&mut t, &doc, root, viewport);
+            let panel = t.bounds(grid).unwrap();
+            near(panel.width, width);
+            let cards = [Some(a), Some(b), doc.find_id(root, "c")];
+            assert_eq!(cards[2].is_some(), show);
+            if !show {
+                assert!(t.bounds(c).is_none());
+            }
+            for (i, card) in cards.into_iter().flatten().enumerate() {
+                let rect = t.bounds(card).unwrap();
+                let wrapped = i == 2 && width < 500.;
+                let start = if wrapped {
+                    0.
+                } else {
+                    i as f32 * (column + 10.)
+                };
+                near(rect.width, column);
+                near(
+                    rect.x - panel.x,
+                    if rtl { width - column - start } else { start },
+                );
+                near(rect.y - panel.y, if wrapped { 42. } else { 0. });
+                assert_eq!(t.hit_test([rect.x + 2., rect.y + 2.]), Some(card));
+            }
+            assert!(!update(&mut t, &doc, root, viewport));
+        }
+    }
+}
+
+#[test]
+fn grid_auto_repeat_is_bounded_and_uses_the_content_box() {
+    let sheet = css!("section {display:grid}
+        #wide {width:4096px;grid-template-columns:repeat(auto-fill,minmax(1px,1fr))}
+        #gaps {width:3071px;gap:1px;grid-template-columns:repeat(auto-fill,minmax(.25px,1fr))}
+        #fit {width:4096px;grid-template-columns:repeat(auto-fit,minmax(1px,1fr))}
+        #limit {width:4096px;gap:0.125px;grid-template-columns:repeat(auto-fit,minmax(1px,1fr))}
+        #limit > div {grid-row:1;grid-column:1024}
+        #limit > .end {grid-column:-2 / -1}
+        #box {width:524px;box-sizing:border-box;padding:10px;border:2px solid red;gap:2%;font-size:16px;
+            --card:10em;grid-template-columns:repeat(auto-fill,minmax(var(--card),2fr))}
+        #narrow {width:120px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+        #intrinsic {width:max-content;grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}
+        #last {grid-column:-2 / -1}");
+    let mut doc = Document::new();
+    let root = doc.mount(html! {<main>
+        <section id="wide"><div id="last"/></section>
+        <section id="gaps"><div/></section>
+        <section id="fit"><div/><div/></section>
+        <section id="limit"><div/><div class="end"/></section>
+        <section id="box"><div/><div/></section>
+        <section id="narrow"><div/></section>
+        <section id="intrinsic"><div/></section>
+    </main>});
+    let mut tree = layout(&[], &[sheet]);
+    update(&mut tree, &doc, root, [5000., 260.]);
+    let rect = |name, index| {
+        tree.bounds(child(&doc, doc.find_id(root, name).unwrap(), index))
+            .unwrap()
+    };
+    near(rect("wide", 0).width, 4.);
+    near(rect("wide", 0).x, 4092.);
+    near(rect("gaps", 0).width, 2.);
+    near(rect("fit", 0).width, 2048.);
+    // After clamping, column 1024 and the last column are the same track.
+    near(rect("limit", 0).width, 4096.);
+    assert_eq!(rect("limit", 0), rect("limit", 1));
+    near(rect("box", 0).width, 160.);
+    near(rect("box", 1).x, 182.);
+    near(rect("narrow", 0).width, 160.);
+    near(rect("intrinsic", 0).width, 160.);
+    near(
+        tree.bounds(doc.find_id(root, "intrinsic").unwrap())
+            .unwrap()
+            .width,
+        160.,
+    );
+}
+
+#[test]
+fn grid_auto_repeat_rejects_unsupported_forms_and_invalid_substitution() {
+    use silvan_schema::css::inline_style;
+    for bad in [
+        "grid-template-rows:repeat(auto-fill,minmax(10px,1fr))",
+        "grid-auto-columns:repeat(auto-fit,minmax(10px,1fr))",
+        "grid-template-columns:repeat(auto-fit,1fr)",
+        "grid-template-columns:repeat(auto-fit,10px)",
+        "grid-template-columns:repeat(auto-fit,minmax(auto,1fr))",
+        "grid-template-columns:repeat(auto-fill,minmax(20%,1fr))",
+        "grid-template-columns:repeat(auto-fill,minmax(0px,1fr))",
+        "grid-template-columns:repeat(auto-fit,minmax(-1px,1fr))",
+        "grid-template-columns:repeat(auto-fit,minmax(10px,10px))",
+        "grid-template-columns:repeat(auto-fit,minmax(10px,0fr))",
+        "grid-template-columns:repeat(auto-fit,minmax(10px,-2fr))",
+        "grid-template-columns:repeat(auto-fill,minmax(10px,1fr) 1px)",
+        "grid-template-columns:1px repeat(auto-fit,minmax(10px,1fr))",
+        "grid-template-columns:repeat(auto-fit,minmax(10px,1fr)) repeat(auto-fill,minmax(10px,1fr))",
+        "grid-template-columns:repeat(2,repeat(auto-fill,minmax(10px,1fr)))",
+        "grid-template-columns:repeat(1025,1px)",
+    ] {
+        let error = inline_style(bad).unwrap_err();
+        assert!(error.starts_with("1:"), "{bad}: {error}");
+        #[cfg(feature = "runtime-html")]
+        assert!(
+            silvan::compile_css(&format!("main{{\n{bad}}}"))
+                .unwrap_err()
+                .starts_with("2:"),
+            "{bad}"
+        );
+    }
+    let sheet = css!(
+        "main{--min:0px;grid-template-columns:20px;grid-template-columns:repeat(auto-fill,minmax(var(--min),1fr))}"
+    );
+    let mut doc = Document::new();
+    let root = doc.mount(html! {<main/>});
+    let mut tree = layout(&[], &[sheet]);
+    update(&mut tree, &doc, root, [200., 100.]);
+    assert!(
+        tree.style(root)
+            .unwrap()
+            .get(&Property::GridTemplateColumns)
+            .is_none()
+    );
+}
+
+#[cfg(feature = "runtime-html")]
+#[test]
+fn grid_auto_repeat_macro_file_and_runtime_are_equivalent() {
+    let runtime = silvan::compile_css(include_str!("fixtures/grid_auto_repeat.css")).unwrap();
+    let file = silvan::css_file!("fixtures/grid_auto_repeat.css");
+    let inline = css!("main{display:flex;width:600px}aside{width:101px;flex-shrink:0}aside.narrow{width:100px}
+        section{display:grid;flex:1 1 0px;min-width:0;gap:10px;grid-auto-rows:32px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+        section.fill{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}section.rtl{direction:rtl}");
+    assert_eq!(runtime.rules, file.rules);
+    assert_eq!(runtime.rules, inline.rules);
 }
 
 #[test]

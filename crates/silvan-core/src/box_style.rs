@@ -36,7 +36,13 @@ fn tracks(v: Option<&Value>) -> Vec<GridTemplateComponent<String>> {
     match v {
         Some(Value::List(xs)) => xs
             .iter()
-            .map(|v| GridTemplateComponent::Single(track(v)))
+            .map(|v| match v {
+                Value::Function(f, args) if f == "repeat" => {
+                    // Fixed counts are already expanded by the schema.
+                    taffy::style_helpers::repeat(args[0].word().unwrap(), vec![track(&args[2])])
+                }
+                _ => GridTemplateComponent::Single(track(v)),
+            })
             .collect(),
         _ => vec![],
     }

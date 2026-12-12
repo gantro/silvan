@@ -15,6 +15,9 @@ impl Gallery {
         let reversed = signal(false);
         let classes = reversed.clone();
         let label = reversed.clone();
+        let compact = signal(false);
+        let panel_class = compact.clone();
+        let panel_label = compact.clone();
         let mut doc = Document::new();
         let root = doc.mount(html! {
             <main id="gallery">
@@ -38,9 +41,14 @@ impl Gallery {
                         <div class="tracks"><div>"Fixed"</div><div>"1fr"</div><div class="wide">"2fr"</div></div>
                     </section>
                     <div class="rule"/>
-                    <section><h2>"The cascade"</h2>
-                        <p class="note">"The labels show which declaration supplies each background."</p>
-                        <div class="cascade">
+                    <section>
+                        <div class="section-head"><h2>"The cascade"</h2>
+                            <button id="resize-panel" on:click={move |_| compact.update(|v| *v = !*v)}>
+                                {move || if panel_label.get() { "Full width" } else { "Narrow panel" }}
+                            </button>
+                        </div>
+                        <p class="note">"Each card shows its background source. Columns fit the panel with a 160px minimum."</p>
+                        <div id="sources" class={move || if panel_class.get() { "cascade compact" } else { "cascade" }}>
                             <div class="chip">"Default"</div><div class="chip accent">"Class"</div>
                             <div class="chip accent" style="background: #e1b49a">"Inline"</div>
                             <div class="chip accent" data-fixed="" style="background: #e1b49a">"Important"</div>

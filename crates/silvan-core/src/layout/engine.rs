@@ -2,16 +2,22 @@
 //! cache. Its default layout view resolves every calc handle to zero, so supply
 //! the layout traits here to resolve against the basis chosen by each algorithm.
 use super::{ComputedStyle, Leaf, P, Value};
+use silvan_schema::css::MAX_GRID_TRACKS;
 use std::{
     collections::HashMap,
     ops::{Deref, DerefMut},
 };
-use taffy::{compute::BlockContext, util::ResolveOrZero, *};
+use taffy::{
+    compute::BlockContext,
+    util::{MaybeMath, MaybeResolve, ResolveOrZero},
+    *,
+};
 
 pub(super) struct Engine {
     tree: TaffyTree<Leaf>,
     layouts: HashMap<NodeId, Layout>,
     grids: HashMap<NodeId, DetailedLayoutInfo>,
+    bounded_grid: Option<Box<(NodeId, Style)>>,
     handles: HashMap<NodeId, HashMap<(P, usize), usize>>,
     expressions: HashMap<usize, (Value, bool)>,
     intrinsic: HashMap<usize, [f32; 2]>,
@@ -24,6 +30,7 @@ impl Default for Engine {
             tree: TaffyTree::new(),
             layouts: HashMap::new(),
             grids: HashMap::new(),
+            bounded_grid: None,
             handles: HashMap::new(),
             expressions: HashMap::new(),
             intrinsic: HashMap::new(),
@@ -353,6 +360,75 @@ impl Engine {
             },
         );
     }
+    // Taffy permits 10,000 explicit tracks. Restrict automatic repetition
+    // before placement, including empty columns addressed by negative lines.
+    // Keep a fixed minimum during intrinsic measurement (no percentage basis).
+    fn bound_auto_columns(&self, node: NodeId, input: &LayoutInput) -> Option<Style> {
+        let style = self.style(node).unwrap();
+        let [GridTemplateComponent::Repeat(repeat)] = style.grid_template_columns.as_slice() else {
+            return None;
+        };
+        let resolve = |handle, basis| self.resolve_calc_value(handle, basis);
+        let minimum = repeat.tracks[0].min.definite_value(None, resolve)?;
+        let parent = input.parent_size;
+        let inset = (style.padding.resolve_or_zero(parent.width, resolve)
+            + style.border.resolve_or_zero(parent.width, resolve))
+        .horizontal_axis_sum();
+        let extra = if style.box_sizing == BoxSizing::ContentBox {
+            inset
+        } else {
+            0.
+        };
+        // Match Taffy's precedence for the definite size used for repetition.
+        let resolve_width = |size: Size<Option<f32>>| {
+            size.maybe_apply_aspect_ratio(style.aspect_ratio)
+                .width
+                .map(|width| width + extra)
+        };
+        let min = resolve_width(style.min_size.maybe_resolve(parent, resolve));
+        let max = resolve_width(style.max_size.maybe_resolve(parent, resolve));
+        let preferred = input.known_dimensions.width.or_else(|| {
+            if input.sizing_mode == SizingMode::InherentSize {
+                resolve_width(style.size.maybe_resolve(parent, resolve))
+            } else {
+                None
+            }
+        });
+        let gutter = if style.overflow.y == Overflow::Scroll {
+            style.scrollbar_width
+        } else {
+            0.
+        };
+        let outer = preferred.or(max).or(min).maybe_clamp(min, max)?;
+        let width = outer.max(inset) - (inset + gutter);
+        let gap = style.gap.width.resolve_or_zero(Some(width), resolve);
+        let limit = MAX_GRID_TRACKS as f32;
+        let min_only = preferred.is_none() && max.is_none();
+        let additional = (width - minimum) / (minimum + gap);
+        let extra_columns = if min_only {
+            additional.ceil()
+        } else {
+            additional.floor()
+        };
+        if extra_columns < limit {
+            return None;
+        }
+        let mut bounded = style.clone();
+        let GridTemplateComponent::Repeat(columns) = &mut bounded.grid_template_columns[0] else {
+            unreachable!()
+        };
+        if columns.count == RepetitionCount::AutoFill {
+            columns.count = RepetitionCount::Count(MAX_GRID_TRACKS as u16);
+        } else {
+            // Retain native auto-fit so occupancy, spans and collapsed gutters
+            // still work. Aim inside the rounding interval, away from either
+            // boundary. A min-only constraint rounds up, other sizes round down.
+            let target = if min_only { limit - 0.5 } else { limit + 0.5 };
+            columns.tracks[0].min = MinTrackSizingFunction::length((width + gap) / target - gap);
+        }
+        Some(bounded)
+    }
+
     fn child_layout(
         &mut self,
         node: NodeId,
@@ -369,7 +445,17 @@ impl Engine {
                 (Display::Block, true) => compute_block_layout(tree, node, input, block),
                 (Display::FlowRoot, true) => compute_block_layout(tree, node, input, None),
                 (Display::Flex, true) => compute_flexbox_layout(tree, node, input),
-                (Display::Grid, true) => compute_grid_layout(tree, node, input),
+                (Display::Grid, true) => {
+                    if let Some(style) = tree.bound_auto_columns(node, &input) {
+                        // Scope the override to this layout input, including nested grids.
+                        let previous = tree.bounded_grid.replace(Box::new((node, style)));
+                        let out = compute_grid_layout(tree, node, input);
+                        tree.bounded_grid = previous;
+                        out
+                    } else {
+                        compute_grid_layout(tree, node, input)
+                    }
+                }
                 (_, false) => {
                     let leaf = tree.get_node_context(node);
                     let style = tree.style(node).unwrap();
@@ -512,6 +598,11 @@ impl LayoutGridContainer for Engine {
     type GridContainerStyle<'a> = &'a Style;
     type GridItemStyle<'a> = &'a Style;
     fn get_grid_container_style(&self, node: NodeId) -> &Style {
+        if let Some((id, style)) = self.bounded_grid.as_deref()
+            && *id == node
+        {
+            return style;
+        }
         self.style(node).unwrap()
     }
     fn get_grid_child_style(&self, node: NodeId) -> &Style {
