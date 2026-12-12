@@ -254,6 +254,14 @@ impl InputView<'_> {
                 }
             }
         }
+        self.layout.paint_text_shadows(
+            id,
+            glyphs
+                .iter()
+                .map(|(run, [x, y], _)| (run, [x - scroll[0], y - scroll[1]])),
+            self.mode,
+            &mut v.commands,
+        );
         for (run, [x, y], color) in glyphs {
             self.layout
                 .paint_decoration(id, &run, [x - scroll[0], y - scroll[1]], &mut v.commands);
@@ -268,7 +276,13 @@ impl InputView<'_> {
         if focused {
             translate(&mut cursor);
             if caret.is_some() {
-                v.commands.push(PaintCommand::FillRect(cursor, color));
+                let caret_color = self
+                    .layout
+                    .style(id)
+                    .and_then(|s| s.get(&silvan_schema::css::Property::CaretColor))
+                    .and_then(|v| v.used_color(color))
+                    .unwrap_or(color);
+                v.commands.push(PaintCommand::FillRect(cursor, caret_color));
             }
             let area = self.layout.visible_rect(id, cursor.intersect(clip));
             if !area.is_empty() {

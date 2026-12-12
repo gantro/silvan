@@ -4,6 +4,8 @@ P1 changes the control theme’s keyboard focus border to an outline. Custom the
 
 The [P0 CSS migration notes](css-support.md#p0-verification-and-migration) cover changed background defaults, gradient and transition midpoints, flex bases, scrollbars and shadow edges.
 
+P2 changes how interrupted transitions reverse. Durations shorten according to eased progress at the style change, including when the change falls between frames. The [P2 contract](css-support.md#p2-verification-and-remaining-deviations) lists the supported grid, positioning, painting, motion and text-selection behavior.
+
 Use Rust 1.95 or newer and Python 3.12 or newer. Silvan is a library distributed as nine Cargo archives and a source kit with runnable examples. The public application dependency is `silvan`.
 
 ```sh

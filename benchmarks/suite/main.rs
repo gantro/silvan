@@ -71,24 +71,12 @@ fn updates() -> Result {
     metric("updates.paint_p95_ms", p95(paint));
     Ok(())
 }
-fn list(decorated: bool) -> Result {
+fn list(name: &str, sheet: &'static silvan::Stylesheet) -> Result {
     let face = font()?;
     let before = heap::live();
     let (list, controller) = virtual_list(100_000, 20., 2, |index| html! {<p>{index}</p>})?;
     let mut doc = Document::new();
     let root = doc.mount(list);
-    let (name, sheet) = if decorated {
-        (
-            "p1_list",
-            css!(
-                "p {height:20px; box-sizing:border-box; border-left:2px dashed teal;
-            border-radius:8px 0 / 50% 0; padding-inline-start:calc(1% + 3px);
-            text-decoration:underline dotted; letter-spacing:0.5px; cursor:pointer}"
-            ),
-        )
-    } else {
-        ("list", css!("p {height:20px}"))
-    };
     let layout = LayoutTree::new(Cascade::new(&[], &[sheet]), face);
     let mut view = InputView::new(doc, root, layout, [360., 400.], TextRenderMode::Raster)?;
     view.bind_virtual_list(root, controller)?;
@@ -158,8 +146,23 @@ fn main() -> Result {
     println!("meta\tdriver\t{} {}", info.driver, info.driver_info);
     drop(gpu);
     updates()?;
-    list(false)?;
-    list(true)?;
+    list("list", css!("p{height:20px}"))?;
+    list(
+        "p1_list",
+        css!(
+            "p{height:20px;box-sizing:border-box;border-left:2px dashed teal;
+        border-radius:8px 0 / 50% 0;padding-inline-start:calc(1% + 3px);
+        text-decoration:underline dotted;letter-spacing:0.5px;cursor:pointer}"
+        ),
+    )?;
+    list(
+        "p2_cards",
+        css!(
+            "p{height:20px;box-sizing:border-box;border-radius:5px;
+        background:linear-gradient(to bottom right,#fff,#eceff1);
+        box-shadow:0 2px 4px 1px #0004,inset 0 0 2px 1px #7898}"
+        ),
+    )?;
     rendering::canvas()?;
     rendering::text()?;
     Ok(())

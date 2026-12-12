@@ -78,6 +78,15 @@ impl InputView<'_> {
             }
             return Ok(());
         }
+        if m.shortcut && key.eq_ignore_ascii_case("c") && !self.editors.contains_key(&target) {
+            let text = self
+                .layout
+                .selected_document_text(&self.document, self.root);
+            if !text.is_empty() {
+                self.clipboard = Some(ClipboardWrite { text, cut: None });
+                return Ok(());
+            }
+        }
         if !self.focusable(target) {
             return Ok(());
         }

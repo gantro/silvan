@@ -88,6 +88,7 @@ pub(crate) struct Source {
     pub options: silvan_text::paragraph::TextOptions,
 }
 pub(crate) struct Paragraph {
+    pub starts: Vec<usize>,
     pub sources: Vec<Source>,
     pub nowrap: bool,
     pub ellipsis: bool,
@@ -99,15 +100,10 @@ pub(crate) fn collapsible_space(c: char) -> bool {
 }
 
 impl Paragraph {
-    pub fn shape(
-        fonts: &mut FontRegistry,
-        sources: Vec<Source>,
-        nowrap: bool,
-        ellipsis: bool,
-    ) -> Result<Self, String> {
+    pub fn normalize(sources: &[Source]) -> Vec<String> {
         // Collapse HTML whitespace across node boundaries; preserve non-breaking spaces.
         let mut space = true;
-        let normalized: Vec<String> = sources
+        sources
             .iter()
             .map(|s| {
                 let text = s.text.replace("\r\n", "\n").replace('\r', "\n");
@@ -131,7 +127,19 @@ impl Paragraph {
                     })
                     .collect()
             })
-            .collect();
+            .collect()
+    }
+    pub fn shape(
+        fonts: &mut FontRegistry,
+        sources: Vec<Source>,
+        nowrap: bool,
+        ellipsis: bool,
+    ) -> Result<Self, String> {
+        let normalized = Self::normalize(&sources);
+        let mut starts = vec![0];
+        for span in &normalized {
+            starts.push(starts.last().unwrap() + span.len());
+        }
         let spans: Vec<_> = sources
             .iter()
             .zip(&normalized)
@@ -143,6 +151,7 @@ impl Paragraph {
         let options: Vec<_> = sources.iter().map(|s| s.options).collect();
         let shaped = ShapedParagraph::styled(fonts, &spans, &options, ellipsis)?;
         Ok(Self {
+            starts,
             sources,
             nowrap,
             ellipsis,

@@ -302,3 +302,34 @@ fn cascade_selects_registered_faces_by_family_style_and_weight() -> silvan::Resu
     assert_eq!(ids, [italic, bold]);
     Ok(())
 }
+
+#[test]
+fn ellipsis_marks_only_a_line_that_overflows_after_wrapping() -> silvan::Result<()> {
+    let view = App::new()
+        .font_registry(example::fonts()?)
+        .stylesheet(css!("p{width:65px;overflow:hidden;text-overflow:ellipsis}"))
+        .mount(|| html! {<p>"short Supercalifragilisticexpialidocious end"</p>})?;
+    let mark = Font::from_bytes(
+        include_bytes!("../assets/fonts/InterVariable.ttf").to_vec(),
+        0,
+    )?
+    .shape("…", 16.)?
+    .glyphs[0]
+        .id;
+    let scene = view.scene(example::PAPER);
+    let mut rows = Vec::new();
+    let mut marked = Vec::new();
+    for cmd in scene.commands.iter() {
+        if let PaintCommand::DrawGlyphRun { run, baseline, .. } = cmd {
+            if rows.last() != Some(&baseline[1]) {
+                rows.push(baseline[1]);
+            }
+            if run.glyphs.len() == 1 && run.glyphs[0].id == mark {
+                marked.push(baseline[1]);
+            }
+        }
+    }
+    assert_eq!(rows.len(), 3);
+    assert_eq!(marked, [rows[1]]);
+    Ok(())
+}

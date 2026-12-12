@@ -59,10 +59,24 @@ fn value(v: &Value) -> TokenStream {
         Value::Comma => quote!(Value::Comma),
         Value::Word(s) => quote!(Value::Word(#s.into())),
         Value::Number(n) => quote!(Value::Number(#n)),
-        Value::Time(duration) => {
+        Value::NegativeTime(duration) | Value::Time(duration) => {
+            let kind = if matches!(v, Value::Time(_)) {
+                "Time"
+            } else {
+                "NegativeTime"
+            };
+            let kind = Ident::new(kind, Span::call_site());
             let secs = duration.as_secs();
             let nanos = duration.subsec_nanos();
-            quote!(Value::Time(::std::time::Duration::new(#secs,#nanos)))
+            quote!(Value::#kind(::std::time::Duration::new(#secs,#nanos)))
+        }
+        Value::Layers(xs) => {
+            let xs = xs.iter().map(value);
+            quote!(Value::Layers(vec![#(#xs),*]))
+        }
+        Value::Function(name, args) => {
+            let xs = args.iter().map(value);
+            quote!(Value::Function(#name.into(),vec![#(#xs),*]))
         }
         Value::Math(op, args) => {
             let name = variant(op);
@@ -121,6 +135,7 @@ pub(super) fn declaration(d: &Declaration) -> TokenStream {
 }
 fn rule(rule: &Rule) -> TokenStream {
     let media = rule.media.iter().map(|m| match m {
+        Media::PrefersReducedMotion(reduce) => quote!(Media::PrefersReducedMotion(#reduce)),
         Media::PrefersColorScheme(c) => {
             let c = variant(c);
             quote!(Media::PrefersColorScheme(ColorScheme::#c))

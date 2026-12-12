@@ -16,21 +16,30 @@ fn lpa(v: Option<&Value>, default: LengthPercentageAuto) -> LengthPercentageAuto
         Some(v) => lp(v).into(),
     }
 }
+fn track(v: &Value) -> TrackSizingFunction {
+    match v {
+        Value::Length(n, Unit::Fr) => fr(*n),
+        Value::Word(w) if w == "min-content" => min_content(),
+        Value::Word(w) if w == "max-content" => max_content(),
+        Value::Word(_) => auto(),
+        Value::Function(_, xs) => minmax(track(&xs[0]).min, track(&xs[2]).max),
+        _ => minmax(lp(v).into(), lp(v).into()),
+    }
+}
 fn tracks(v: Option<&Value>) -> Vec<GridTemplateComponent<String>> {
     match v {
         Some(Value::List(xs)) => xs
             .iter()
-            .map(|v| match v {
-                Value::Length(n, Unit::Fr) => fr(*n),
-                Value::Length(n, Unit::Percent) => percent(*n),
-                Value::Length(n, Unit::Px) => length(*n),
-                Value::Word(w) if w == "min-content" => min_content(),
-                Value::Word(w) if w == "max-content" => max_content(),
-                Value::Word(_) => auto(),
-                _ => length(0.),
-            })
+            .map(|v| GridTemplateComponent::Single(track(v)))
             .collect(),
         _ => vec![],
+    }
+}
+fn grid_line(v: Option<&Value>) -> GridPlacement<String> {
+    match v {
+        Some(Value::Number(n)) => line(*n as i16),
+        Some(Value::List(xs)) => span(xs[1].number().unwrap() as u16),
+        _ => auto(),
     }
 }
 fn align(v: Option<&str>) -> AlignItems {
@@ -39,6 +48,8 @@ fn align(v: Option<&str>) -> AlignItems {
         Some("end") => AlignItems::END,
         Some("flex-start") => AlignItems::FLEX_START,
         Some("flex-end") => AlignItems::FLEX_END,
+        Some("self-start") => AlignItems::SELF_START,
+        Some("self-end") => AlignItems::SELF_END,
         Some("center") => AlignItems::CENTER,
         Some("stretch") => AlignItems::STRETCH,
         Some("baseline") => AlignItems::BASELINE,
@@ -116,8 +127,8 @@ pub(crate) fn box_style(s: &ComputedStyle) -> Style {
             BoxSizing::ContentBox
         },
         position: match s.word(P::Position) {
-            Some("absolute") => Position::Absolute,
-            Some("relative") => Position::Relative,
+            Some("absolute" | "fixed") => Position::Absolute,
+            Some("relative" | "sticky") => Position::Relative,
             _ => Position::Static,
         },
         size: Size {
@@ -190,10 +201,31 @@ pub(crate) fn box_style(s: &ComputedStyle) -> Style {
             Some("space-evenly") => JustifyContent::SPACE_EVENLY,
             _ => JustifyContent::NORMAL,
         },
+        grid_row: Line {
+            start: grid_line(s.get(&P::GridRowStart)),
+            end: grid_line(s.get(&P::GridRowEnd)),
+        },
+        grid_column: Line {
+            start: grid_line(s.get(&P::GridColumnStart)),
+            end: grid_line(s.get(&P::GridColumnEnd)),
+        },
+        justify_items: align(s.word(P::JustifyItems)),
+        justify_self: s
+            .word(P::JustifySelf)
+            .filter(|s| *s != "auto")
+            .map(|s| align(Some(s))),
         grid_template_columns: tracks(s.get(&P::GridTemplateColumns)),
         grid_template_rows: tracks(s.get(&P::GridTemplateRows)),
         ..Default::default()
     };
+    if s.word(P::Position) == Some("sticky") {
+        style.inset = Rect {
+            left: auto(),
+            right: auto(),
+            top: auto(),
+            bottom: auto(),
+        };
+    }
     style.overflow.x = overflow(s.word(P::OverflowX));
     style.overflow.y = overflow(s.word(P::OverflowY));
     style

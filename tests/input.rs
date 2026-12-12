@@ -730,3 +730,91 @@ fn flipping_direction_moves_the_logical_inset_and_preserves_editor_selection() {
     assert_eq!(v.editor(field).unwrap().selected_text(), "a");
     assert_eq!(v.focused(), Some(field));
 }
+
+#[test]
+fn pointer_selection_copies_rendered_text_and_honors_atomic_and_excluded_descendants() {
+    let mut v = view(
+        html! {<main><p><span id="a">"alpha"</span><b id="skip" style="user-select:none">"skip"</b><span id="b">" beta"</span></p>
+        <p style="user-select:none"><span id="off">"hidden"</span><span style="user-select:all" id="all">"one"<i>" two"</i></span></p></main>},
+    );
+    let edge = |v: &InputView<'_>, name: &str, end: bool| {
+        let r = v.layout.bounds(id(v, name)).unwrap();
+        [
+            r.x + if end { r.width - 0.1 } else { 0.1 },
+            r.y + r.height / 2.,
+        ]
+    };
+    let copy = |v: &mut InputView<'_>| {
+        key_event(
+            v,
+            "c",
+            true,
+            Modifiers {
+                shortcut: true,
+                ..Default::default()
+            },
+            None,
+        );
+        let text = v.pending_clipboard_text().map(str::to_owned);
+        v.finish_clipboard_write(true).unwrap();
+        text
+    };
+    let a = edge(&v, "a", false);
+    let b = edge(&v, "b", true);
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Down, a);
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Move, b);
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Up, b);
+    assert_eq!(copy(&mut v).as_deref(), Some("alpha beta"));
+    let skip = edge(&v, "skip", false);
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Down, a);
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Move, skip);
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Up, skip);
+    assert_eq!(copy(&mut v).as_deref(), Some("alpha"));
+    for (name, expected) in [("off", Some("alpha")), ("all", Some("one two"))] {
+        let p = edge(&v, name, false);
+        pointer(&mut v, Pointer::Mouse, PointerPhase::Down, p);
+        pointer(&mut v, Pointer::Mouse, PointerPhase::Up, p);
+        assert_eq!(copy(&mut v).as_deref(), expected);
+    }
+}
+#[test]
+fn caret_color_and_user_select_preserve_mutable_editor_selection() {
+    let mut v = view(
+        html! {<main style="caret-color:#123456"><input id="field" value="hello" style="user-select:none"/><input id="atomic" value="world" readonly="" style="user-select:all"/></main>},
+    );
+    let field = id(&v, "field");
+    let r = v.layout.bounds(field).unwrap();
+    let p = [r.x + 8., r.y + r.height / 2.];
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Down, p);
+    let end = [p[0] + 30., p[1]];
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Move, end);
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Up, end);
+    assert!(!v.editor(field).unwrap().selection().is_empty());
+    key(&mut v, "Home");
+    assert!(
+        v.scene(silvan::Color([0; 4]))
+            .commands
+            .iter()
+            .any(|cmd| matches!(
+                cmd,
+                silvan::PaintCommand::FillRect(_, silvan::Color([18, 52, 86, 255]))
+            ))
+    );
+    key(&mut v, "Home");
+    key_event(
+        &mut v,
+        "ArrowRight",
+        true,
+        Modifiers {
+            shift: true,
+            ..Default::default()
+        },
+        None,
+    );
+    assert_eq!(v.editor(field).unwrap().selected_text(), "h");
+    let atomic = id(&v, "atomic");
+    let p = center(&v, atomic);
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Down, p);
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Up, p);
+    assert_eq!(v.editor(atomic).unwrap().selected_text(), "world");
+}

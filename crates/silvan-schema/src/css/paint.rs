@@ -11,7 +11,19 @@ pub(super) fn function(name: &str, args: &[Value]) -> Option<Value> {
     let zero = Value::Number(0.);
     match (name, args) {
         ("rgb" | "rgba" | "hsl" | "hsla", _) => functional_color(name, args),
-        ("linear-gradient", _) => gradient(args),
+        ("linear-gradient", _) => gradient(args).or_else(|| extended_gradient(args)),
+        ("cubic-bezier", [x1, Value::Comma, y1, Value::Comma, x2, Value::Comma, y2])
+            if (0.0..=1.0).contains(&x1.number()?)
+                && (0.0..=1.0).contains(&x2.number()?)
+                && y1.number().is_some()
+                && y2.number().is_some() =>
+        {
+            Some(Value::Function(
+                name.into(),
+                vec![x1.clone(), y1.clone(), x2.clone(), y2.clone()],
+            ))
+        }
+        ("minmax" | "repeat", _) => Some(Value::Function(name.into(), args.to_vec())),
         (
             "matrix",
             [
@@ -54,6 +66,37 @@ pub(super) fn function(name: &str, args: &[Value]) -> Option<Value> {
                 .then(|| Value::Translate(Box::new([x.clone(), y.clone()])))
         }
     }
+}
+fn extended_gradient(args: &[Value]) -> Option<Value> {
+    let mut groups = args.split(|v| *v == Value::Comma).peekable();
+    let dir = *groups.peek()?;
+    if dir.first().and_then(Value::word) == Some("to") {
+        let mut x = false;
+        let mut y = false;
+        for v in &dir[1..] {
+            match v.word()? {
+                "left" | "right" if !x => x = true,
+                "top" | "bottom" if !y => y = true,
+                _ => return None,
+            }
+        }
+        if !x && !y {
+            return None;
+        }
+        groups.next();
+    } else if matches!(dir,[v] if angle(v).is_some()) {
+        groups.next();
+    }
+    let mut n = 0;
+    for stop in groups {
+        match stop {
+            [c] if c.is_color() => {}
+            [c, p] if c.is_color() && p.length(true) => {}
+            _ => return None,
+        };
+        n += 1;
+    }
+    (n >= 2).then(|| Value::Function("linear-gradient".into(), args.to_vec()))
 }
 fn gradient(args: &[Value]) -> Option<Value> {
     let mut groups = args.split(|v| matches!(v, Value::Comma)).peekable();

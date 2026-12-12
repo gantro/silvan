@@ -178,6 +178,12 @@ impl InputView<'_> {
                     panning: false,
                 });
                 self.state.active = Some(id);
+                if pointer == Pointer::Mouse && self.widget(id) == Widget::Other {
+                    self.layout
+                        .select_point(&self.document, self.root, p, false);
+                } else {
+                    self.layout.clear_selection();
+                }
                 self.drag_control(id, p, false);
             }
             PointerPhase::Move => {
@@ -212,6 +218,9 @@ impl InputView<'_> {
                         .scroll_from(c.target, [c.last[0] - p[0], c.last[1] - p[1]]);
                     self.state.active = None;
                 } else {
+                    if pointer == Pointer::Mouse && self.widget(c.target) == Widget::Other {
+                        self.layout.select_point(&self.document, self.root, p, true);
+                    }
                     self.drag_control(c.target, p, true);
                 }
                 self.capture = Some(Capture {
@@ -257,6 +266,12 @@ impl InputView<'_> {
         let Some(point) = self.layout.local_point(id, point) else {
             return;
         };
+        // Mutable text controls always contain their own selection (CSS UI 4).
+        let selection_mode = if self.attr(id, "readonly").is_some() {
+            self.layout.style(id).map(|s| s.user_select)
+        } else {
+            None
+        };
         if self.widget(id) == Widget::Range
             && let Some(r) = self.layout.local_bounds(id)
         {
@@ -279,7 +294,11 @@ impl InputView<'_> {
                     })
         {
             self.caret_hint = Some((id, *i, slot));
-            e.select(if extend { e.anchor() } else { *i }, *i);
+            match selection_mode {
+                Some(crate::cascade::SelectionMode::All) => e.select(0, usize::MAX),
+                Some(crate::cascade::SelectionMode::None) => {}
+                _ => e.select(if extend { e.anchor() } else { *i }, *i),
+            }
         }
     }
 }

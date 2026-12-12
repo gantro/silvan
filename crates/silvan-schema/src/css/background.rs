@@ -124,7 +124,8 @@ pub(super) fn shorthand(mut parts: &[Value]) -> Option<Vec<Value>> {
         } else if matches!(
             first,
             Value::Gradient { .. } | Value::GradientWithCurrentColor { .. } | Value::Image(_)
-        ) || first.word() == Some("none")
+        ) || matches!(first,Value::Function(f,_) if f=="linear-gradient")
+            || first.word() == Some("none")
         {
             if image.replace(first.clone()).is_some() {
                 return None;

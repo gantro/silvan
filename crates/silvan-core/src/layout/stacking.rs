@@ -40,7 +40,10 @@ impl Order {
             let parent = path.last().copied();
             parents.push(parent);
             let style = &tree.nodes[&p.id].style;
-            let positioned = matches!(style.word(P::Position), Some("absolute" | "relative"));
+            let positioned = matches!(
+                style.word(P::Position),
+                Some("absolute" | "relative" | "sticky" | "fixed")
+            );
             let flex_or_grid = parent.is_some_and(|j| {
                 matches!(
                     tree.nodes[&boxes[j].id].style.word(P::Display),
@@ -50,7 +53,8 @@ impl Order {
             let level = (positioned || flex_or_grid)
                 .then(|| style.get(&P::ZIndex).and_then(Value::number))
                 .flatten();
-            let context = level.is_some()
+            let context = matches!(style.word(P::Position), Some("sticky" | "fixed"))
+                || level.is_some()
                 || matches!(style.get(&P::Transform), Some(Value::List(_)))
                 || p.local != Affine::IDENTITY
                 || tree.opacity(p.id) < 1.;
@@ -141,6 +145,22 @@ impl Order {
             path.clear();
             path.extend(std::iter::successors(Some(i), |&n| parents[n]));
             desired.clear();
+            let mut escape = false;
+            let mut omit = vec![];
+            if !tree.fixed_keys.is_empty() {
+                for &j in &path {
+                    let style = &tree.nodes[&boxes[j].id].style;
+                    if matches!(style.get(&P::Transform), Some(Value::List(_))) {
+                        escape = false;
+                    }
+                    if escape && boxes[j].overflow.is_some() {
+                        omit.push(j);
+                    }
+                    if style.word(P::Position) == Some("fixed") {
+                        escape = true;
+                    }
+                }
+            }
             for &j in path.iter().rev() {
                 let p = &boxes[j];
                 if p.local != Affine::IDENTITY {
@@ -149,7 +169,7 @@ impl Order {
                 if tree.opacity(p.id) < 1. {
                     desired.push((j, Scope::Opacity));
                 }
-                if j != i && p.overflow.is_some() {
+                if j != i && p.overflow.is_some() && !omit.contains(&j) {
                     desired.push((j, Scope::Clip));
                 }
             }
@@ -174,7 +194,7 @@ impl Order {
             }
             if matches!(
                 tree.nodes[&boxes[i].id].style.get(&P::BoxShadow),
-                Some(Value::List(_))
+                Some(Value::List(_) | Value::Layers(_))
             ) {
                 order.steps.push(Step::Shadow(i));
             }

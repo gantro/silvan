@@ -161,6 +161,17 @@ fn media<'i>(p: &mut Parser<'i, '_>) -> Result<Media, Error<'i>> {
     p.expect_parenthesis_block()?;
     p.parse_nested_block(|p| {
         let name = p.expect_ident_cloned()?;
+        if name.eq_ignore_ascii_case("prefers-reduced-motion") {
+            if p.is_exhausted() {
+                return Ok(Media::PrefersReducedMotion(true));
+            }
+            p.expect_colon()?;
+            return match p.expect_ident_cloned()?.to_ascii_lowercase().as_str() {
+                "reduce" => Ok(Media::PrefersReducedMotion(true)),
+                "no-preference" => Ok(Media::PrefersReducedMotion(false)),
+                _ => Err(p.new_custom_error("expected reduce or no-preference")),
+            };
+        }
         p.expect_colon()?;
         if name.eq_ignore_ascii_case("prefers-color-scheme") {
             use silvan_schema::css::ColorScheme;
@@ -253,11 +264,11 @@ mod tests {
             "p {width:calc(50% * 2px)}",
             "p {height:clamp(20%, 2px)}",
             "p {padding:min(50%, auto)}",
-            "p {box-shadow:inset 1px 2px red}",
+            "p {box-shadow:inset 1px 2px inset red}",
             "p {box-shadow:0 0 -1px red}",
-            "p {box-shadow:0 2px red, 0 3px blue}",
+            "p {box-shadow:0 2px red, none}",
             "p {transition:width 1s}",
-            "p {transition:transform 1s 1s}",
+            "p {transition:transform 1s 1s 2s}",
             "p {transition:color 20ms,}",
             "@media print {p {color:blue}}",
             "@supports (display:grid) {}",

@@ -112,11 +112,11 @@ fn css_opacity_transitions_isolate_descendants_and_stop_scheduling() -> Result {
     dim.set(false);
     doc.flush();
     layout.update_at(&doc, root, [12., 8.], Interaction::default(), ms(60))?;
-    assert!(layout.advance_animations_at(ms(110)));
+    assert!(layout.advance_animations_at(ms(85)));
     gpu.set_scene(&layout.display_list(CLEAR, TextRenderMode::Slug))?;
     near(pixel(&gpu.render(12, 8, 1.)?, 12, 6, 3), [0, 0, 240, 223]);
-    assert!(layout.advance_animations_at(ms(160)));
-    assert!(!layout.advance_animations_at(ms(161)));
+    assert!(layout.advance_animations_at(ms(110)));
+    assert!(!layout.advance_animations_at(ms(111)));
     gpu.set_scene(&layout.display_list(CLEAR, TextRenderMode::Slug))?;
     near(pixel(&gpu.render(12, 8, 1.)?, 12, 6, 3), BLUE.0);
     Ok(())

@@ -169,6 +169,23 @@ pub enum PaintCommand {
         blur: f32,
         color: Color,
     },
+    /// Shape to blur and edge that clips (inset) or knocks out (outer) the result.
+    SpreadShadow {
+        edge: Rect,
+        edge_radii: [[f32; 2]; 4],
+        shape: Rect,
+        shape_radii: [[f32; 2]; 4],
+        blur: f32,
+        inset: bool,
+        color: Color,
+    },
+    GlyphShadow {
+        run: Arc<GlyphRun>,
+        baseline: [f32; 2],
+        mode: TextRenderMode,
+        color: Color,
+        blur: f32,
+    },
     DrawImage(Rect, Arc<Image>),
     Background {
         area: Rect,

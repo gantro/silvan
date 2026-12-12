@@ -500,7 +500,7 @@ fn moving_editor_samples_paint_pointer_ime_and_accessibility_on_one_clock() -> s
             .layout
             .update_at(&view.document, view.root, [128., 48.], state, ms(75))?
     );
-    assert_eq!(view.layout.bounds(edit).unwrap(), midpoint);
+    close(view.layout.bounds(edit).unwrap().x, start.x + 60.);
     assert!(view.advance_animations_at(ms(125))?);
     close(view.layout.bounds(edit).unwrap().x, start.x + 20.);
     gpu.set_scene(
@@ -510,9 +510,9 @@ fn moving_editor_samples_paint_pointer_ime_and_accessibility_on_one_clock() -> s
     )?;
     let p = pixel(&gpu.render(128, 48, 1.)?, 128, 48, 15);
     assert!(p[0].abs_diff(192) <= 1 && p[2].abs_diff(64) <= 1, "{p:?}");
-    assert!(view.advance_animations_at(ms(175))?);
+    assert!(view.advance_animations_at(ms(150))?);
     assert_eq!(view.layout.bounds(edit).unwrap(), start);
-    assert!(!view.advance_animations_at(ms(176))?);
+    assert!(!view.advance_animations_at(ms(151))?);
     Ok(())
 }
 
@@ -893,6 +893,180 @@ fn decoration_propagates_through_bidi_spans_in_both_text_providers() -> silvan::
                 .count()
                 > 30
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn layered_background_repeats_longhands_and_resolves_diagonal_and_length_stops()
+-> silvan::Result<()> {
+    let v=App::new().size(54,20).font(font()?).stylesheet(css!("div{position:absolute;width:24px;height:16px;
+        background-image:linear-gradient(red,red),linear-gradient(blue,blue);
+        background-size:6px 6px,100% 100%;background-position:right bottom,center;background-repeat:no-repeat}
+        aside{position:absolute;left:28px;width:24px;height:16px;background:linear-gradient(to top right,black -4px,black 50%,white 50%,white 120%)}"))
+        .mount(||html!{<main><div/><aside/></main>})?;
+    let mut gpu = OffscreenRenderer::new(&v.scene(Color([0; 4])))?;
+    for scale in [1, 2] {
+        let w = 54 * scale;
+        let f = gpu.render(w, 20 * scale, scale as f32)?;
+        let at = |x, y| pixel(&f, w, x * scale, y * scale);
+        assert_eq!(at(2, 2), [0, 0, 255, 255]);
+        assert_eq!(at(21, 14), [255, 0, 0, 255]);
+        assert_eq!(at(30, 13), [0, 0, 0, 255]);
+        assert_eq!(at(49, 2), [255; 4]);
+    }
+    Ok(())
+}
+#[test]
+fn inset_spread_and_shadow_layers_respect_the_box_edge_and_list_order() -> silvan::Result<()> {
+    let v=App::new().size(56,32).font(font()?).stylesheet(css!("div{position:absolute;left:6px;top:6px;width:20px;height:16px;font-size:10px;background:white;
+        box-shadow:inset red 0 0 0 2px,blue 2em 0 0 2px,lime 22px 0 0 3px}")).mount(||html!{<main><div/></main>})?;
+    let mut gpu = OffscreenRenderer::new(&v.scene(Color([0; 4])))?;
+    for scale in [1, 2] {
+        let w = 56 * scale;
+        let f = gpu.render(w, 32 * scale, scale as f32)?;
+        let at = |x, y| pixel(&f, w, x * scale, y * scale);
+        assert_eq!(at(6, 12), [255, 0, 0, 255]);
+        assert_eq!(at(11, 13), [255; 4]);
+        assert_eq!(at(35, 12), [0, 0, 255, 255]);
+        assert_eq!(at(49, 12), [0, 255, 0, 255]);
+    }
+    Ok(())
+}
+#[test]
+fn text_shadow_uses_the_selected_glyph_provider_mask_and_blurs_its_edges() -> silvan::Result<()> {
+    let v = App::new()
+        .size(80, 34)
+        .font(font()?)
+        .stylesheet(css!(
+            "p{font:20px / 24px sans-serif;color:black;text-shadow:32px 0 3px red, 0 0 blue}"
+        ))
+        .mount(|| html! {<p>"H"</p>})?;
+    for mode in [TextRenderMode::Raster, TextRenderMode::Slug] {
+        let mut gpu = OffscreenRenderer::new(&v.layout.display_list(Color([0; 4]), mode))?;
+        for scale in [1, 2] {
+            let w = 80 * scale;
+            let f = gpu.render(w, 34 * scale, scale as f32)?;
+            let mut soft = 0;
+            let mut ink = 0;
+            for y in 0..34 * scale {
+                for x in 26 * scale..56 * scale {
+                    let c = pixel(&f, w, x, y);
+                    if c[0] > 0 && c[2] == 0 {
+                        ink += 1;
+                        if (4..150).contains(&c[3]) {
+                            soft += 1;
+                        }
+                    }
+                }
+            }
+            assert!(ink > 40 && soft > 15, "{mode:?} {scale}: {ink}, {soft}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn text_shadow_lists_paint_each_layer_behind_the_whole_text_node() -> silvan::Result<()> {
+    let view = App::new()
+        .font(font()?)
+        .stylesheet(css!("p{text-shadow:2px 0 red,4px 0 blue}"))
+        .mount(|| html! {<p>"a b"</p>})?;
+    let list = view.scene(Color([0; 4]));
+    let sequence: Vec<_> = list
+        .commands
+        .iter()
+        .filter_map(|cmd| match cmd {
+            PaintCommand::GlyphShadow { color, .. } => Some(if color.0[2] == 255 { 0 } else { 1 }),
+            PaintCommand::DrawGlyphRun { .. } => Some(2),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        sequence.len() >= 6
+            && sequence.contains(&0)
+            && sequence.contains(&1)
+            && sequence.contains(&2)
+    );
+    assert!(sequence.is_sorted(), "{sequence:?}");
+    Ok(())
+}
+
+#[test]
+fn translucent_layers_use_their_rounded_clips_and_length_stops_extend_the_axis()
+-> silvan::Result<()> {
+    let view=App::new().size(50,24).font(font()?).stylesheet(css!("section{position:absolute;width:24px;height:24px;
+        box-sizing:border-box;border:2px solid transparent;padding:4px;border-radius:8px;
+        background:linear-gradient(#ff000080,#ff000080) content-box,linear-gradient(#0000ff80,#0000ff80) padding-box white;
+        background-clip:content-box,padding-box,border-box}
+        aside{position:absolute;left:28px;width:20px;height:8px;background:linear-gradient(to right,black -10px,white 30px)}"))
+        .mount(||html!{<main><section/><aside/></main>})?;
+    let mut gpu = OffscreenRenderer::new(&view.scene(Color([0; 4])))?;
+    for scale in [1, 2] {
+        let w = 50 * scale;
+        let frame = gpu.render(w, 24 * scale, scale as f32)?;
+        let at = |x, y| pixel(&frame, w, x * scale, y * scale);
+        for (x, y, color) in [
+            (0, 0, [0; 4]),
+            (1, 12, [0; 4]),
+            (3, 12, [187, 187, 255, 255]),
+            (12, 12, [225, 136, 187, 255]),
+        ] {
+            let got = at(x, y);
+            assert!(
+                got.iter().zip(color).all(|(a, b)| a.abs_diff(b) <= 2),
+                "{x} {y}: {got:?}"
+            );
+        }
+        for x in [0, 9, 19] {
+            let expected = ((x as f32 + 0.5 / scale as f32 + 10.) * 255. / 40.).round() as u8;
+            let got = at(x + 28, 3);
+            assert!(
+                got[..3].iter().all(|v| v.abs_diff(expected) <= 2),
+                "{scale} {x}: {got:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn unblurred_text_shadow_reproduces_glyph_alpha_including_its_counter() -> silvan::Result<()> {
+    let view = App::new()
+        .size(68, 32)
+        .font(font()?)
+        .stylesheet(css!(
+            "p{font:24px / 28px sans-serif;color:black;text-shadow:34px 0 red}"
+        ))
+        .mount(|| html! {<p>"O"</p>})?;
+    for mode in [TextRenderMode::Raster, TextRenderMode::Slug] {
+        let mut renderer = OffscreenRenderer::new(&view.layout.display_list(Color([0; 4]), mode))?;
+        for scale in [1, 2] {
+            let w = 68 * scale;
+            let frame = renderer.render(w, 32 * scale, scale as f32)?;
+            let mut ink = 0;
+            let mut holes = 0;
+            for y in 0..32 * scale {
+                let mut row = Vec::new();
+                for x in 0..30 * scale {
+                    let alpha = pixel(&frame, w, x, y)[3];
+                    let shadow = pixel(&frame, w, x + 34 * scale, y);
+                    assert!(alpha.abs_diff(shadow[3]) <= 1, "{mode:?} at {x},{y}");
+                    if alpha > 128 {
+                        ink += 1;
+                        assert!(shadow[0] > 0 && shadow[1] == 0 && shadow[2] == 0);
+                    }
+                    row.push(alpha);
+                }
+                if let (Some(left), Some(right)) = (
+                    row.iter().position(|a| *a > 128),
+                    row.iter().rposition(|a| *a > 128),
+                ) {
+                    holes += row[left..=right].iter().filter(|a| **a == 0).count();
+                }
+            }
+            assert!(ink > 20 && holes > 5);
+        }
     }
     Ok(())
 }

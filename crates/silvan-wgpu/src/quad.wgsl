@@ -159,15 +159,10 @@ fn cap_inset(y: f32, rx: f32, ry: f32) -> f32 {
     let t = 1. - y / ry;
     return rx * (1. - sqrt(max(0., 1. - t*t)));
 }
-@fragment fn corner_shadow_fragment(q: Quad) -> @location(0) vec4<f32> {
-    let rx = textureLoad(image, vec2(0,0), 0);
-    let ry = textureLoad(image, vec2(1,0), 0);
-    let size = q.gradient.xy * 2.;
-    let p = q.local - q.center + q.gradient.xy;
-    let owner = corner_distance(q.local - q.uv + q.gradient.xy, size, rx, ry);
+fn corner_coverage(p:vec2<f32>,size:vec2<f32>,rx:vec4<f32>,ry:vec4<f32>,sigma:f32)->f32{
     let edge = corner_distance(p, size, rx, ry);
     var coverage = clamp(0.5 - edge / max(fwidth(edge), 0.0001), 0., 1.);
-    let sigma = q.gradient.w * 0.5;
+
     if sigma > 0. {
         // Convolve horizontal silhouette spans analytically, integrating vertically over ±4σ.
         let lo = max(-4., -p.y / sigma);
@@ -184,6 +179,15 @@ fn cap_inset(y: f32, rx: f32, ry: f32) -> f32 {
         }
         coverage = sum * step * 0.39894228;
     }
+    return coverage;
+}
+@fragment fn corner_shadow_fragment(q: Quad) -> @location(0) vec4<f32> {
+    let rx = textureLoad(image, vec2(0,0), 0);
+    let ry = textureLoad(image, vec2(1,0), 0);
+    let size = q.gradient.xy * 2.;
+    let p = q.local - q.center + q.gradient.xy;
+    let owner = corner_distance(q.local - q.uv + q.gradient.xy, size, rx, ry);
+    let coverage=corner_coverage(p,size,rx,ry,q.gradient.w*0.5);
     let outside = clamp(0.5 + owner / max(fwidth(owner), 0.0001), 0., 1.);
     return vec4(q.color.rgb * q.color.a, q.color.a) * coverage * outside;
 }
@@ -220,4 +224,30 @@ fn cap_inset(y: f32, rx: f32, ry: f32) -> f32 {
         ink=clamp(0.5-dot/max(fwidth(dot),0.0001),0.,1.);
     }
     return vec4(c.rgb*c.a,c.a)*ring*ink;
+}
+
+@fragment fn spread_shadow_fragment(q:Quad)->@location(0) vec4<f32>{
+    let shape=textureLoad(image,vec2(4,0),0);
+    let edge=textureLoad(image,vec2(5,0),0);
+    let d=corner_distance(q.uv,edge.xy,textureLoad(image,vec2(2,0),0),textureLoad(image,vec2(3,0),0));
+    let inside=clamp(0.5-d/max(fwidth(d),0.0001),0.,1.);
+    let mask=corner_coverage(q.uv-shape.xy,shape.zw,textureLoad(image,vec2(0,0),0),textureLoad(image,vec2(1,0),0),edge.z*0.5);
+    let coverage=select(0.,mask,all(shape.zw>vec2(0.)));
+    let alpha=select(coverage*(1.-inside),(1.-coverage)*inside,edge.w>0.);
+    return vec4(q.color.rgb*q.color.a,q.color.a)*alpha;
+}
+@fragment fn glyph_blur_fragment(q:Quad)->@location(0) vec4<f32>{
+    let sigma=q.gradient.xy;
+    let radius=min(64,i32(ceil(4.*length(sigma))));
+    var sum=0.; var weight=0.;
+    let step=sigma*4./f32(max(1,radius));
+    for(var i=-radius;i<=radius;i++){
+        let z=4.*f32(i)/f32(max(1,radius));
+        let w=exp(-0.5*z*z);
+        let xy=vec2<i32>(floor(q.position.xy+f32(i)*step));
+        let size=vec2<i32>(textureDimensions(brush_texture));
+        if all(xy>=vec2(0)) && all(xy<size) {sum+=textureLoad(brush_texture,xy,0).a*w;}
+        weight+=w;
+    }
+    return vec4(q.color.rgb*q.color.a,q.color.a)*(sum/weight);
 }

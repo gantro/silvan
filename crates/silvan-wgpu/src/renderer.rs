@@ -29,6 +29,8 @@ pub(crate) enum Kind {
     FullLayer,
     Shadow,
     CornerShadow,
+    SpreadShadow,
+    GlyphBlur,
     Edges,
     Premultiplied,
     #[cfg(feature = "raster-text")]
@@ -96,6 +98,8 @@ pub(crate) struct Renderer {
     pipeline: wgpu::RenderPipeline,
     shadow: Option<wgpu::RenderPipeline>,
     corner_shadow: Option<wgpu::RenderPipeline>,
+    spread_shadow: Option<wgpu::RenderPipeline>,
+    glyph_blur: Option<wgpu::RenderPipeline>,
     edges: Option<wgpu::RenderPipeline>,
     edge_styles: lru::LruCache<[[u32; 4]; 8], wgpu::BindGroup>,
     shader: wgpu::ShaderModule,
@@ -374,6 +378,8 @@ impl Renderer {
             layout,
             shadow: None,
             corner_shadow: None,
+            spread_shadow: None,
+            glyph_blur: None,
             edges: None,
             edge_styles: lru::LruCache::new(std::num::NonZeroUsize::new(64).unwrap()),
             images: HashMap::new(),
@@ -524,6 +530,8 @@ impl Renderer {
                     Kind::Image => &self.pipeline,
                     Kind::Edges => self.edges.as_ref().expect("prepared edge pipeline"),
                     Kind::Shadow => self.shadow.as_ref().expect("prepared shadow pipeline"),
+                    Kind::SpreadShadow => self.spread_shadow.as_ref().unwrap(),
+                    Kind::GlyphBlur => self.glyph_blur.as_ref().unwrap(),
                     Kind::CornerShadow => self
                         .corner_shadow
                         .as_ref()

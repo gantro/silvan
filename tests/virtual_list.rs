@@ -5,8 +5,14 @@ use silvan::{
 
 #[test]
 fn hundred_thousand_rows_scroll_resize_shrink_and_keep_overlapping_ids() {
-    let (list, controller) =
-        virtual_list(100_000, 20., 2, |i| html! { <p id={i}>{i}</p> }).unwrap();
+    let (list, controller) = virtual_list(100_000, 20., 2, |i| {
+        if i == 4 {
+            html! { <p id={i}>{i}<b id="pin"/></p> }
+        } else {
+            html! { <p id={i}>{i}</p> }
+        }
+    })
+    .unwrap();
     let window = controller.window();
     let mut doc = Document::new();
     let root = doc.mount(list);
@@ -15,7 +21,15 @@ fn hundred_thousand_rows_scroll_resize_shrink_and_keep_overlapping_ids() {
         0,
     )
     .unwrap();
-    let layout = LayoutTree::new(Cascade::new(&[], &[css!("p {height:20px}")]), font);
+    let layout = LayoutTree::new(
+        Cascade::new(
+            &[],
+            &[css!(
+                "p {height:20px} #pin{position:fixed;top:1px;left:1px;width:12px;height:8px;background:red;z-index:1}"
+            )],
+        ),
+        font,
+    );
     let mut view = InputView::new(doc, root, layout, [300., 100.], TextRenderMode::Raster).unwrap();
     view.bind_virtual_list(root, controller).unwrap();
     assert_eq!(window.get().rows, 0..7);
@@ -31,7 +45,12 @@ fn hundred_thousand_rows_scroll_resize_shrink_and_keep_overlapping_ids() {
     assert_eq!(view.document.find_id(root, "4"), Some(shared));
     assert!(view.document.node(initial).is_none());
     assert!((view.layout.bounds(shared).unwrap().y - 19.).abs() < 0.01);
+    let pin = view.document.find_id(root, "pin").unwrap();
+    assert_eq!(view.layout.hit_test([3., 3.]), Some(pin));
+    assert!(view.layout.display_list(silvan::Color([0;4]),TextRenderMode::Raster).commands.iter().any(|c|matches!(c,silvan::PaintCommand::FillRect(r,silvan::Color([255,0,0,255])) if r.y==1.)));
     assert!(view.handle(wheel(3_000_000.)).unwrap());
+    assert_ne!(view.layout.hit_test([3., 3.]), Some(pin));
+    assert!(view.layout.bounds(pin).is_none());
     assert_eq!(window.get().rows, 99_993..100_000);
     assert!(view.document.subtree(root).len() <= 24);
     assert!(view.document.find_id(root, "99999").is_some());

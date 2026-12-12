@@ -33,13 +33,17 @@ fn bezier(t: f32, [x1, y1, x2, y2]: [f32; 4]) -> f32 {
 pub(crate) struct StyleTimeline {
     pub epoch: Instant,
     now: Duration,
-    displayed: Duration,
     tracks: HashMap<NodeId, HashMap<Property, Track>>,
 }
 struct Track {
     from: Sample,
     to: Sample,
-    clock: Transition,
+    started: Duration,
+    duration: f64,
+    delay: f64,
+    timing: Timing,
+    reversing_start: Sample,
+    shortening: f32,
 }
 #[derive(Clone, PartialEq)]
 enum Sample {
@@ -74,11 +78,60 @@ impl Sample {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Timing {
+    Linear,
+    Bezier([f32; 4]),
+    StepStart,
+    StepEnd,
+}
+impl Timing {
+    fn css(v: Option<&Value>) -> Self {
+        match v.and_then(Value::word) {
+            Some("linear") => Self::Linear,
+            Some("ease-in") => Self::Bezier([0.42, 0., 1., 1.]),
+            Some("ease-out") => Self::Bezier([0., 0., 0.58, 1.]),
+            Some("ease-in-out") => Self::Bezier([0.42, 0., 0.58, 1.]),
+            Some("step-start") => Self::StepStart,
+            Some("step-end") => Self::StepEnd,
+            _ => match v {
+                Some(Value::Function(_, xs)) => {
+                    Self::Bezier(std::array::from_fn(|i| xs[i].number().unwrap()))
+                }
+                _ => Self::Bezier([0.25, 0.1, 0.25, 1.]),
+            },
+        }
+    }
+}
 impl Track {
+    fn elapsed(&self, now: Duration) -> f64 {
+        now.saturating_sub(self.started).as_secs_f64() - self.delay
+    }
+    fn active(&self, now: Duration) -> bool {
+        self.elapsed(now) < self.duration - 1e-12
+    }
+    fn progress(&self, now: Duration) -> f32 {
+        let elapsed = self.elapsed(now);
+        if elapsed < 0. {
+            return 0.;
+        }
+        if self.duration == 0. || !self.active(now) {
+            return 1.;
+        }
+        let t = (elapsed / self.duration) as f32;
+        match self.timing {
+            Timing::Linear => t,
+            Timing::Bezier(curve) => bezier(t, curve),
+            Timing::StepStart => 1.,
+            Timing::StepEnd => 0.,
+        }
+    }
     fn sample(&self, now: Duration, rect: Rect) -> Sample {
-        let t = self.clock.value_at(now);
+        let t = self.progress(now);
         match (&self.from, &self.to) {
-            (Sample::Opacity(a), Sample::Opacity(b)) => Sample::Opacity(a + (b - a) * t),
+            (Sample::Opacity(a), Sample::Opacity(b)) => {
+                Sample::Opacity((a + (b - a) * t).clamp(0., 1.))
+            }
             (Sample::Ink(a), Sample::Ink(b)) => Sample::Ink(mix_color(*a, *b, t)),
             (Sample::Transform(a), Sample::Transform(b)) => {
                 Sample::Transform(a.interpolate(b, t, rect))
@@ -109,19 +162,17 @@ impl Default for StyleTimeline {
         Self {
             epoch: Instant::now(),
             now: Duration::ZERO,
-            displayed: Duration::ZERO,
             tracks: HashMap::new(),
         }
     }
 }
 impl StyleTimeline {
     pub fn begin_update(&mut self, now: Duration) {
-        self.displayed = self.now;
         self.now = now.max(self.now);
     }
     pub fn finish_update(&mut self) {
         self.tracks.retain(|_, tracks| {
-            tracks.retain(|_, track| track.clock.active_at(self.now));
+            tracks.retain(|_, track| track.active(self.now));
             !tracks.is_empty()
         });
     }
@@ -140,10 +191,28 @@ impl StyleTimeline {
         self.tracks.remove(&id);
     }
     pub fn resolve(&mut self, id: NodeId, old: &ComputedStyle, style: &ComputedStyle, rect: Rect) {
-        let Some(Value::List(specs)) = style.get(&Property::Transition) else {
+        let list = |p| match style.get(&p) {
+            Some(Value::List(xs)) => xs.as_slice(),
+            _ => &[],
+        };
+        let durations = list(Property::TransitionDuration);
+        let delays = list(Property::TransitionDelay);
+        if durations.is_empty() && delays.is_empty() {
             self.forget(id);
             return;
-        };
+        }
+        let properties = list(Property::TransitionProperty);
+        let easings = list(Property::TransitionTimingFunction);
+        fn seconds(xs: &[Value], i: usize) -> f64 {
+            if xs.is_empty() {
+                return 0.;
+            }
+            match &xs[i % xs.len()] {
+                Value::Time(d) => d.as_secs_f64(),
+                Value::NegativeTime(d) => -d.as_secs_f64(),
+                _ => 0.,
+            }
+        }
         for (name, p) in [
             ("color", Property::Color),
             ("background-color", Property::BackgroundColor),
@@ -154,10 +223,14 @@ impl StyleTimeline {
             ("opacity", Property::Opacity),
             ("transform", Property::Transform),
         ] {
-            let spec = specs
-                .rsplit(|v| *v == Value::Comma)
-                .find(|s| s.first().and_then(Value::word) == Some(name));
-            let Some([_, Value::Time(duration), rest @ ..]) = spec else {
+            let index = if properties.is_empty() {
+                Some(0)
+            } else {
+                properties
+                    .iter()
+                    .rposition(|v| v.word() == Some(name) || v.word() == Some("all"))
+            };
+            let Some(i) = index else {
                 if let Some(tracks) = self.tracks.get_mut(&id) {
                     tracks.remove(&p);
                 }
@@ -169,20 +242,43 @@ impl StyleTimeline {
                 continue;
             }
             let tracks = self.tracks.entry(id).or_default();
-            let from = tracks
-                .remove(&p)
-                .map_or(before, |track| track.sample(self.displayed, rect));
-            if duration.is_zero() || from == to {
+            let prior = tracks.remove(&p);
+            let from = prior
+                .as_ref()
+                .map_or_else(|| before.clone(), |t| t.sample(self.now, rect));
+            let (reversing_start, shortening) =
+                if let Some(t) = prior.filter(|t| t.active(self.now) && t.reversing_start == to) {
+                    (
+                        t.to.clone(),
+                        (t.progress(self.now) * t.shortening + 1. - t.shortening)
+                            .abs()
+                            .min(1.),
+                    )
+                } else {
+                    (from.clone(), 1.)
+                };
+            let duration = seconds(durations, i) * f64::from(shortening);
+            let mut delay = seconds(delays, i);
+            if delay < 0. {
+                delay *= f64::from(shortening);
+            }
+            if duration + delay <= 0. || from == to {
                 continue;
             }
-            let ease = match rest.first().and_then(Value::word) {
-                Some("linear") => Easing::Linear,
-                Some("ease-in-out") => Easing::EaseInOut,
-                _ => Easing::Ease,
-            };
-            let mut clock = Transition::new(0.);
-            clock.retarget(1., self.now, *duration, ease);
-            tracks.insert(p, Track { from, to, clock });
+            let timing = Timing::css((!easings.is_empty()).then(|| &easings[i % easings.len()]));
+            tracks.insert(
+                p,
+                Track {
+                    from,
+                    to,
+                    reversing_start,
+                    shortening,
+                    started: self.now,
+                    duration,
+                    delay,
+                    timing,
+                },
+            );
         }
         if self.tracks.get(&id).is_some_and(HashMap::is_empty) {
             self.forget(id);

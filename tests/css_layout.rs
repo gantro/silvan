@@ -509,7 +509,7 @@ fn runtime_and_compiled_css_accept_the_same_box_effects() {
         "flex:2 -1 10px",
         "overflow:hidden clip auto",
         "width:calc(50% * 2px)",
-        "box-shadow:inset 0 1px red",
+        "box-shadow:inset 0 1px 10% red",
         "transition:width 1s",
     ] {
         let error = silvan::compile_css(&format!("section {{\n  {property}\n}}")).unwrap_err();
@@ -880,5 +880,283 @@ fn transformed_containing_block_changes_only_relayout_on_entry_and_exit() {
         let r = t.bounds(abs).unwrap();
         near(r.x, x);
         near(r.width, width);
+    }
+}
+
+#[test]
+fn grid_lines_repeats_minmax_and_self_alignment_use_explicit_tracks() {
+    let mut doc = Document::new();
+    let root = doc.mount(html! {<main><div id="area"/><div id="end"/></main>});
+    let sheet=css!("main{display:grid;width:140px;grid-template-columns:20px repeat(2,minmax(25px,1fr));grid-template-rows:repeat(2,20px);justify-items:center}
+        #area{grid-column:2 / span 2;grid-row:1/3;justify-self:stretch} #end{grid-column:-4;grid-row:2;width:10px}");
+    let mut t = layout(&[], &[sheet]);
+    update(&mut t, &doc, root, [160., 100.]);
+    let b = |id| t.bounds(doc.find_id(root, id).unwrap()).unwrap();
+    near(b("area").x, 20.);
+    near(b("area").width, 120.);
+    near(b("area").height, 40.);
+    near(b("end").x, 5.);
+    near(b("end").y, 20.);
+    for css in [
+        "grid-row:0",
+        "grid-column:span",
+        "grid-row:1025",
+        "grid-column:span -2",
+        "grid-column:1 / 2 / 3",
+        "grid-template-columns:minmax(1fr,5px)",
+        "grid-template-rows:repeat(0,1fr)",
+    ] {
+        assert!(silvan_schema::css::inline_style(css).is_err(), "{css}");
+    }
+}
+
+#[test]
+fn sticky_header_clamps_and_fixed_overlays_choose_viewport_or_transform() {
+    let mut doc = Document::new();
+    let root=doc.mount(html!{<main><section id="scroll"><article><header id="pin"/></article><aside/><b id="overlay"/></section><footer><i id="local"/></footer></main>});
+    let sheet = css!(
+        "section{width:70px;height:45px;overflow:auto;position:relative} article{height:75px}
+        header{height:12px;position:sticky;top:calc(1px + 1px);z-index:2} aside{height:90px}
+        b,i{display:block;position:fixed;right:3px;top:4px;width:10px;height:8px}
+        footer{width:54px;height:25px;transform:translateX(10px)}"
+    );
+    let mut t = layout(&[], &[sheet]);
+    update(&mut t, &doc, root, [150., 110.]);
+    let id = |s| doc.find_id(root, s).unwrap();
+    near(t.bounds(id("overlay")).unwrap().x, 137.);
+    near(t.bounds(id("local")).unwrap().x, 51.);
+    assert!(t.scroll_to(id("scroll"), [0., 31.]));
+    near(t.bounds(id("pin")).unwrap().y, 2.);
+    assert_eq!(t.hit_test([5., 5.]), Some(id("pin")));
+    assert_eq!(t.hit_test([140., 6.]), Some(id("overlay")));
+    assert!(t.scroll_to(id("scroll"), [0., 70.]));
+    near(t.bounds(id("pin")).unwrap().y, -7.);
+    near(t.bounds(id("overlay")).unwrap().y, 4.);
+}
+
+#[test]
+fn p2_transition_and_layer_grammar_rejects_invalid_components_as_a_whole() {
+    for bad in [
+        "transition:opacity -1s",
+        "transition:none, color 1s",
+        "transition:opacity 20ms ease ease-out",
+        "transition-duration:1s,-2ms",
+        "transition-timing-function:cubic-bezier(1.1,0,0,1)",
+        "transition-property:top",
+        "caret-color:12px",
+        "user-select:contain",
+        "background:red, url(tile)",
+        "text-shadow: inset 0 2px red",
+        "box-shadow:0 2px red, 1px blue",
+        "text-shadow:red 0 0 -1px",
+    ] {
+        assert!(
+            silvan_schema::css::inline_style(bad).is_err(),
+            "accepted {bad}"
+        );
+    }
+    for css in [
+        "transition:linear 100ms opacity -25ms,step-end 0s color 50ms",
+        "transition-timing-function:ease-in,ease-out,ease-in-out,cubic-bezier(0,-2,1,3)",
+        "transition-property:all,transform",
+        "background-image:linear-gradient(to top right,red -2em,blue 120%),none",
+        "box-shadow:red 1em 0 2px -1px inset,0 0 blue",
+        "user-select:auto;caret-color:currentColor",
+    ] {
+        assert!(silvan_schema::css::inline_style(css).is_ok(), "{css}");
+    }
+}
+
+#[test]
+fn reduced_motion_media_matches_its_boolean_and_value_forms() {
+    let mut doc = Document::new();
+    let root = doc.mount(html! {<main/>});
+    let sheet = css!(
+        "@media (prefers-reduced-motion: no-preference) {main{width:50px}}
+        @media (prefers-reduced-motion: reduce) {main{width:70px}}
+        @media (prefers-reduced-motion) and (min-width:100px) {main{height:25px}}"
+    );
+    let mut t = layout(&[], &[sheet]);
+    update(&mut t, &doc, root, [200., 80.]);
+    near(t.bounds(root).unwrap().width, 50.);
+    assert!(t.set_reduced_motion(true));
+    update(&mut t, &doc, root, [200., 80.]);
+    near(t.bounds(root).unwrap().width, 70.);
+    near(t.bounds(root).unwrap().height, 25.);
+}
+
+#[cfg(any(feature = "canvas", feature = "animations"))]
+#[test]
+fn transition_list_matching_delays_reversal_and_reduced_motion_use_the_update_clock() {
+    let state = signal(false);
+    let read = state.clone();
+    let mut doc = Document::new();
+    let root = doc.mount(html! {<main class={move ||if read.get(){"on"}else{""}}/>});
+    let sheet=css!("main{width:10px;height:10px;transform:translateX(0px);background-color:black;
+        transition-property:all,transform;transition-duration:100ms;transition-delay:30ms,-25ms;
+        transition-timing-function:cubic-bezier(0,0,1,1)} main.on{background-color:white;transform:translateX(100px)}
+        @media (prefers-reduced-motion:reduce){main{transition:none}}");
+    let mut t = layout(&[], &[sheet]);
+    let ms = std::time::Duration::from_millis;
+    let refresh = |t: &mut LayoutTree<'_>, doc: &Document, time| {
+        t.update_at(doc, root, [200., 50.], Interaction::default(), ms(time))
+            .unwrap()
+    };
+    refresh(&mut t, &doc, 0);
+    state.set(true);
+    doc.flush();
+    refresh(&mut t, &doc, 10);
+    near(t.bounds(root).unwrap().x, 25.);
+    fn fill(commands: &[silvan::PaintCommand]) -> Option<u8> {
+        commands.iter().find_map(|cmd| match cmd {
+            silvan::PaintCommand::Group(_, children) => fill(children),
+            silvan::PaintCommand::FillRect(_, c) => Some(c.0[0]),
+            _ => None,
+        })
+    }
+    let color = |t: &LayoutTree<'_>| {
+        fill(
+            &t.display_list(Color([0; 4]), TextRenderMode::Raster)
+                .commands,
+        )
+        .unwrap()
+    };
+    assert_eq!(color(&t), 0);
+    t.advance_animations_at(ms(60));
+    near(t.bounds(root).unwrap().x, 75.);
+    assert!(color(&t).abs_diff(51) <= 1);
+    state.set(false);
+    doc.flush();
+    refresh(&mut t, &doc, 60);
+    near(t.bounds(root).unwrap().x, 56.25);
+    t.advance_animations_at(ms(117));
+    near(t.bounds(root).unwrap().x, 0.);
+    t.set_reduced_motion(true);
+    state.set(true);
+    doc.flush();
+    refresh(&mut t, &doc, 120);
+    near(t.bounds(root).unwrap().x, 100.);
+    assert!(!t.advance_animations_at(ms(121)));
+}
+
+#[cfg(feature = "runtime-html")]
+#[test]
+fn p2_file_literal_and_runtime_compilers_emit_identical_values() {
+    let runtime = silvan::compile_css(include_str!("fixtures/css_p2.css")).unwrap();
+    let file = silvan::css_file!("fixtures/css_p2.css");
+    let inline = css!(
+        "@media (prefers-reduced-motion: no-preference) { section { grid-column: -2 / span 2; grid-template-rows: repeat(2, minmax(1em, 1fr)); background: linear-gradient(to top right, red -5px, currentColor 120%), url(Tile) center / contain no-repeat blue; box-shadow: inset navy 1em 0 1px, 0 1px 2px -1px; text-shadow: red 0 2px; transition: cubic-bezier(.2,0,.8,1) 100ms opacity -15ms, color 50ms step-end; } }"
+    );
+    for sheet in [file, inline] {
+        let a = &sheet.rules[0];
+        let b = &runtime.rules[0];
+        assert_eq!(a.media, b.media);
+        assert_eq!(a.declarations.len(), b.declarations.len());
+        for (a, b) in a.declarations.iter().zip(&b.declarations) {
+            assert_eq!(a.property, b.property);
+            assert_eq!(a.value, b.value);
+        }
+    }
+}
+
+#[cfg(any(feature = "canvas", feature = "animations"))]
+#[test]
+fn easing_keywords_custom_curves_and_delayed_steps_sample_expected_positions() {
+    let mut doc = Document::new();
+    let on = signal(false);
+    let read = on.clone();
+    let root=doc.mount(html!{<main class={move ||if read.get(){"on"}else{""}}>
+        <i id="fast"/><i id="slow"/><i id="smooth"/><i id="curve"/><i id="jump"/><i id="wait"/><i id="instant"/>
+    </main>});
+    let sheet=css!("i{display:block;width:5px;height:5px;transition:transform 100ms} .on i{transform:translateX(100px)}
+        #fast{transition-timing-function:ease-out} #slow{transition-timing-function:ease-in}
+        #smooth{transition-timing-function:ease-in-out} #curve{transition-timing-function:cubic-bezier(0,0,1,2)}
+        #jump{transition:transform step-start 80ms 20ms} #wait{transition:transform 100ms step-end}
+        #instant{transition:transform 0s linear 20ms}");
+    let mut tree = layout(&[], &[sheet]);
+    let ms = std::time::Duration::from_millis;
+    tree.update_at(&doc, root, [180., 90.], Interaction::default(), ms(0))
+        .unwrap();
+    on.set(true);
+    doc.flush();
+    tree.update_at(&doc, root, [180., 90.], Interaction::default(), ms(10))
+        .unwrap();
+    let x = |tree: &LayoutTree<'_>, name| tree.bounds(doc.find_id(root, name).unwrap()).unwrap().x;
+    for name in ["jump", "instant"] {
+        near(x(&tree, name), 0.);
+    }
+    tree.advance_animations_at(ms(30));
+    for name in ["jump", "instant"] {
+        near(x(&tree, name), 100.);
+    }
+    tree.advance_animations_at(ms(60));
+    for (name, want) in [
+        ("fast", 68.46),
+        ("slow", 31.54),
+        ("smooth", 50.),
+        ("curve", 87.5),
+        ("wait", 0.),
+    ] {
+        near(x(&tree, name), want);
+    }
+    tree.advance_animations_at(ms(110));
+    near(x(&tree, "wait"), 100.);
+    assert!(!tree.advance_animations_at(ms(111)));
+}
+
+#[cfg(any(feature = "canvas", feature = "animations"))]
+#[test]
+fn interrupted_transition_to_a_third_target_gets_its_full_duration() {
+    let state = signal("a");
+    let read = state.clone();
+    let mut doc = Document::new();
+    let root = doc.mount(html! {<div class={move ||read.get()}/>});
+    let sheet=css!("div{width:10px;height:10px;transition:transform 100ms linear}
+        .a{transform:translateX(0px)} .b{transform:translateX(80px)} .c{transform:translateX(40px)}");
+    let mut tree = layout(&[], &[sheet]);
+    let ms = std::time::Duration::from_millis;
+    for (time, class, expected) in [(0, "a", 0.), (10, "b", 0.), (35, "c", 20.)] {
+        state.set(class);
+        doc.flush();
+        tree.update_at(&doc, root, [140., 60.], Interaction::default(), ms(time))
+            .unwrap();
+        near(tree.bounds(root).unwrap().x, expected);
+    }
+    tree.advance_animations_at(ms(85));
+    near(tree.bounds(root).unwrap().x, 30.);
+    tree.advance_animations_at(ms(135));
+    near(tree.bounds(root).unwrap().x, 40.);
+    assert!(!tree.advance_animations_at(ms(136)));
+}
+
+#[test]
+fn fixed_descendant_moves_between_hosts_and_leaves_no_geometry_under_display_none() {
+    let state = signal("plain");
+    let read = state.clone();
+    let mut doc = Document::new();
+    let root=doc.mount(html!{<main><section class={move ||read.get()}><div><b id="pinned">"hi"</b></div></section></main>});
+    let fixed = doc.find_id(root, "pinned").unwrap();
+    let sheet = css!(
+        "section{width:60px;height:30px;overflow:hidden;margin-left:30px;text-decoration:underline}
+        .local{transform:translateX(5px)} .hidden{display:none}
+        b{position:fixed;right:2px;top:2px;width:10px;height:10px}"
+    );
+    let mut tree = layout(&[], &[sheet]);
+    for (class, x) in [
+        ("plain", Some(188.)),
+        ("local", Some(83.)),
+        ("hidden", None),
+        ("plain", Some(188.)),
+    ] {
+        state.set(class);
+        doc.flush();
+        update(&mut tree, &doc, root, [200., 100.]);
+        if let Some(x) = x {
+            near(tree.bounds(fixed).unwrap().x, x);
+            let hits = tree.hit_test([x + 1., 3.]).unwrap();
+            assert!(doc.subtree(fixed).contains(&hits));
+        } else {
+            assert!(tree.bounds(fixed).is_none());
+        }
     }
 }

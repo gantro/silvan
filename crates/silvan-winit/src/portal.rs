@@ -14,6 +14,9 @@ const APPEARANCE: &str = "org.freedesktop.appearance";
 const COLOR_SCHEME: &str = "color-scheme";
 
 pub(super) fn overlay_scrollbars() -> Option<bool> {
+    interface_bool("overlay-scrolling")
+}
+pub(super) fn interface_bool(key: &str) -> Option<bool> {
     let connection = Builder::session()
         .ok()?
         .method_timeout(Duration::from_millis(200))
@@ -23,12 +26,7 @@ pub(super) fn overlay_scrollbars() -> Option<bool> {
     let values: HashMap<String, HashMap<String, OwnedValue>> = settings
         .call("ReadAll", &(vec!["org.gnome.desktop.interface"],))
         .ok()?;
-    bool::try_from(
-        values
-            .get("org.gnome.desktop.interface")?
-            .get("overlay-scrolling")?,
-    )
-    .ok()
+    bool::try_from(values.get("org.gnome.desktop.interface")?.get(key)?).ok()
 }
 
 fn scheme(value: &OwnedValue) -> Option<ColorScheme> {

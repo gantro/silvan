@@ -1,15 +1,15 @@
 use super::*;
 use silvan_schema::BackgroundSource;
 
-fn pair(style: &ComputedStyle, prop: P) -> [Option<&Value>; 2] {
-    match style.get(&prop) {
+fn pair(v: Option<&Value>) -> [Option<&Value>; 2] {
+    match v {
         Some(Value::List(v)) if v.len() == 2 => [Some(&v[0]), Some(&v[1])],
         _ => [None, None],
     }
 }
-fn size(style: &ComputedStyle, area: [f32; 2], natural: Option<[f32; 2]>) -> [f32; 2] {
+fn size(size: Option<&Value>, area: [f32; 2], natural: Option<[f32; 2]>) -> [f32; 2] {
     let [w, h] = natural.unwrap_or(area);
-    if let Some(keyword @ ("cover" | "contain")) = style.word(P::BackgroundSize) {
+    if let Some(keyword @ ("cover" | "contain")) = size.and_then(Value::word) {
         if natural.is_none() {
             return area;
         }
@@ -21,7 +21,7 @@ fn size(style: &ComputedStyle, area: [f32; 2], natural: Option<[f32; 2]>) -> [f3
         };
         return [w * scale, h * scale];
     }
-    let dims = pair(style, P::BackgroundSize);
+    let dims = pair(size);
     let fixed = |i: usize| {
         dims[i]
             .filter(|v| v.word() != Some("auto"))
@@ -43,10 +43,12 @@ pub(super) fn position(value: Option<&Value>, free: f32) -> f32 {
 }
 
 impl LayoutTree<'_> {
-    fn background_box(&self, p: &Placed, property: P) -> Region {
+    fn background_box(&self, p: &Placed, property: P, index: usize) -> Region {
         let style = &self.nodes[&p.id].style;
         let keyword = style
-            .word(property.clone())
+            .get(&property)
+            .map(|v| v.layer(index))
+            .and_then(Value::word)
             .unwrap_or(if property == P::BackgroundOrigin {
                 "padding-box"
             } else {
@@ -79,48 +81,61 @@ impl LayoutTree<'_> {
         if ink.is_none() && image.is_none() {
             return;
         }
-        let clip = self.background_box(p, P::BackgroundClip);
-        if clip.rect.is_empty() {
-            return;
-        }
-        let start = out.len();
+        let layers = image.map_or(&[][..], Value::layers);
         if let Some(ink) = ink
             && ink.0[3] != 0
         {
+            let clip = self.background_box(p, P::BackgroundClip, layers.len().saturating_sub(1));
+            let start = out.len();
             out.push(PaintCommand::FillRect(clip.rect, ink));
+            if clip != p.region && clip.radius > 0. {
+                wrap_group(start, CanvasGroup::Clip(clip.clip()), out);
+            }
         }
-        if let Some(source) = image
-            && let Some(command) = self.background_layer(p, clip.rect, source)
-        {
-            out.push(command);
-        }
-        if clip != p.region && clip.radius > 0. {
-            wrap_group(start, CanvasGroup::Clip(clip.clip()), out);
+        for (index, source) in layers.iter().enumerate().rev() {
+            let clip = self.background_box(p, P::BackgroundClip, index);
+            let start = out.len();
+            if let Some(command) = self.background_layer(p, clip.rect, source, index) {
+                out.push(command);
+            }
+            if clip != p.region && clip.radius > 0. {
+                wrap_group(start, CanvasGroup::Clip(clip.clip()), out);
+            }
         }
     }
-    fn background_layer(&self, p: &Placed, clip: Rect, source: &Value) -> Option<PaintCommand> {
+    fn background_layer(
+        &self,
+        p: &Placed,
+        clip: Rect,
+        source: &Value,
+        index: usize,
+    ) -> Option<PaintCommand> {
         let bitmap = match source {
             Value::Image(key) => Some(self.images.get(key)?),
-            Value::Gradient { .. } | Value::GradientWithCurrentColor { .. } => None,
+            Value::Function(..)
+            | Value::Gradient { .. }
+            | Value::GradientWithCurrentColor { .. } => None,
             _ => return None,
         };
         let style = &self.nodes[&p.id].style;
-        let origin = self.background_box(p, P::BackgroundOrigin).rect;
+        let layer = |p| style.get(&p).map(|v| v.layer(index));
+        let dims_value = layer(P::BackgroundSize);
+        let origin = self.background_box(p, P::BackgroundOrigin, index).rect;
         let extent = [origin.width, origin.height];
         let natural = bitmap.map(|i| i.size().map(|n| n as f32));
-        let mut tile = size(style, extent, natural);
+        let mut tile = size(dims_value, extent, natural);
         if tile.into_iter().any(|n| n <= 0. || !n.is_finite()) {
             return None;
         }
         let repeat =
-            pair(style, P::BackgroundRepeat).map(|v| v.and_then(Value::word).unwrap_or("repeat"));
-        let dims = pair(style, P::BackgroundSize);
+            pair(layer(P::BackgroundRepeat)).map(|v| v.and_then(Value::word).unwrap_or("repeat"));
+        let dims = pair(dims_value);
         for i in 0..2 {
             if repeat[i] == "round" && extent[i] > 0. {
                 tile[i] = extent[i] / (extent[i] / tile[i]).round().max(1.);
                 let j = 1 - i;
                 if repeat[j] != "round"
-                    && style.word(P::BackgroundSize).is_none()
+                    && dims_value.and_then(Value::word).is_none()
                     && dims[j].is_none_or(|v| v.word() == Some("auto"))
                     && let Some(n) = natural
                 {
@@ -128,7 +143,7 @@ impl LayoutTree<'_> {
                 }
             }
         }
-        let pos = pair(style, P::BackgroundPosition);
+        let pos = pair(layer(P::BackgroundPosition));
         let mut offsets = [origin.x, origin.y];
         let mut period = tile;
         let mut edges = [
@@ -160,7 +175,7 @@ impl LayoutTree<'_> {
         let source = match bitmap {
             Some(image) => BackgroundSource::Image(image.clone()),
             None => BackgroundSource::Gradient(geometry::gradient(
-                style,
+                source,
                 Rect::new(0., 0., tile.width, tile.height),
                 self.paint_color(p.id),
             )?),

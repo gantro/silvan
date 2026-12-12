@@ -3,8 +3,10 @@ use crate::Color;
 pub use crate::canvas::ColorStop;
 use cssparser::{Delimiter, ParseError, Parser, ParserInput, Token};
 mod background;
+mod grid;
 mod math;
 mod paint;
+mod transitions;
 mod variables;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,9 +32,10 @@ pub enum ColorScheme {
     Light,
     Dark,
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Media {
     PrefersColorScheme(ColorScheme),
+    PrefersReducedMotion(bool),
     MinWidth(f32),
     MaxWidth(f32),
     MinHeight(f32),
@@ -82,6 +85,8 @@ pub enum Value {
         radians: f32,
         stops: Vec<CssColorStop>,
     },
+    Layers(Vec<Value>),
+    Function(String, Vec<Value>),
     Math(MathOp, Vec<Value>),
     Calc {
         percent: f32,
@@ -100,6 +105,7 @@ pub enum Value {
     Word(String),
     Number(f32),
     Time(std::time::Duration),
+    NegativeTime(std::time::Duration),
     Length(f32, Unit),
     Color(Color),
     Var(String, Option<Vec<Value>>),
@@ -262,6 +268,21 @@ pub enum Property {
     ObjectFit,
     ObjectPosition,
     TransformOrigin,
+    GridRow,
+    GridColumn,
+    GridRowStart,
+    GridRowEnd,
+    GridColumnStart,
+    GridColumnEnd,
+    JustifyItems,
+    JustifySelf,
+    TextShadow,
+    TransitionProperty,
+    TransitionDuration,
+    TransitionDelay,
+    TransitionTimingFunction,
+    CaretColor,
+    UserSelect,
     Custom(String),
 }
 impl Property {
@@ -406,6 +427,21 @@ impl Property {
             "object-fit" => Self::ObjectFit,
             "object-position" => Self::ObjectPosition,
             "transform-origin" => Self::TransformOrigin,
+            "grid-row" => Self::GridRow,
+            "grid-column" => Self::GridColumn,
+            "grid-row-start" => Self::GridRowStart,
+            "grid-row-end" => Self::GridRowEnd,
+            "grid-column-start" => Self::GridColumnStart,
+            "grid-column-end" => Self::GridColumnEnd,
+            "justify-items" => Self::JustifyItems,
+            "justify-self" => Self::JustifySelf,
+            "text-shadow" => Self::TextShadow,
+            "transition-property" => Self::TransitionProperty,
+            "transition-duration" => Self::TransitionDuration,
+            "transition-delay" => Self::TransitionDelay,
+            "transition-timing-function" => Self::TransitionTimingFunction,
+            "caret-color" => Self::CaretColor,
+            "user-select" => Self::UserSelect,
             "z-index" => Self::ZIndex,
             _ => return None,
         })
@@ -419,49 +455,63 @@ pub struct OuterShadow {
     pub color: Option<Color>,
 }
 
-fn valid_transition(parts: &[Value]) -> bool {
-    let [property, Value::Time(_), rest @ ..] = parts else {
-        return false;
-    };
-    let supported = matches!(
-        property.word(),
-        Some("opacity" | "color" | "background-color" | "border-color" | "transform")
-    );
-    supported
-        && match rest {
-            [] => true,
-            [ease] => matches!(ease.word(), Some("linear" | "ease" | "ease-in-out")),
-            _ => false,
-        }
+#[derive(Debug, Clone, Copy)]
+pub struct CssShadow {
+    pub offset: [f32; 2],
+    pub blur: f32,
+    pub spread: f32,
+    pub inset: bool,
+    pub color: Option<Color>,
 }
+
 impl Value {
-    pub fn outer_shadow(&self) -> Option<OuterShadow> {
-        let Self::List(parts) = self else {
-            return None;
-        };
-        let [x, y, tail @ ..] = parts.as_slice() else {
-            return None;
-        };
-        let px = |v: &Value| match v {
-            Value::Number(0.) => Some(0.),
-            Value::Length(n, Unit::Px) => Some(*n),
-            _ => None,
-        };
-        let (lengths, color) = match tail.split_last() {
-            Some((ink, rest)) if ink.color().is_some() || ink.word() == Some("currentcolor") => {
-                (rest, ink.color())
+    /// CSS list matching repeats a shorter list and ignores excess entries.
+    pub fn layers(&self) -> &[Value] {
+        match self {
+            Self::Layers(xs) => xs,
+            _ => std::slice::from_ref(self),
+        }
+    }
+    pub fn layer(&self, index: usize) -> &Value {
+        let xs = self.layers();
+        &xs[index % xs.len()]
+    }
+    pub fn shadow(&self, text: bool) -> Option<CssShadow> {
+        let Self::List(parts) = self else { return None };
+        let mut values = [0.; 4];
+        let (mut count, mut done, mut inset, mut color) = (0, false, false, None);
+        for v in parts {
+            if v.is_color() && color.is_none() {
+                color = Some(v);
+                done |= count > 0;
+            } else if v.word() == Some("inset") && !text && !inset {
+                inset = true;
+                done |= count > 0;
+            } else if !done
+                && count < if text { 3 } else { 4 }
+                && v.length(count != 2)
+                && !v.has_percentage()
+            {
+                values[count] = v.resolve_length(0.);
+                count += 1;
+            } else {
+                return None;
             }
-            _ => (tail, None),
-        };
-        let blur = match lengths {
-            [] => 0.,
-            [blur] => px(blur).filter(|n| *n >= 0.)?,
-            _ => return None,
-        };
-        Some(OuterShadow {
-            offset: [px(x)?, px(y)?],
-            blur,
-            color,
+        }
+        (count >= 2).then(|| CssShadow {
+            offset: [values[0], values[1]],
+            blur: values[2].max(0.),
+            spread: values[3],
+            inset,
+            color: color.and_then(Value::color),
+        })
+    }
+    pub fn outer_shadow(&self) -> Option<OuterShadow> {
+        let s = self.shadow(false)?;
+        (!s.inset && s.spread == 0.).then_some(OuterShadow {
+            offset: s.offset,
+            blur: s.blur,
+            color: s.color,
         })
     }
     pub fn word(&self) -> Option<&str> {
@@ -605,6 +655,14 @@ impl Property {
             PaddingBlock => vec![PaddingBlockStart, PaddingBlockEnd],
             InsetInline => vec![InsetInlineStart, InsetInlineEnd],
             InsetBlock => vec![InsetBlockStart, InsetBlockEnd],
+            GridRow => vec![GridRowStart, GridRowEnd],
+            GridColumn => vec![GridColumnStart, GridColumnEnd],
+            Transition => vec![
+                TransitionProperty,
+                TransitionDuration,
+                TransitionTimingFunction,
+                TransitionDelay,
+            ],
             FlexFlow => vec![FlexDirection, FlexWrap],
             Font => vec![FontStyle, FontWeight, FontSize, LineHeight, FontFamily],
             TextDecoration => vec![
@@ -715,7 +773,8 @@ impl Property {
                 matches!(v, Value::List(_)) || (*self == BackgroundSize && one_of("cover contain"))
             }
             BackgroundImage => {
-                one_of("none")
+                matches!(v, Value::Function(f,_) if f=="linear-gradient")
+                    || one_of("none")
                     || matches!(
                         v,
                         Value::Image(_)
@@ -744,11 +803,16 @@ impl Property {
             Cursor => one_of(
                 "auto none default context-menu help pointer progress wait cell crosshair text vertical-text alias copy move no-drop not-allowed grab grabbing e-resize n-resize ne-resize nw-resize s-resize se-resize sw-resize w-resize ew-resize ns-resize nesw-resize nwse-resize col-resize row-resize all-scroll zoom-in zoom-out",
             ),
-            Position => one_of("static relative absolute"),
+            Position => one_of("static relative absolute sticky fixed"),
             BoxSizing => one_of("content-box border-box"),
             FlexDirection => one_of("row column row-reverse column-reverse"),
             FlexWrap => one_of("wrap nowrap wrap-reverse"),
             FlexGrow | FlexShrink => v.number().is_some_and(|n| n >= 0.),
+            GridRowStart | GridRowEnd | GridColumnStart | GridColumnEnd => grid::is_line(v),
+            JustifyItems | JustifySelf => {
+                one_of("normal stretch start end center self-start self-end flex-start flex-end")
+                    || (*self == JustifySelf && one_of("auto"))
+            }
             AlignItems => one_of("normal start end center stretch baseline flex-start flex-end"),
             AlignSelf => {
                 one_of("auto normal start end center stretch baseline flex-start flex-end")
@@ -758,12 +822,15 @@ impl Property {
             ),
             OverflowX | OverflowY => one_of("visible hidden clip auto scroll"),
             Opacity => matches!(v, Value::Number(_) | Value::Length(_, Unit::Percent)),
-            BoxShadow => one_of("none") || v.outer_shadow().is_some(),
-            Transition => {
-                one_of("none")
-                    || matches!(v, Value::List(parts) if
-                parts.split(|v| *v == Value::Comma).all(valid_transition))
+            BoxShadow | TextShadow => one_of("none") || v.shadow(*self == TextShadow).is_some(),
+            TransitionProperty
+            | TransitionDuration
+            | TransitionDelay
+            | TransitionTimingFunction => {
+                matches!(v,Value::List(xs) if !xs.is_empty() && xs.iter().all(|v|transitions::accepts(self,v)) && !(*self==TransitionProperty && xs.len()>1 && xs.iter().any(|v|v.word()==Some("none"))))
             }
+            CaretColor => one_of("auto") || v.is_color(),
+            UserSelect => one_of("auto text none all"),
             Color | BackgroundColor | OutlineColor | BorderTopColor | BorderRightColor
             | BorderBottomColor | BorderLeftColor => v.is_color(),
             OutlineStyle => one_of("auto solid dashed dotted none"),
@@ -786,7 +853,7 @@ impl Property {
             }
             ZIndex => one_of("auto") || v.number().is_some_and(|n| n.fract() == 0.),
             GridTemplateColumns | GridTemplateRows => {
-                matches!(v,Value::List(tracks) if tracks.iter().all(|v|v.length(false) || matches!(v,Value::Length(n,Unit::Fr) if *n>=0.) || matches!(v.word(),Some("auto"|"min-content"|"max-content"))))
+                matches!(v,Value::List(xs) if !xs.is_empty() && xs.iter().all(grid::track))
             }
             _ => {
                 let physical = self.physical(false);
@@ -808,6 +875,53 @@ impl Property {
             let mut input = ParserInput::new(&tokens);
             let parsed = Parser::new(&mut input).parse_entirely(self::values).ok()?;
             return self.expand(&parsed);
+        }
+        if values.contains(&Value::Comma)
+            && matches!(
+                self,
+                Background
+                    | BackgroundImage
+                    | BackgroundRepeat
+                    | BackgroundClip
+                    | BackgroundOrigin
+                    | BackgroundPosition
+                    | BackgroundSize
+                    | BoxShadow
+                    | TextShadow
+            )
+        {
+            let mut columns: Vec<_> = self.longhands().into_iter().map(|p| (p, vec![])).collect();
+            let mut layers = values.split(|v| *v == Value::Comma).peekable();
+            while let Some(layer) = layers.next() {
+                if layer.is_empty()
+                    || layer
+                        .iter()
+                        .any(|v| matches!(v.word(), Some("initial" | "inherit" | "unset")))
+                    || (*self == Background
+                        && layers.peek().is_some()
+                        && layer.iter().any(Value::is_color))
+                    || (matches!(self, BoxShadow | TextShadow)
+                        && layer.iter().any(|v| v.word() == Some("none")))
+                {
+                    return None;
+                }
+                for ((_, values), (_, value)) in columns.iter_mut().zip(self.expand(layer)?) {
+                    values.push(value);
+                }
+            }
+            return Some(
+                columns
+                    .into_iter()
+                    .map(|(p, mut values)| {
+                        let v = if p == BackgroundColor {
+                            values.pop().unwrap()
+                        } else {
+                            Value::Layers(values)
+                        };
+                        (p, v)
+                    })
+                    .collect(),
+            );
         }
         let props = self.longhands();
         let wide = matches!(values,[v] if matches!(v.word(),Some("inherit"|"initial"|"unset")));
@@ -941,7 +1055,18 @@ impl Property {
                 Transform if !matches!(values,[v] if v.word()==Some("none")) => {
                     vec![Value::List(values.to_vec())]
                 }
-                BoxShadow | Transition if values.len() > 1 => vec![Value::List(values.to_vec())],
+                Transition => transitions::shorthand(values)?,
+                TransitionProperty
+                | TransitionDuration
+                | TransitionDelay
+                | TransitionTimingFunction => {
+                    let xs = values
+                        .split(|v| *v == Value::Comma)
+                        .map(|vs| if let [v] = vs { Some(v.clone()) } else { None })
+                        .collect::<Option<Vec<_>>>()?;
+                    vec![Value::List(xs)]
+                }
+                BoxShadow | TextShadow if values.len() > 1 => vec![Value::List(values.to_vec())],
                 Margin | Padding | Inset | BorderWidth | BorderStyle | BorderColor => {
                     four_sides(values)?.into_iter().cloned().collect()
                 }
@@ -1068,8 +1193,21 @@ impl Property {
                     };
                     vec![Value::List(pair)]
                 }
-                GridTemplateColumns | GridTemplateRows if !values.is_empty() => {
-                    vec![Value::List(values.to_vec())]
+                GridTemplateColumns | GridTemplateRows => vec![Value::List(grid::tracks(values)?)],
+                GridColumnStart | GridColumnEnd | GridRowStart | GridRowEnd => {
+                    vec![grid::line(values)?]
+                }
+                GridRow | GridColumn => {
+                    let mut parts = values.split(|v| *v == Value::Slash);
+                    let start = grid::line(parts.next()?)?;
+                    let end = match parts.next() {
+                        None => Value::Word("auto".into()),
+                        Some(v) => grid::line(v)?,
+                    };
+                    if parts.next().is_some() {
+                        return None;
+                    }
+                    vec![start, end]
                 }
                 _ if values.len() == 1 => values.to_vec(),
                 _ => return None,
@@ -1159,9 +1297,15 @@ fn values<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Value>, CssError<'i>> {
                 } else {
                     value
                 };
-                let time = std::time::Duration::try_from_secs_f64(f64::from(milliseconds) / 1000.)
-                    .map_err(|_| p.new_custom_error("invalid transition duration".to_string()))?;
-                Value::Time(time)
+                let time = std::time::Duration::try_from_secs_f64(
+                    f64::from(milliseconds.abs()) / 1000.,
+                )
+                .map_err(|_| p.new_custom_error("invalid transition duration".to_string()))?;
+                if milliseconds < 0. {
+                    Value::NegativeTime(time)
+                } else {
+                    Value::Time(time)
+                }
             }
             Token::Dimension { value, unit, .. } if value.is_finite() => Value::Length(
                 value,

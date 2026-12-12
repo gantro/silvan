@@ -404,6 +404,9 @@ impl Renderer {
             linear(colors[2]),
             linear(colors[3]),
         ];
+        self.parameter_binding(data)
+    }
+    fn parameter_binding(&mut self, data: [[f32; 4]; 8]) -> wgpu::BindGroup {
         let key = data.map(|v| v.map(f32::to_bits));
         if let Some(b) = self.edge_styles.get(&key) {
             b.clone()
@@ -635,6 +638,157 @@ impl Renderer {
                         0.,
                     ];
                     plan.emit(ctx, bounds, sample, &brush)?;
+                }
+                PaintCommand::SpreadShadow {
+                    edge,
+                    edge_radii,
+                    shape,
+                    shape_radii,
+                    inset,
+                    blur,
+                    color,
+                } => {
+                    let bounds = if *inset {
+                        *edge
+                    } else {
+                        Rect::new(
+                            shape.x - 2. * blur,
+                            shape.y - 2. * blur,
+                            shape.width + 4. * blur,
+                            shape.height + 4. * blur,
+                        )
+                    };
+                    if bounds.is_empty() || (!inset && shape.is_empty()) {
+                        continue;
+                    }
+                    self.spread_shadow.get_or_insert_with(|| {
+                        quad_pipeline(
+                            &self.device,
+                            &self.layout,
+                            &self.shader,
+                            self.format,
+                            "vertex",
+                            "spread_shadow_fragment",
+                        )
+                    });
+                    let data = [
+                        shape_radii.map(|r| r[0]),
+                        shape_radii.map(|r| r[1]),
+                        edge_radii.map(|r| r[0]),
+                        edge_radii.map(|r| r[1]),
+                        [
+                            shape.x - edge.x,
+                            shape.y - edge.y,
+                            shape.width,
+                            shape.height,
+                        ],
+                        [edge.width, edge.height, *blur, u8::from(*inset) as f32],
+                        [0.; 4],
+                        [0.; 4],
+                    ];
+                    let mut sample = Sample::new(Kind::SpreadShadow, self.parameter_binding(data));
+                    sample.uv = [
+                        bounds.x - edge.x,
+                        bounds.y - edge.y,
+                        bounds.width,
+                        bounds.height,
+                    ];
+                    plan.emit(ctx, bounds, sample, &Brush::solid(*color))?;
+                }
+                PaintCommand::GlyphShadow {
+                    run,
+                    baseline,
+                    mode,
+                    blur,
+                    color,
+                } => {
+                    // Unblurred monochrome glyphs can share the normal glyph batch.
+                    if *blur == 0. && !run.glyphs.iter().any(|g| g.bitmap.is_some()) {
+                        self.record(
+                            &[PaintCommand::DrawGlyphRun {
+                                run: run.clone(),
+                                baseline: *baseline,
+                                mode: *mode,
+                                color: *color,
+                            }],
+                            ctx,
+                            plan,
+                        )?;
+                        continue;
+                    }
+                    let pad = blur * 2. + 2.;
+                    let mut bounds: Option<[f32; 4]> = None;
+                    for g in &run.glyphs {
+                        let Some(r) = g
+                            .bitmap
+                            .as_ref()
+                            .map(|b| b.bounds())
+                            .or_else(|| g.outline.as_ref().map(|o| o.bounds()))
+                        else {
+                            continue;
+                        };
+                        let x = baseline[0] + g.origin[0] + r.x * run.size;
+                        let y = baseline[1] + g.origin[1] + r.y * run.size;
+                        let right = x + r.width * run.size;
+                        let bottom = y + r.height * run.size;
+                        bounds = Some(bounds.map_or([x, y, right, bottom], |[l, t, r, b]| {
+                            [l.min(x), t.min(y), r.max(right), b.max(bottom)]
+                        }));
+                    }
+                    let Some([x, y, r, b]) = bounds else { continue };
+                    let bounds = Rect::new(x - pad, y - pad, r - x + pad * 2., b - y + pad * 2.);
+                    if ctx
+                        .clip
+                        .is_some_and(|c| c.intersect(ctx.bounds(bounds)).is_empty())
+                    {
+                        continue;
+                    }
+                    self.glyph_blur.get_or_insert_with(|| {
+                        quad_pipeline(
+                            &self.device,
+                            &self.layout,
+                            &self.shader,
+                            self.format,
+                            "vertex",
+                            "glyph_blur_fragment",
+                        )
+                    });
+                    let mask = Context { clip: None, ..ctx };
+                    plan.begin_layer();
+                    plan.begin_layer();
+                    self.record(
+                        &[PaintCommand::DrawGlyphRun {
+                            run: run.clone(),
+                            baseline: *baseline,
+                            mode: *mode,
+                            color: Color([255; 4]),
+                        }],
+                        mask,
+                        plan,
+                    )?;
+                    let [a, b, c, d, _, _] = ctx.transform.as_coeffs();
+                    for (axis, ink, context) in
+                        [([a, b], Color([255; 4]), mask), ([c, d], *color, ctx)]
+                    {
+                        let level = plan.level() - 1;
+                        plan.segments.push(Segment {
+                            level,
+                            clear: false,
+                            batches: vec![],
+                        });
+                        let sigma = blur * 0.5 * plan.scale;
+                        let brush = Brush {
+                            color: linear(ink),
+                            gradient: [axis[0] as f32 * sigma, axis[1] as f32 * sigma, 0., 0.],
+                            binding: BrushBinding::Layer(level),
+                        };
+                        plan.emit(
+                            context,
+                            bounds,
+                            Sample::new(Kind::GlyphBlur, self.white.clone()),
+                            &brush,
+                        )?;
+                    }
                 }
                 PaintCommand::RoundedBorder {
                     rect,

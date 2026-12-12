@@ -46,14 +46,14 @@ pub(crate) fn around_origin(m: Affine, r: Rect, s: &ComputedStyle) -> Affine {
     Affine::translate(center) * m * Affine::translate(-center)
 }
 pub(super) fn gradient(
-    style: &ComputedStyle,
+    value: &Value,
     r: Rect,
     current: silvan_schema::Color,
 ) -> Option<LinearGradient> {
-    let (radians, stops) = match style.get(&Property::BackgroundImage)? {
-        Value::Gradient { radians, stops } => (radians, stops.clone()),
+    let (radians, mut stops) = match value {
+        Value::Gradient { radians, stops } => (*radians, stops.clone()),
         Value::GradientWithCurrentColor { radians, stops } => (
-            radians,
+            *radians,
             stops
                 .iter()
                 .map(|s| silvan_schema::canvas::ColorStop {
@@ -62,15 +62,83 @@ pub(super) fn gradient(
                 })
                 .collect(),
         ),
+        Value::Function(name, args) if name == "linear-gradient" => {
+            let mut groups = args.split(|v| *v == Value::Comma).peekable();
+            let dir = *groups.peek()?;
+            let mut radians = std::f32::consts::PI;
+            if dir.first().and_then(Value::word) == Some("to") {
+                let mut x = 0.;
+                let mut y = 0.;
+                for side in &dir[1..] {
+                    match side.word()? {
+                        "left" => x = -1.,
+                        "right" => x = 1.,
+                        "top" => y = 1.,
+                        "bottom" => y = -1.,
+                        _ => return None,
+                    }
+                }
+                radians = (x * r.height).atan2(y * r.width);
+                groups.next();
+            } else if let [Value::Angle(a)] = dir {
+                radians = *a;
+                groups.next();
+            } else if let [Value::Number(0.)] = dir {
+                radians = 0.;
+                groups.next();
+            }
+            let len = radians.sin().abs() * r.width + radians.cos().abs() * r.height;
+            if len <= 0. {
+                return None;
+            }
+            let mut stops = groups
+                .map(|g| {
+                    Some((
+                        g[0].used_color(current)?,
+                        g.get(1).map(|v| v.resolve_length(len) / len),
+                    ))
+                })
+                .collect::<Option<Vec<_>>>()?;
+            stops.first_mut()?.1.get_or_insert(0.);
+            stops.last_mut()?.1.get_or_insert(1.);
+            let mut last = 0;
+            for i in 1..stops.len() {
+                if let Some(v) = stops[i].1 {
+                    let start = stops[last].1?;
+                    let end = v.max(start);
+                    for (j, stop) in stops[last + 1..=i].iter_mut().enumerate() {
+                        stop.1 = Some(start + (end - start) * (j + 1) as f32 / (i - last) as f32);
+                    }
+                    last = i;
+                }
+            }
+            (
+                radians,
+                stops
+                    .into_iter()
+                    .map(|(color, pos)| silvan_schema::canvas::ColorStop {
+                        color,
+                        offset: pos.unwrap(),
+                    })
+                    .collect(),
+            )
+        }
         _ => return None,
     };
     let (dx, cos) = radians.sin_cos();
     let dy = -cos;
     let len = (dx.abs() * r.width + dy.abs() * r.height) * 0.5;
     let (x, y) = (r.x + r.width * 0.5, r.y + r.height * 0.5);
+    let lo = stops.first()?.offset.min(0.);
+    let hi = stops.last()?.offset.max(1.);
+    if lo < 0. || hi > 1. {
+        for s in &mut stops {
+            s.offset = (s.offset - lo) / (hi - lo);
+        }
+    }
     LinearGradient::new(
-        [x - dx * len, y - dy * len],
-        [x + dx * len, y + dy * len],
+        [x + dx * len * (2. * lo - 1.), y + dy * len * (2. * lo - 1.)],
+        [x + dx * len * (2. * hi - 1.), y + dy * len * (2. * hi - 1.)],
         stops,
     )
     .ok()

@@ -212,8 +212,16 @@ fn variables(raw: &Vars) -> Vars {
     memo
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SelectionMode {
+    #[default]
+    Text,
+    None,
+    All,
+}
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ComputedStyle {
+    pub(crate) user_select: SelectionMode,
     pub(crate) decorated: bool,
     pub(crate) has_layout_math: bool,
     #[cfg(any(feature = "animations", feature = "canvas"))]
@@ -224,11 +232,13 @@ pub struct ComputedStyle {
 }
 // CSS Text Decoration propagates through in-flow boxes except atomic inline boxes.
 fn receives_decoration(values: &HashMap<Property, Value>) -> bool {
-    values.get(&Property::Position).and_then(Value::word) != Some("absolute")
-        && !matches!(
-            values.get(&Property::Display).and_then(Value::word),
-            Some("inline-block" | "inline-flex")
-        )
+    !matches!(
+        values.get(&Property::Position).and_then(Value::word),
+        Some("absolute" | "fixed")
+    ) && !matches!(
+        values.get(&Property::Display).and_then(Value::word),
+        Some("inline-block" | "inline-flex")
+    )
 }
 impl ComputedStyle {
     pub(crate) fn receives_decoration(&self) -> bool {
@@ -301,6 +311,13 @@ fn absolute(v: &Value, em: f32, rem: f32, viewport: [f32; 2]) -> Value {
         Value::Translate(pair) => Value::Translate(Box::new(
             pair.each_ref().map(|v| absolute(v, em, rem, viewport)),
         )),
+        Value::Layers(xs) => {
+            Value::Layers(xs.iter().map(|v| absolute(v, em, rem, viewport)).collect())
+        }
+        Value::Function(name, xs) => Value::Function(
+            name.clone(),
+            xs.iter().map(|v| absolute(v, em, rem, viewport)).collect(),
+        ),
         Value::Math(op, xs) => Value::Math(
             *op,
             xs.iter().map(|v| absolute(v, em, rem, viewport)).collect(),
@@ -318,6 +335,8 @@ fn inherited(p: &Property) -> bool {
             | Property::FontFamily
             | Property::FontWeight
             | Property::LineHeight
+            | Property::CaretColor
+            | Property::TextShadow
             | Property::TextAlign
             | Property::Visibility
             | Property::PointerEvents
@@ -448,6 +467,7 @@ impl<'a> Cascade<'a> {
             interaction,
             keyboard_focus,
             scheme,
+            ..
         } = env;
         let node = doc.node(id).unwrap();
         let mut matched = Vec::new();
@@ -458,6 +478,7 @@ impl<'a> Cascade<'a> {
                 let rule = &self.sheets[entry.sheet].rules()[entry.rule];
                 let sel = &rule.selectors[entry.selector];
                 if rule.media.iter().all(|m| match *m {
+                    Media::PrefersReducedMotion(r) => env.reduced_motion == r,
                     Media::PrefersColorScheme(s) => scheme == s,
                     Media::MinWidth(n) => viewport[0] >= n,
                     Media::MaxWidth(n) => viewport[0] <= n,
@@ -662,15 +683,26 @@ impl<'a> Cascade<'a> {
                 *v = Value::Length(*n * font_size, Unit::Px);
             }
         }
-        let math = |v: &Value| matches!(v, Value::Calc { .. } | Value::Math(..));
-        let has_layout_math = values
-            .values()
-            .any(|v| math(v) || matches!(v, Value::List(xs) if xs.iter().any(math)));
+        fn math(v: &Value) -> bool {
+            match v {
+                Value::Calc { .. } | Value::Math(..) => true,
+                Value::List(xs) | Value::Function(_, xs) => xs.iter().any(math),
+                _ => false,
+            }
+        }
+        let has_layout_math = values.values().any(math);
         let decorated = matches!(
             values.get(&Property::TextDecorationLine),
             Some(Value::List(_))
         ) || (parent.decorated && receives_decoration(&values));
+        let user_select = match values.get(&Property::UserSelect).and_then(Value::word) {
+            Some("all") => SelectionMode::All,
+            Some("none") => SelectionMode::None,
+            Some("text") => SelectionMode::Text,
+            _ => parent.user_select,
+        };
         ComputedStyle {
+            user_select,
             has_layout_math,
             decorated,
             #[cfg(any(feature = "animations", feature = "canvas"))]
@@ -683,6 +715,9 @@ impl<'a> Cascade<'a> {
 }
 #[derive(Clone, Copy)]
 pub(crate) struct StyleEnv {
+    pub reduced_motion: bool,
+    pub fixed_host: Option<NodeId>,
+    pub rendered: bool,
     pub viewport: [f32; 2],
     pub rem: f32,
     pub interaction: Interaction,

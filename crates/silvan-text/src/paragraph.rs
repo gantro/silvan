@@ -262,6 +262,7 @@ impl ShapedParagraph {
         self.lines(0., wrap, false, true)
     }
     fn lines(&self, width: f32, wrap: bool, preserve_spaces: bool, min_content: bool) -> Vec<Line> {
+        let paint_limit = if min_content { f32::INFINITY } else { width };
         let mut lines = vec![];
         let mut start = 0;
         let mut group = 0;
@@ -285,7 +286,7 @@ impl ShapedParagraph {
                 .map(|p| p.run.advance[0])
                 .sum();
             if wrap && group > start && used + group_width - trailing > width {
-                lines.push(self.line(start..group, width, preserve_spaces));
+                lines.push(self.line(start..group, paint_limit, preserve_spaces));
                 start = group;
                 used = 0.;
                 group_width = group_extent(used);
@@ -300,7 +301,7 @@ impl ShapedParagraph {
                 for j in group..=i {
                     let p = &self.pieces[j];
                     if j > start && used + p.width_at(used) > width && !p.blank {
-                        lines.push(self.line(start..j, width, preserve_spaces));
+                        lines.push(self.line(start..j, paint_limit, preserve_spaces));
                         start = j;
                         used = 0.;
                     }
@@ -311,7 +312,7 @@ impl ShapedParagraph {
             }
             group = i + 1;
             if self.pieces[i].hard_break {
-                lines.push(self.line(start..group, width, preserve_spaces));
+                lines.push(self.line(start..group, paint_limit, preserve_spaces));
                 start = group;
                 used = 0.;
             }
@@ -319,7 +320,7 @@ impl ShapedParagraph {
         // A terminal preserved break ends the last CSS line. Editors also need
         // an empty line for the insertion point after that break.
         if preserve_spaces || start < self.pieces.len() || lines.is_empty() {
-            lines.push(self.line(start..self.pieces.len(), width, preserve_spaces));
+            lines.push(self.line(start..self.pieces.len(), paint_limit, preserve_spaces));
         }
         lines
     }

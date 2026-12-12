@@ -73,6 +73,18 @@ On the Windows DX12 reference desktop, the flat and styled workloads each retain
 
 The P0 flat-list readback measured 1.72 ms. P1 measured 0.030 ms for update style/layout and 0.0013 ms for update paint. Static first paint took 495 ms with 101 draws. The cold and warm editor color changes each presented one editor frame, shaped zero paragraphs and ran zero layouts. The idle probe submitted zero frames. All release budgets passed. [P0 comparison](results/css-p0-windows-dx12.json) · [Release budgets](budgets.json)
 
+## CSS P2 reference run
+
+The same 100,000-row list scrolls in a 360 × 400 logical-pixel viewport at 1× on the Windows DX12 Ryzen 5 5600X / RTX 4060 reference machine. Each workload retained 52 live nodes. The P2 cards use a diagonal gradient, 5 px corners, an outer spread shadow and an inset shadow. Paint, preparation, GPU draw and scroll through readback are p95 across 32 frames. Draw calls count the final frame. [Workload](suite/main.rs) · [Machine, timings and cache counters](results/css-p2-windows-dx12.json)
+
+| Rows | Paint | GPU preparation | GPU draw | Scroll through readback | Draw calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Flat | 0.026 ms | 0.083 ms | 0.003 ms | 1.16 ms | 1 |
+| P1 styles | 0.062 ms | 0.091 ms | 0.071 ms | 2.66 ms | 80 |
+| P2 shadowed cards | 0.060 ms | 0.093 ms | 0.466 ms | 2.47 ms | 102 |
+
+All reference release budgets passed. Update style/layout measured 0.056 ms p95 and update paint measured 0.0026 ms p95. Static first paint took 527 ms. The P1 flat-list control measured 1.27 ms through readback in its original run. At 1.5×, the cold and warm editor color edits each visited 1,000 nodes, recomputed 999 styles, shaped zero paragraphs, ran zero layouts and presented one editor frame. The native idle probe submitted zero frames. [P1 comparison](results/css-p1-windows-dx12.json) · [Release budgets](budgets.json)
+
 ## Recorded results
 
 | Reference workload | Observed | Budget |

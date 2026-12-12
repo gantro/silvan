@@ -119,6 +119,9 @@ impl<'a> DesktopInput<'a> {
     }
     pub fn created(&mut self, window: &Window) {
         let (width, overlay) = crate::scrollbar::metrics();
+        self.view
+            .layout
+            .set_reduced_motion(crate::motion_preference::reduced());
         self.view.layout.set_scrollbar_metrics(width, overlay);
         self.modifiers = ModifiersState::empty();
         self.cursor = None;
@@ -135,7 +138,11 @@ impl<'a> DesktopInput<'a> {
         let event = match event {
             WindowEvent::Focused(true) => {
                 let (width, overlay) = crate::scrollbar::metrics();
-                if self.view.layout.set_scrollbar_metrics(width, overlay) {
+                let motion_changed = self
+                    .view
+                    .layout
+                    .set_reduced_motion(crate::motion_preference::reduced());
+                if self.view.layout.set_scrollbar_metrics(width, overlay) || motion_changed {
                     self.view.handle(InputEvent::WindowFocus)?;
                     return Ok(WindowAction::Refresh);
                 }

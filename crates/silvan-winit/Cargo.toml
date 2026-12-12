@@ -30,7 +30,7 @@ windows-sys = { workspace = true, features = ["Win32_System_Registry", "Win32_UI
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true
-objc2-app-kit = { workspace = true, features = ["std", "NSScroller", "NSControl", "NSCell", "NSResponder", "NSView", "objc2-core-foundation"] }
+objc2-app-kit = { workspace = true, features = ["std", "NSWorkspace", "NSAccessibility", "NSScroller", "NSControl", "NSCell", "NSResponder", "NSView", "objc2-core-foundation"] }
 
 [dev-dependencies]
 silvan-schema.workspace = true

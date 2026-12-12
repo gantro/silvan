@@ -4,6 +4,7 @@
 
 mod files;
 mod input;
+mod motion_preference;
 #[cfg(target_os = "linux")]
 mod portal;
 mod scheduler;

@@ -88,6 +88,11 @@ impl Engine {
             (P::Top, &mut style.inset.top),
             (P::Bottom, &mut style.inset.bottom),
         ] {
+            if css.word(P::Position) == Some("sticky")
+                && matches!(prop, P::Left | P::Right | P::Top | P::Bottom)
+            {
+                continue;
+            }
             if let Some(v @ (Value::Math(..) | Value::Calc { .. })) = css.get(&prop) {
                 let clamp = !matches!(
                     prop,
@@ -122,8 +127,26 @@ impl Engine {
             if let Some(Value::List(xs)) = css.get(&prop) {
                 for (i, (v, slot)) in xs.iter().zip(tracks.iter_mut()).enumerate() {
                     if matches!(v, Value::Math(..) | Value::Calc { .. }) {
-                        let dim = LengthPercentage::calc(assign(prop.clone(), i, v, true));
+                        let dim = LengthPercentage::calc(assign(prop.clone(), 3 * i, v, true));
                         *slot = taffy::style_helpers::minmax(dim.into(), dim.into());
+                    } else if let Value::Function(_, xs) = v
+                        && let GridTemplateComponent::Single(track) = slot
+                    {
+                        for (side, breadth) in [(1, &xs[0]), (2, &xs[2])] {
+                            if matches!(breadth, Value::Math(..) | Value::Calc { .. }) {
+                                let dim = LengthPercentage::calc(assign(
+                                    prop.clone(),
+                                    3 * i + side,
+                                    breadth,
+                                    true,
+                                ));
+                                if side == 1 {
+                                    track.min = dim.into()
+                                } else {
+                                    track.max = dim.into()
+                                }
+                            }
+                        }
                     }
                 }
             }
