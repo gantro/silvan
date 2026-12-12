@@ -6,6 +6,7 @@ pub enum Counter {
     NodesVisited,
     NodesRestyled,
     ParagraphsShaped,
+    ParagraphsReflowed,
     LayoutPasses,
     StylesheetsCompiled,
     InstanceAllocations,

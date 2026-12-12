@@ -6,6 +6,8 @@ use std::{cell::RefCell, rc::Rc};
 
 #[path = "input/history.rs"]
 mod history;
+#[path = "input/long_notes.rs"]
+mod long_notes;
 #[path = "input/password.rs"]
 mod password;
 

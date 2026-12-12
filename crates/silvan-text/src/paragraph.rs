@@ -352,6 +352,7 @@ impl ShapedParagraph {
         self.lines(width, true, false, minimum, edges)
     }
     pub fn layout(&self, width: f32, wrap: bool, preserve_spaces: bool) -> Vec<Line> {
+        silvan_schema::profile::Counter::ParagraphsReflowed.add(1);
         self.lines(width, wrap, preserve_spaces, false, &[])
     }
     pub fn min_content(&self, wrap: bool) -> Vec<Line> {

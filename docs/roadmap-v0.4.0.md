@@ -30,18 +30,17 @@ The [file example](../examples/editor_preview/files.rs) compares text to the sav
 
 ## 3. Keep typing and navigation responsive in long notes
 
-The [existing benchmark](../benchmarks/editor/main.rs) edits a short multilingual paragraph. The [textarea cache](../crates/silvan-core/src/input/text_layout.rs) rebuilds every newline-delimited paragraph when the displayed string changes. On the reference CPU, a single edit to 1,000 lines already took more than a 60 Hz frame at p95, before GPU work.
+**Implemented on 12 December 2026.** The [editor benchmark](../benchmarks/README.md#long-notes) now measures typing and navigation at 1, 100 and 1,000 hard lines alongside the existing two-window workloads. The [textarea cache](../crates/silvan-core/src/input/text_layout/cache.rs) retains shaped paragraphs and wrapped lines on both sides of an edit. It updates byte offsets and row positions after splits and joins, releases removed runs and reflows on width changes. Changing font registrations, font metrics or shaping options invalidates the affected editor.
 
-1. **Typing.** Reuse unchanged shaped paragraphs across edits. Update offsets after splits and joins, reflow on width changes and invalidate affected runs when font or shaping inputs change. Release obsolete entries as text is deleted.
-2. **Navigation.** Moving one character in the same note took 2.81 ms at p95 with zero shaping. The [visual rebuild](../crates/silvan-core/src/input/paint.rs) still asks for [line layout](../crates/silvan-text/src/paragraph.rs) across the note. Reuse line breaks and caret stops when only selection or caret position changes. Keep scrolling, IME placement and accessibility in sync.
+**Typing.** In the [Windows release comparison](../benchmarks/results/v0.4-m3-windows-editor.json), the 1,000-line edit p95 fell from 17.37 ms to **1.51 ms**, below the 8 ms target. The maximum number of paragraphs shaped and reflowed per edit fell from 1,000 to one.
 
-**Proposed targets.** Promote both probes below into the editor benchmark. Shape at most one paragraph per measured edit and bring the 1,000-line edit p95 to **8 ms or less** on the same machine, leaving roughly half a 60 Hz frame for other work. Require zero paragraph reflows on the measured caret moves and verify that navigation time improves. Retain the short-input control.
+**Navigation.** The same comparison measured **0.17 ms** per caret move at p95, down from 1.90 ms. Caret moves required zero shapes and zero reflows. The editor keeps caret stops and logical text segments in unscrolled coordinates so selection and scrolling can reuse them. The one-line control varied across runs. The [benchmark notes](../benchmarks/README.md#long-notes) include six additional pairs with alternating launch order.
 
-**Correctness.** Compare with a fresh layout after edits at the start, middle and end, including line breaks, undo, RTL text, emoji, wrapping and IME. Verify hit tests, selection, caret geometry and accessible offsets at 1× and 2×.
+**Verified.** [Regression tests](../tests/input/long_notes.rs) compare incremental and fresh layouts after edits at the start, middle and end, including line breaks, undo, RTL text, emoji, wrapping and IME. They verify scrolled hit tests, selection, caret geometry and accessible offsets at 1× and 2×. Offscreen pixels matched a fresh layout at both scales.
 
 ### Long note measurement
 
-[Release measurements](../benchmarks/results/v0.4-roadmap-windows-editor.json) used Windows 11, a Ryzen 5 5600X and scale 1×, CPU only. Each timing is the median of three independent process p95s for `InputView::handle`. This excludes presentation, GPU readback and accessibility tree export.
+The [original planning measurements](../benchmarks/results/v0.4-roadmap-windows-editor.json) predate milestones 1 and 2. They used Windows 11, a Ryzen 5 5600X and scale 1×, CPU only. Each timing is the median of three independent process p95s for `InputView::handle`. This excludes presentation, GPU readback and accessibility tree export.
 
 | Hard lines | Paragraphs shaped per edit | Edit p95 | Caret move p95 |
 | ---: | ---: | ---: | ---: |

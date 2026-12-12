@@ -1,56 +1,10 @@
 use super::*;
 use crate::paragraph::text_style;
-use silvan_text::{
-    FontRegistry,
-    editor::Motion,
-    paragraph::{ShapedParagraph, Span, TextStyle},
-};
-
-pub(super) struct EditorParagraphs {
-    text: String,
-    style: TextStyle,
-    options: silvan_text::paragraph::TextOptions,
-    paragraphs: Vec<(usize, ShapedParagraph)>,
-}
-
-/// A contiguous logical range with one direction on one visual line.
-pub(super) struct Segment {
-    pub points: Vec<(usize, Rect)>,
-    pub rtl: bool,
-}
-
-impl EditorParagraphs {
-    fn new(
-        text: String,
-        style: TextStyle,
-        options: silvan_text::paragraph::TextOptions,
-        fonts: &mut FontRegistry,
-    ) -> Result<Self, String> {
-        let mut start = 0;
-        let mut paragraphs = vec![];
-        for line in text.split('\n') {
-            paragraphs.push((
-                start,
-                ShapedParagraph::styled(
-                    fonts,
-                    &[Span {
-                        text: line,
-                        style: &style,
-                    }],
-                    &[options],
-                    false,
-                )?,
-            ));
-            start += line.len() + 1;
-        }
-        Ok(Self {
-            text,
-            style,
-            options,
-            paragraphs,
-        })
-    }
-}
+use silvan_text::editor::Motion;
+mod cache;
+#[cfg(feature = "accessibility")]
+pub(super) use cache::Segment;
+pub(super) use cache::{EditorParagraphs, Geometry};
 
 impl InputView<'_> {
     pub(super) fn editor_visual(
@@ -73,16 +27,10 @@ impl InputView<'_> {
         } else {
             0..0
         };
-        let options = crate::paragraph::text_options(self.layout.style(id).unwrap());
-        let mut style = text_style(self.layout.style(id).unwrap());
+        let options = crate::paragraph::text_options(css);
+        let mut style = text_style(css);
         style.size = style.size.max(1.);
-        if self
-            .layout
-            .style(id)
-            .unwrap()
-            .get(&silvan_schema::css::Property::LineHeight)
-            .is_none()
-        {
+        if css.get(&silvan_schema::css::Property::LineHeight).is_none() {
             style.line_height = style.size * 1.35;
         }
         let placeholder = if shown.is_empty() {
@@ -90,68 +38,38 @@ impl InputView<'_> {
         } else {
             None
         };
-        if !self
-            .shaped_editors
-            .get(&id)
-            .is_some_and(|p| p.text == shown && p.style == style && p.options == options)
-        {
-            self.shaped_editors.insert(
-                id,
-                EditorParagraphs::new(shown, style.clone(), options, &mut self.layout.fonts())?,
-            );
-        }
-        let shaped = &self.shaped_editors[&id];
         let clip = self.layout.content_box(id, r);
-        let align = self
-            .layout
-            .style(id)
-            .unwrap()
-            .word(silvan_schema::css::Property::TextAlign);
+        let align = css.word(silvan_schema::css::Property::TextAlign);
+        let wrap = multiline
+            && !matches!(
+                css.word(silvan_schema::css::Property::WhiteSpace),
+                Some("pre" | "nowrap")
+            );
+        let shaped = {
+            let mut fonts = self.layout.fonts();
+            let revision = fonts.revision();
+            let cache = self
+                .shaped_editors
+                .entry(id)
+                .or_insert_with(|| EditorParagraphs::new(style.clone(), options, revision));
+            if !cache.matches(&style, options, revision) {
+                *cache = EditorParagraphs::new(style.clone(), options, revision);
+            }
+            cache.update(shown, &mut fonts)?;
+            cache
+        };
+        let geometry = shaped.layout(clip, align, multiline, wrap);
         let mut v = Visual {
             #[cfg(feature = "accessibility")]
             text_clip: clip,
+            geometry: Some(geometry.clone()),
             ..Default::default()
         };
         let mut glyphs = vec![];
-        let mut y = clip.y;
-        for (index, (start, para)) in shaped.paragraphs.iter().enumerate() {
-            let segment_start = v.segments.len();
-            for line in para.layout(
-                clip.width,
-                multiline
-                    && !matches!(
-                        self.layout
-                            .style(id)
-                            .unwrap()
-                            .word(silvan_schema::css::Property::WhiteSpace),
-                        Some("pre" | "nowrap")
-                    ),
-                true,
-            ) {
-                if !multiline {
-                    y = clip.y + (clip.height - line.height) / 2.;
-                }
-                let x = clip.x
-                    + crate::paragraph::aligned_offset(
-                        align,
-                        options.rtl.unwrap_or(line.rtl),
-                        (clip.width - line.width).max(0.),
-                    );
-                let mut segments = vec![];
-                if line.fragments.is_empty() {
-                    segments.push(Segment {
-                        points: vec![(start + line.start, Rect::new(x, y, 1.5, line.height))],
-                        rtl: false,
-                    });
-                }
-                for f in line.fragments {
-                    let points: Vec<_> = f
-                        .stops
-                        .iter()
-                        .map(|&(byte, dx)| (start + byte, Rect::new(x + dx, y, 1.5, line.height)))
-                        .collect();
-                    segments.push(Segment { points, rtl: f.rtl });
-                    if !f.blank || self.layout.style(id).unwrap().decorated {
+        for paragraph in &shaped.paragraphs {
+            for row in &paragraph.rows {
+                for f in &row.line.fragments {
+                    if !f.blank || css.decorated {
                         let highlight =
                             selection_ink
                                 .filter(|_| !selection.is_empty())
@@ -160,60 +78,33 @@ impl InputView<'_> {
                                         .stops
                                         .iter()
                                         .filter(|(b, _)| {
-                                            (selection.start..=selection.end).contains(&(start + b))
+                                            (selection.start..=selection.end)
+                                                .contains(&(paragraph.start + b))
                                         })
-                                        .map(|(_, dx)| x + dx);
+                                        .map(|(_, dx)| row.x + dx);
                                     let first = edges.next()?;
                                     let (a, b) = edges
                                         .fold((first, first), |(a, b), x| (a.min(x), b.max(x)));
-                                    (b > a).then_some((Rect::new(a, y, b - a, line.height), ink))
+                                    (b > a).then_some((
+                                        Rect::new(a, row.y, b - a, row.line.height),
+                                        ink,
+                                    ))
                                 });
-                        glyphs.push((f.run, [x + f.x, y + f.baseline], color, highlight));
+                        glyphs.push((
+                            f.run.clone(),
+                            [row.x + f.x, row.y + f.baseline],
+                            color,
+                            highlight,
+                        ));
                     }
                 }
-                // AccessKit orders text logically even when its fragments paint in the opposite order.
-                segments.sort_by_key(|s| s.points[0].0);
-                let mut merged: Vec<Segment> = vec![];
-                for segment in segments {
-                    if let Some(prev) = merged.last_mut()
-                        && prev.rtl == segment.rtl
-                        && prev.points.last() == segment.points.first()
-                    {
-                        prev.points.extend(segment.points.into_iter().skip(1));
-                    } else {
-                        merged.push(segment);
-                    }
-                }
-                v.segments.extend(merged);
-                y += line.height;
-            }
-            if index + 1 < shaped.paragraphs.len()
-                && let Some(segment) = v.segments[segment_start..].last_mut()
-            {
-                let (i, r) = *segment.points.last().unwrap();
-                segment.points.push((i + 1, r));
             }
         }
-        // A hard break's trailing boundary lives at the beginning of the next line.
-        for s in &v.segments {
-            for &(byte, r) in &s.points {
-                if byte > 0
-                    && shaped.text.as_bytes().get(byte - 1) == Some(&b'\n')
-                    && s.points[0].0 < byte
-                {
-                    continue;
-                }
-                v.stops.push((byte, r));
-            }
-        }
-        v.stops
-            .sort_by(|a, b| a.1.y.total_cmp(&b.1.y).then(a.1.x.total_cmp(&b.1.x)));
-        v.stops.dedup();
         let candidate = caret
             .or_else(|| marked.as_ref().map(|r| r.start))
             .unwrap_or(0);
         let pos = v.caret_index(candidate, self.caret_hint.filter(|h| h.0 == id));
-        let mut cursor = v.stops.get(pos).map(|p| p.1).unwrap_or(clip);
+        let mut cursor = v.stops().get(pos).map(|p| p.1).unwrap_or(clip);
         let scroll = if focused {
             [
                 (cursor.x + cursor.width - clip.x - clip.width).max(0.),
@@ -228,30 +119,28 @@ impl InputView<'_> {
         };
         v.commands.push(PaintCommand::PushClip(clip));
         let mut underlines = vec![];
-        for segment in &mut v.segments {
-            for (_, r) in &mut segment.points {
-                translate(r);
-            }
-            for pair in segment.points.windows(2) {
-                let [(a, p), (b, q)] = [pair[0], pair[1]];
-                let left = p.x.min(q.x);
-                let width = (p.x - q.x).abs();
-                if selection.start < b && a < selection.end {
-                    v.commands.push(PaintCommand::FillRect(
-                        Rect::new(left, p.y, width, p.height),
-                        selection_fill,
-                    ));
+        v.scroll = scroll;
+        if !selection.is_empty() || marked.is_some() {
+            for segment in &geometry.segments {
+                for pair in segment.points.windows(2) {
+                    let [(a, p), (b, q)] = [pair[0], pair[1]];
+                    let left = p.x.min(q.x) - scroll[0];
+                    let y = p.y - scroll[1];
+                    let width = (p.x - q.x).abs();
+                    if selection.start < b && a < selection.end {
+                        v.commands.push(PaintCommand::FillRect(
+                            Rect::new(left, y, width, p.height),
+                            selection_fill,
+                        ));
+                    }
+                    if marked.as_ref().is_some_and(|m| m.start < b && a < m.end) {
+                        underlines.push(PaintCommand::FillRect(
+                            Rect::new(left, y + p.height - 2., width, 1.),
+                            color,
+                        ));
+                    }
                 }
-                if marked.as_ref().is_some_and(|m| m.start < b && a < m.end) {
-                    underlines.push(PaintCommand::FillRect(
-                        Rect::new(left, p.y + p.height - 2., width, 1.),
-                        color,
-                    ));
-                }
             }
-        }
-        for (_, r) in &mut v.stops {
-            translate(r);
         }
         if let Some(label) = placeholder {
             let para = self.labels.get(
@@ -333,24 +222,28 @@ impl InputView<'_> {
 
     pub(super) fn visual_motion(&mut self, id: NodeId, motion: Motion, extend: bool) {
         let editor = self.editors.get_mut(&id).unwrap();
-        let Some(v) = self.visuals.get(&id).filter(|v| !v.stops.is_empty()) else {
+        let Some(v) = self.visuals.get(&id).filter(|v| !v.stops().is_empty()) else {
             return;
         };
         let i = v.caret_index(
             editor.display_offset(editor.caret()),
             self.caret_hint.filter(|h| h.0 == id),
         );
-        let r = v.stops[i].1;
-        let first = v.stops.partition_point(|(_, p)| p.y < r.y);
-        let end = v.stops.partition_point(|(_, p)| p.y <= r.y);
+        let stops = v.stops();
+        let r = stops[i].1;
+        let first = stops.partition_point(|(_, p)| p.y < r.y);
+        let end = stops.partition_point(|(_, p)| p.y <= r.y);
         let nearest = |row: usize| {
-            v.stops
-                .iter()
-                .enumerate()
-                .filter(|(_, (_, p))| p.y == v.stops[row].1.y)
-                .min_by(|a, b| (a.1.1.x - r.x).abs().total_cmp(&(b.1.1.x - r.x).abs()))
-                .unwrap()
-                .0
+            let y = stops[row].1.y;
+            let begin = stops.partition_point(|(_, p)| p.y < y);
+            let limit = stops.partition_point(|(_, p)| p.y <= y);
+            begin
+                + stops[begin..limit]
+                    .iter()
+                    .enumerate()
+                    .min_by(|a, b| (a.1.1.x - r.x).abs().total_cmp(&(b.1.1.x - r.x).abs()))
+                    .unwrap()
+                    .0
         };
         let j = match motion {
             Motion::Left | Motion::Right if !extend && !editor.selection().is_empty() => {
@@ -362,27 +255,39 @@ impl InputView<'_> {
                 }
             }
             Motion::Left => i.saturating_sub(1),
-            Motion::Right => (i + 1).min(v.stops.len() - 1),
+            Motion::Right => (i + 1).min(stops.len() - 1),
             Motion::Home => first,
             Motion::End => end - 1,
             Motion::Up if first > 0 => nearest(first - 1),
-            Motion::Down if end < v.stops.len() => nearest(end),
+            Motion::Down if end < stops.len() => nearest(end),
             Motion::Up => 0,
-            Motion::Down => v.stops.len() - 1,
+            Motion::Down => stops.len() - 1,
         };
-        let byte = editor.source_offset(v.stops[j].0);
+        let byte = editor.source_offset(stops[j].0);
         editor.select(if extend { editor.anchor() } else { byte }, byte);
-        self.caret_hint = Some((id, v.stops[j].0, j));
+        self.caret_hint = Some((id, stops[j].0, j));
     }
 }
 impl Visual {
+    pub(super) fn stops(&self) -> &[(usize, Rect)] {
+        self.geometry.as_ref().map_or(&[], |g| &g.stops)
+    }
+    #[cfg(feature = "accessibility")]
+    pub(super) fn segments(&self) -> &[Segment] {
+        self.geometry.as_ref().map_or(&[], |g| &g.segments)
+    }
+    pub(super) fn scrolled(&self, mut rect: Rect) -> Rect {
+        rect.x -= self.scroll[0];
+        rect.y -= self.scroll[1];
+        rect
+    }
     pub(super) fn caret_index(&self, byte: usize, hint: Option<(NodeId, usize, usize)>) -> usize {
         if let Some((_, b, i)) = hint
             && b == byte
-            && self.stops.get(i).is_some_and(|p| p.0 == byte)
+            && self.stops().get(i).is_some_and(|p| p.0 == byte)
         {
             return i;
         }
-        self.stops.iter().position(|p| p.0 == byte).unwrap_or(0)
+        self.stops().iter().position(|p| p.0 == byte).unwrap_or(0)
     }
 }

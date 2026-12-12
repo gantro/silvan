@@ -2,6 +2,10 @@
   "backend": "dx12",
   "adapter": "NVIDIA GeForce RTX 4060",
   "cpu": "AMD Ryzen 5 5600X 6-Core Processor",
+  "long_notes": {
+    "edit_p95_us": 8000,
+    "caret_p95_us": 2812.8
+  },
   "ceilings": {
     "static.mount_ms": 2,
     "static.first_paint_ms": 1000,

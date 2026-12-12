@@ -285,11 +285,12 @@ impl InputView<'_> {
             self.set_range(id, min + (max - min) * f64::from(ratio), false);
         } else if let (Some(e), Some(v)) = (self.editors.get_mut(&id), self.visuals.get(&id))
             && let Some((slot, (i, _))) =
-                v.stops
+                v.stops()
                     .iter()
                     .enumerate()
                     .min_by(|(_, (_, a)), (_, (_, b))| {
                         let score = |r: &Rect| {
+                            let r = v.scrolled(*r);
                             let dy = (point[1] - r.y).clamp(0., r.height) + r.y - point[1];
                             (dy.abs(), (r.x - point[0]).abs())
                         };

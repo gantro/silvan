@@ -153,7 +153,11 @@ impl Editor {
             (self.anchor, self.caret) = selection;
         } else {
             let end = range.start + text.len();
-            let after = stops(&value).find(|&i| i >= end).unwrap_or(value.len());
+            let after = if end == value.len() {
+                end
+            } else {
+                stops(&value).find(|&i| i >= end).unwrap_or(value.len())
+            };
             if !self.password && self.value != value {
                 if size_of::<Change>() + range.len() + text.len() > LIMIT {
                     // Earlier byte offsets are invalid across an unrecorded edit.

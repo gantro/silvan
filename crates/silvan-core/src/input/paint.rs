@@ -38,6 +38,7 @@ fn fill(out: &mut Vec<PaintCommand>, r: Rect, color: Color) {
 #[derive(Default)]
 pub(super) struct Labels(HashMap<(NodeId, bool), Label>);
 struct Label {
+    fonts: u64,
     text: String,
     metrics: TextStyle,
     options: TextOptions,
@@ -52,14 +53,16 @@ impl Labels {
         style: &TextStyle,
         options: TextOptions,
     ) -> Result<&ShapedParagraph, String> {
-        if !self
-            .0
-            .get(&key)
-            .is_some_and(|l| l.text == text && l.metrics == *style && l.options == options)
-        {
+        if !self.0.get(&key).is_some_and(|l| {
+            l.fonts == fonts.revision()
+                && l.text == text
+                && l.metrics == *style
+                && l.options == options
+        }) {
             self.0.insert(
                 key,
                 Label {
+                    fonts: fonts.revision(),
                     text: text.to_owned(),
                     metrics: style.clone(),
                     options,

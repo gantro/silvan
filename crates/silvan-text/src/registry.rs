@@ -4,6 +4,11 @@ mod system;
 
 use silvan_schema::FaceId;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+// Shared registries can be extended or replaced between two view updates.
+// Lazy realization of a face from the same catalog does not change its identity.
+static NEXT_REVISION: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum FontStyle {
@@ -40,6 +45,7 @@ struct Face {
 
 /// Explicit application fonts. Unnamed fallback families are tried in registration order.
 pub struct FontRegistry {
+    revision: u64,
     faces: Vec<Face>,
     #[cfg(feature = "system-fonts")]
     system: Option<system::SystemFonts>,
@@ -54,6 +60,7 @@ impl From<Font> for FontRegistry {
 impl FontRegistry {
     pub fn new(family: impl Into<String>, font: Font) -> Self {
         let mut registry = Self {
+            revision: 0,
             faces: vec![],
             #[cfg(feature = "system-fonts")]
             system: None,
@@ -63,10 +70,17 @@ impl FontRegistry {
         registry.register(family, 400, FontStyle::Normal, font);
         registry
     }
+    /// Cache key for shaping with the current set of available faces.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
     /// Append installed desktop faces as the last fallback tier. Explicit faces
     /// always have priority. The installed catalog is a snapshot per registry.
     #[cfg(feature = "system-fonts")]
     pub fn discover_system_fonts(&mut self) -> usize {
+        if self.system.is_none() {
+            self.revision = NEXT_REVISION.fetch_add(1, Ordering::Relaxed);
+        }
         self.zero_widths.clear();
         self.system
             .get_or_insert_with(system::SystemFonts::discover)
@@ -79,6 +93,7 @@ impl FontRegistry {
         style: FontStyle,
         font: Font,
     ) -> FaceId {
+        self.revision = NEXT_REVISION.fetch_add(1, Ordering::Relaxed);
         self.zero_widths.clear();
         let id = font.id();
         self.faces.push(Face {

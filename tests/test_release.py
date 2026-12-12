@@ -75,6 +75,20 @@ class ReleaseChecks(unittest.TestCase):
                     self.assertTrue(dashboard_errors(metrics | {key: metrics[key] + 1}))
                     self.assertTrue(dashboard_errors({k: v for k, v in metrics.items() if k != key}))
 
+    def test_long_notes_gate_checks_each_reflow_and_the_median_p95(self):
+        budgets = json.loads((ROOT / "benchmarks/budgets.json").read_text())
+        sample = {f"{size}.{key}": value for size in (1, 100, 1000)
+                  for key, value in (("max_shapes", 0), ("max_reflows", 0), ("p95_us", 500))}
+        trials = {op: [sample.copy() for _ in range(3)] for op in ("edit", "caret")}
+        trials["edit"][0]["1000.p95_us"] = 9000
+        self.assertFalse(runner.check_long_notes(trials, budgets, True)[1])
+        trials["edit"][1]["1000.p95_us"] = 9000
+        self.assertTrue(runner.check_long_notes(trials, budgets, True)[1])
+        self.assertFalse(runner.check_long_notes(trials, budgets, False)[1])
+        trials["caret"][0]["100.max_reflows"] = 1
+        trials["edit"][2]["1.max_shapes"] = 2
+        self.assertEqual(len(runner.check_long_notes(trials, budgets, False)[1]), 2)
+
     def test_editor_gate_detects_missing_work_and_cross_window_frames(self):
         sample = dict.fromkeys(runner.EDIT_COUNTS, 0)
         sample.update(editor_frames=1, present_ms=5, nodes_visited=2, nodes_restyled=2)

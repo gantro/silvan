@@ -134,9 +134,35 @@ All 32 paths in the dynamic canvas change each frame. The dashboard retained 55 
 
 At 1.5×, both color edits in the 1,000-node editor visited and restyled only the paragraph and its text. Each transferred 4,136 instance bytes, shaped zero paragraphs and ran zero layouts. The [previous run](results/dashboard-windows-dx12.json) restyled 999 nodes and sent 8,976 bytes per edit. The grapheme edit restyled one node. The viewport resize and stylesheet replacement still restyled 999 nodes each. All edits left the preview idle. The [invalidation rules](../docs/css-support.md#retained-style-updates) describe the full-update fallbacks.
 
+## Long notes
+
+The [CPU editor probe](editor/long_notes.rs) measures how much work a single input triggers in a focused textarea. It runs with `--editor-only` and the full desktop suite. To run it independently without a window or GPU, use
+
+```sh
+python benchmarks/run.py --long-notes-only --output target/long-notes.json
+```
+
+Add `--reference` on the reference CPU to enforce the [timing budgets](budgets.json). Every machine checks the maximum paragraph counts over the measured inputs. Each edit may shape and reflow at most one paragraph. Caret movement must do neither. `Counter::ParagraphsReflowed` counts calls to `ShapedParagraph::layout`, separately from Taffy box layout.
+
+Each workload runs in three fresh release processes using `macros,devtools,accessibility` with default features disabled. For each size, the probe joins copies of `Field note.` with LF and focuses the end of the note. It uses bundled Inter Variable at 19 px, Raster mode, the control stylesheet, a 372 × 110 CSS px textarea, a 420 × 320 viewport and scale 1×. Edits alternate committing `x` and Backspace. Navigation alternates Left and Right. Two warm-up pairs precede 32 measured pairs. The probe checks the byte length and caret offset after each input. It reports the 61st sorted time of 64 for `InputView::handle`. This excludes rendering, presentation and accessibility tree export.
+
+### v0.4.0 milestone 3 results
+
+[Windows 11 release results](results/v0.4-m3-windows-editor.json) on the Ryzen 5 5600X. The baseline uses `3cec69c0628c` with the same workload and reflow instrumentation. Times are medians of three process p95s in milliseconds.
+
+| Hard lines | Edit before | Edit after | Caret before | Caret after |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.0424 | 0.0661 | 0.0064 | 0.0044 |
+| 100 | 1.8939 | 0.2472 | 0.2167 | 0.0149 |
+| 1,000 | 17.3666 | 1.5080 | 1.9008 | 0.1736 |
+
+For 1,000 lines the maximum shapes and reflows per edit both fell from 1,000 to one. A caret move went from 1,000 reflows to zero, with zero shaping in both builds. The reference checks require an edit p95 of at most 8 ms and a caret p95 below the [original 2.8128 ms measurement](results/v0.4-roadmap-windows-editor.json).
+
+The one-line editing result varied across runs. Six additional pairs alternated which build ran first. Median one-line edit p95 was 48.7 µs before and 45.5 µs after, with three wins for each build. The paired 1,000-line medians fell from 17.367 to 1.081 ms for editing and from 1.915 to 0.151 ms for navigation. The report retains the individual trials. These measurements cover edits near the end of many short paragraphs. A change inside a single very long paragraph still reshapes that paragraph.
+
 ## Retained editor edits
 
-Run the four native edit workloads from a desktop session. The full desktop benchmark also includes them. Each workload starts a fresh process with the production two-window host, a 1,000-node editor, a retained preview, the editor example's Latin/Hebrew passage and both bundled faces. Only the editor watches the temporary stylesheet. The benchmark enables `devtools` work counters for this executable. [Probe](editor/main.rs)
+Run the four native edit workloads and the CPU long-note probe from a desktop session. The full desktop benchmark also includes them. Each native workload starts a fresh process with the production two-window host, a 1,000-node editor, a retained preview, the editor example's Latin/Hebrew passage and both bundled faces. Only the editor watches the temporary stylesheet. The benchmark enables `devtools` work counters for this executable. [Probe](editor/main.rs)
 
 ```sh
 python benchmarks/run.py --editor-only --backend dx12 --output target/editor-edits.json

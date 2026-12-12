@@ -42,7 +42,7 @@ impl SemanticIds {
                 if !e.composing()
                     && let Some(v) = visuals.get(&id)
                 {
-                    v.segments.len()
+                    v.segments().len()
                 } else {
                     e.value().split('\n').count()
                 }
@@ -80,7 +80,7 @@ impl InputView<'_> {
         if !e.composing()
             && let Some(v) = self.visuals.get(&id)
         {
-            v.segments
+            v.segments()
                 .iter()
                 .map(|s| {
                     let start = s.points.first().unwrap().0;
@@ -354,9 +354,9 @@ impl InputView<'_> {
                             self.caret_hint
                                 .filter(|hint| hint.0 == id && source == e.caret()),
                         );
-                        if let Some(point) = v.stops.get(i)
+                        if let Some(point) = v.stops().get(i)
                             && let Some(visual_row) =
-                                v.segments.iter().position(|s| s.points.contains(point))
+                                v.segments().iter().position(|s| s.points.contains(point))
                         {
                             row = visual_row;
                         }
@@ -386,19 +386,23 @@ impl InputView<'_> {
                     if !e.composing()
                         && let Some(v) = self.visuals.get(&id)
                     {
-                        let segment = &v.segments[row];
+                        let segment = &v.segments()[row];
                         let same_line = |other: &super::text_layout::Segment| {
                             other.points[0].1.y == segment.points[0].1.y
                         };
-                        if row > 0 && same_line(&v.segments[row - 1]) {
+                        if row > 0 && same_line(&v.segments()[row - 1]) {
                             text.set_previous_on_line(run_ids[row - 1]);
                         }
-                        if let Some(next) = v.segments.get(row + 1)
+                        if let Some(next) = v.segments().get(row + 1)
                             && same_line(next)
                         {
                             text.set_next_on_line(run_ids[row + 1]);
                         }
-                        let points: HashMap<_, _> = segment.points.iter().copied().collect();
+                        let points: HashMap<_, _> = segment
+                            .points
+                            .iter()
+                            .map(|&(byte, r)| (byte, v.scrolled(r)))
+                            .collect();
                         let positions: Option<Vec<_>> = offsets
                             .iter()
                             .map(|i| points.get(&(start + i)).copied())
@@ -685,12 +689,12 @@ impl InputView<'_> {
                     .and_then(|row| {
                         let v = self.visuals.get(&id)?;
                         let point = v
-                            .segments
+                            .segments()
                             .get(row)?
                             .points
                             .iter()
                             .find(|(byte, _)| *byte == c)?;
-                        let i = v.stops.iter().position(|p| p == point)?;
+                        let i = v.stops().iter().position(|p| p == point)?;
                         Some((id, c, i))
                     });
             }

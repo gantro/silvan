@@ -14,7 +14,13 @@ pub fn stops(text: &str) -> impl DoubleEndedIterator<Item = usize> + '_ {
 }
 
 fn floor(text: &str, at: usize) -> usize {
-    stops(text).take_while(|&i| i <= at).last().unwrap_or(0)
+    if at >= text.len() {
+        text.len()
+    } else if at > text.len() / 2 {
+        stops(text).rev().find(|&i| i <= at).unwrap_or(0)
+    } else {
+        stops(text).take_while(|&i| i <= at).last().unwrap_or(0)
+    }
 }
 
 fn mask_offset(text: &str, byte: usize) -> usize {
@@ -126,7 +132,11 @@ impl Editor {
         self.end_typing();
         self.cancel_preedit();
         self.anchor = floor(&self.value, anchor);
-        self.caret = floor(&self.value, caret);
+        self.caret = if anchor == caret {
+            self.anchor
+        } else {
+            floor(&self.value, caret)
+        };
     }
     pub fn replace(&mut self, text: &str) {
         self.apply(Edit::Replace(text), |_| true);

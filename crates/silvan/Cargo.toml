@@ -132,6 +132,11 @@ path = "../../benchmarks/editor/main.rs"
 required-features = ["desktop", "macros", "raster-text", "svg", "hot-reload", "devtools"]
 
 [[example]]
+name = "editor_long_notes"
+path = "../../benchmarks/editor/long_notes.rs"
+required-features = ["macros", "accessibility", "devtools"]
+
+[[example]]
 name = "multilingual"
 path = "../../examples/multilingual/main.rs"
 required-features = ["desktop", "macros", "raster-text", "slug"]

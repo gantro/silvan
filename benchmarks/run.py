@@ -8,6 +8,7 @@ import math
 import os
 from pathlib import Path
 import platform
+from statistics import median
 import subprocess
 import sys
 import tempfile
@@ -181,14 +182,57 @@ def measure_edits(executable, env, backend):
     return samples, failures
 
 
+def check_long_notes(trials, budgets, timed):
+    summary, errors = {}, []
+    for op in ("edit", "caret"):
+        samples = trials[op]
+        if len(samples) != 3:
+            raise ValueError("expected three fresh long-note processes per operation")
+        summary[op] = {}
+        for size in (1, 100, 1000):
+            times = []
+            for sample in samples:
+                elapsed = sample[f"{size}.p95_us"]
+                if not math.isfinite(elapsed) or elapsed <= 0:
+                    errors.append(f"invalid long-note {op} timing for {size} lines")
+                times.append(elapsed)
+                for counter in ("max_shapes", "max_reflows"):
+                    value = sample[f"{size}.{counter}"]
+                    if value not in (0, int(op == "edit")):
+                        errors.append(f"long-note {op} at {size} lines: unexpected {counter} {value}")
+            summary[op][str(size)] = median(times)
+        if timed:
+            elapsed = summary[op]["1000"]
+            limit = budgets["long_notes"][op + "_p95_us"]
+            if elapsed > limit or (op == "caret" and elapsed == limit):
+                errors.append(f"long-note {op} p95 {elapsed} us missed target {limit} us")
+    return summary, errors
+
+
+def measure_long_notes(executable, budgets, timed):
+    trials = {}
+    for op in ("edit", "caret"):
+        trials[op] = [parse_probe(command([str(executable), op], capture_output=True,
+                                         text=True, timeout=90).stdout)[0] for _ in range(3)]
+    summary, errors = check_long_notes(trials, budgets, timed)
+    return {"backend": "CPU only", "scale": 1, "features": "macros,devtools,accessibility",
+            "cache": "Two warm-up pairs per size. The next 32 pairs reuse the focused view.",
+            "samples_per_size": 64, "median_p95_us": summary, "trials": trials}, errors
+
+
 def run(args):
     budgets = json.loads((ROOT / "benchmarks/budgets.json").read_text())
-    env = dict(os.environ, WGPU_BACKEND=args.backend)
+    env = dict(os.environ, WGPU_BACKEND=args.backend or "")
+    desktop = not (args.offscreen_only or args.long_notes_only)
+    render = not (args.editor_only or args.long_notes_only)
     cargo = ["cargo", "build", "--release", "--locked", *(["--offline"] if args.offline else [])]
-    if not args.editor_only:
+    if render:
         command([*cargo, "-p", "silvan", "--features", "headless", "--example", "release_bench", "--example", "canvas_gallery"])
         command([*cargo, "-p", "silvan", "--features", "headless,devtools", "--example", "dashboard"])
     if not args.offscreen_only:
+        command([*cargo, "-p", "silvan", "--no-default-features", "--features", "macros,devtools,accessibility",
+                 "--example", "editor_long_notes"])
+    if desktop:
         command([*cargo, "-p", "silvan", "--features", "devtools,hot-reload", "--example", "editor_bench"])
         if not args.editor_only:
             command([*cargo, "-p", "silvan-winit", "--example", "desktop_probe"])
@@ -200,7 +244,7 @@ def run(args):
     machine = {"cpu": cpu(), "os": platform.platform(), "architecture": platform.machine(),
                "rustc": command(["rustc", "--version"], capture_output=True, text=True).stdout.strip()}
     probes = []
-    if not args.editor_only:
+    if render:
         metrics["gallery.binary_bytes"] = (folder / ("canvas_gallery" + suffix)).stat().st_size
         probes.append(("release_bench", []))
         probes.append(("dashboard", ["--bench"]))
@@ -220,20 +264,30 @@ def run(args):
     if probes and (machine["dashboard_backend"].lower() != args.backend
                    or machine["dashboard_adapter"] != machine["adapter"]):
         raise ValueError("dashboard and release workloads must use the same backend and adapter")
-    if args.reference and (machine["backend"].lower(), machine["adapter"], machine["cpu"]) != (budgets["backend"], budgets["adapter"], budgets["cpu"]):
+    if args.reference and args.long_notes_only and machine["cpu"] != budgets["cpu"]:
+        raise ValueError("long-note timing budgets require the documented reference CPU")
+    if args.reference and render and (machine["backend"].lower(), machine["adapter"], machine["cpu"]) != (budgets["backend"], budgets["adapter"], budgets["cpu"]):
         raise ValueError("timing budgets require the documented reference machine")
     failures = evaluate(metrics, budgets, args.reference, not args.offscreen_only) if probes else []
     revision = args.revision or source_revision()
     report = {"utc": datetime.now(timezone.utc).isoformat(), "revision": revision, "machine": machine, "profile": "release",
-              "timing_budgets_checked": args.reference, "desktop": not args.offscreen_only, "surface_log": surface_log,
+              "timing_budgets_checked": args.reference, "desktop": desktop, "surface_log": surface_log,
               "workloads": "benchmarks/README.md", "metrics": metrics, "failures": failures}
     if not args.offscreen_only:
+        notes, errors = measure_long_notes(folder / ("editor_long_notes" + suffix), budgets, args.reference)
+        report["long_notes"] = notes
+        failures.extend(errors)
+        print("Long-note median p95 (us)", notes["median_p95_us"])
+    if desktop:
         samples, errors = measure_edits(folder / ("editor_bench" + suffix), env, args.backend)
         report["editor_edits"] = samples
         failures.extend(errors)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    print(f"{len(metrics)} release metrics and {len(report.get('editor_edits', []))} editor samples in {args.output}")
+    if args.long_notes_only:
+        print(f"Long-note trials in {args.output}")
+    else:
+        print(f"{len(metrics)} release metrics and {len(report.get('editor_edits', []))} editor samples in {args.output}")
     for failure in failures:
         print(failure, file=sys.stderr)
     return int(bool(failures))
@@ -241,16 +295,19 @@ def run(args):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--backend", required=True, choices=("dx12", "vulkan", "metal", "gl"))
+    p.add_argument("--backend", choices=("dx12", "vulkan", "metal", "gl"))
     p.add_argument("--output", type=Path, default=ROOT / "target/benchmark.json")
     p.add_argument("--reference", action="store_true", help="also enforce reference-machine latency and size budgets")
     scope = p.add_mutually_exclusive_group()
     scope.add_argument("--offscreen-only", action="store_true", help="omit native window workloads")
-    scope.add_argument("--editor-only", action="store_true", help="only measure edits in the two retained windows")
+    scope.add_argument("--editor-only", action="store_true", help="measure the two retained windows and long notes")
+    scope.add_argument("--long-notes-only", action="store_true", help="CPU-only typing and navigation without a window")
     p.add_argument("--revision", help="source revision for a checkout without Git metadata")
     p.add_argument("--offline", action="store_true")
     try:
         args = p.parse_args()
+        if not args.backend and not args.long_notes_only:
+            p.error("--backend is required for GPU workloads")
         if args.editor_only and args.reference:
             p.error("--reference timing ceilings apply to the full or offscreen release suite")
         sys.exit(run(args))

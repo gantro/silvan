@@ -74,8 +74,8 @@ struct Visual {
     #[cfg(feature = "accessibility")]
     text_clip: Rect,
     commands: Vec<PaintCommand>,
-    stops: Vec<(usize, Rect)>,
-    segments: Vec<text_layout::Segment>,
+    geometry: Option<std::rc::Rc<text_layout::Geometry>>,
+    scroll: [f32; 2],
     caret: Option<Rect>,
     local_caret: Option<Rect>,
 }
@@ -513,12 +513,21 @@ impl<'a> InputView<'a> {
             if !matches!(kind, Widget::Text | Widget::Password | Widget::Multiline) {
                 continue;
             }
+            let password = kind == Widget::Password;
+            // An editor edit already stored its normalized value. Skip copying
+            // and normalizing the entire document again on a matching refresh.
+            if let Some(e) = previous.get(&id)
+                && e.is_password() == password
+                && self.attr(id, "value") == Some(e.value())
+            {
+                self.editors.insert(id, previous.remove(&id).unwrap());
+                continue;
+            }
             let value = self
                 .attr(id, "value")
                 .map(str::to_owned)
                 .unwrap_or_else(|| self.text_content(id));
             let value = self.field_text(id, &value);
-            let password = kind == Widget::Password;
             let previous = previous.remove(&id).filter(|e| e.value() == value);
             let editor = match previous {
                 Some(e) if e.is_password() == password => e,
