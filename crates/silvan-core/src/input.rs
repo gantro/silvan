@@ -263,7 +263,9 @@ impl<'a> InputView<'a> {
             && self.modal().is_none_or(|m| self.inside(m, id))
     }
     fn disabled(&self, id: NodeId) -> bool {
-        self.attr(id, "disabled").is_some() || self.attr(id, "aria-disabled") == Some("true")
+        self.attr(id, "disabled").is_some()
+            || crate::cascade::disabled_control(&self.document, id)
+            || self.attr(id, "aria-disabled") == Some("true")
     }
     fn is_cell(&self, id: NodeId) -> bool {
         matches!(self.tag(id), Some("td" | "th")) && self.table_cell(id).is_some()
@@ -596,18 +598,7 @@ impl<'a> InputView<'a> {
             .unwrap_or_else(|| self.text_content(id))
     }
     fn selected(&self, id: NodeId) -> Option<NodeId> {
-        let options = self.options_for(id);
-        options
-            .iter()
-            .copied()
-            .find(|&o| self.attr(id, "value") == Some(&self.option_value(o)))
-            .or_else(|| {
-                options
-                    .iter()
-                    .copied()
-                    .find(|&o| self.attr(o, "selected").is_some())
-            })
-            .or_else(|| options.first().copied())
+        self.document.selected_option(id)
     }
     fn open_select(&mut self, id: NodeId) {
         self.highlight = self.selected(id);

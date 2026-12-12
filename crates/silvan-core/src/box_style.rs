@@ -26,6 +26,12 @@ fn track(v: &Value) -> TrackSizingFunction {
         _ => minmax(lp(v).into(), lp(v).into()),
     }
 }
+fn implicit_tracks(v: Option<&Value>) -> Vec<TrackSizingFunction> {
+    match v {
+        Some(Value::List(xs)) => xs.iter().map(track).collect(),
+        _ => vec![],
+    }
+}
 fn tracks(v: Option<&Value>) -> Vec<GridTemplateComponent<String>> {
     match v {
         Some(Value::List(xs)) => xs
@@ -79,6 +85,7 @@ pub(crate) fn box_style(s: &ComputedStyle) -> Style {
     let len = |p| s.get(&p).map(lp).unwrap_or_else(zero);
     let optional = |p| lpa(s.get(&p), auto());
     let dimension = |p: P| match s.word(p.clone()) {
+        Some("content") => Dimension::content(),
         Some("min-content") => Dimension::min_content(),
         Some("max-content") => Dimension::max_content(),
         Some("fit-content") => Dimension::fit_content(),
@@ -119,6 +126,7 @@ pub(crate) fn box_style(s: &ComputedStyle) -> Style {
             Some("space-between") => AlignContent::SPACE_BETWEEN,
             Some("space-evenly") => AlignContent::SPACE_EVENLY,
             Some("stretch") => AlignContent::STRETCH,
+            Some("baseline") => AlignContent::START,
             _ => AlignContent::NORMAL,
         },
         box_sizing: if s.word(P::BoxSizing) == Some("border-box") {
@@ -199,6 +207,8 @@ pub(crate) fn box_style(s: &ComputedStyle) -> Style {
             Some("space-between") => JustifyContent::SPACE_BETWEEN,
             Some("space-around") => JustifyContent::SPACE_AROUND,
             Some("space-evenly") => JustifyContent::SPACE_EVENLY,
+            Some("stretch") if s.word(P::Display) == Some("grid") => JustifyContent::STRETCH,
+            Some("stretch") => JustifyContent::FLEX_START,
             _ => JustifyContent::NORMAL,
         },
         grid_row: Line {
@@ -214,6 +224,13 @@ pub(crate) fn box_style(s: &ComputedStyle) -> Style {
             .word(P::JustifySelf)
             .filter(|s| *s != "auto")
             .map(|s| align(Some(s))),
+        grid_auto_flow: if s.word(P::GridAutoFlow) == Some("column") {
+            GridAutoFlow::Column
+        } else {
+            GridAutoFlow::Row
+        },
+        grid_auto_columns: implicit_tracks(s.get(&P::GridAutoColumns)),
+        grid_auto_rows: implicit_tracks(s.get(&P::GridAutoRows)),
         grid_template_columns: tracks(s.get(&P::GridTemplateColumns)),
         grid_template_rows: tracks(s.get(&P::GridTemplateRows)),
         ..Default::default()

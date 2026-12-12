@@ -20,7 +20,7 @@ pub struct CssColorStop {
 pub struct Stylesheet {
     pub rules: Vec<Rule>,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Rule {
     pub selectors: Vec<Selector>,
     pub declarations: Vec<Declaration>,
@@ -41,13 +41,19 @@ pub enum Media {
     MinHeight(f32),
     MaxHeight(f32),
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Selector {
+    pub pseudo: Option<PseudoElement>,
     pub specificity: u32,
     pub parts: Vec<Test>,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PseudoElement {
+    Placeholder,
+    Selection,
+}
 /// Instructions start at the subject. Combinators move the matcher toward the root.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Test {
     Tag(String),
     Class(String),
@@ -65,10 +71,12 @@ pub enum State {
     Active,
     Focus,
     FocusVisible,
+    FocusWithin,
+    Root,
     Disabled,
     Checked,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Declaration {
     pub property: Property,
     pub value: Vec<Value>,
@@ -115,6 +123,7 @@ pub enum Value {
 pub enum MathOp {
     Add,
     Subtract,
+    Scale,
     Min,
     Max,
     Clamp,
@@ -124,6 +133,8 @@ pub enum Unit {
     Px,
     Percent,
     Em,
+    Ch,
+    Lh,
     Rem,
     Vw,
     Vh,
@@ -131,6 +142,49 @@ pub enum Unit {
 }
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Property {
+    ScrollbarGutter,
+    OverscrollBehavior,
+    OverscrollBehaviorX,
+    OverscrollBehaviorY,
+    PlaceItems,
+    PlaceSelf,
+    PlaceContent,
+    GridArea,
+    BorderInline,
+    BorderInlineWidth,
+    BorderInlineStyle,
+    BorderInlineColor,
+    BorderInlineStart,
+    BorderInlineStartWidth,
+    BorderInlineStartStyle,
+    BorderInlineStartColor,
+    BorderInlineEnd,
+    BorderInlineEndWidth,
+    BorderInlineEndStyle,
+    BorderInlineEndColor,
+    BorderBlock,
+    BorderBlockWidth,
+    BorderBlockStyle,
+    BorderBlockColor,
+    BorderBlockStart,
+    BorderBlockStartWidth,
+    BorderBlockStartStyle,
+    BorderBlockStartColor,
+    BorderBlockEnd,
+    BorderBlockEndWidth,
+    BorderBlockEndStyle,
+    BorderBlockEndColor,
+    BorderStartStartRadius,
+    BorderStartEndRadius,
+    BorderEndStartRadius,
+    BorderEndEndRadius,
+    GridAutoRows,
+    GridAutoColumns,
+    GridAutoFlow,
+    AccentColor,
+    ColorScheme,
+    FontVariantNumeric,
+    TabSize,
     Display,
     Position,
     Width,
@@ -313,6 +367,49 @@ impl Property {
             return Some(Self::Custom(name.into()));
         }
         Some(match name.to_ascii_lowercase().as_str() {
+            "scrollbar-gutter" => Self::ScrollbarGutter,
+            "overscroll-behavior" => Self::OverscrollBehavior,
+            "overscroll-behavior-x" => Self::OverscrollBehaviorX,
+            "overscroll-behavior-y" => Self::OverscrollBehaviorY,
+            "place-items" => Self::PlaceItems,
+            "place-self" => Self::PlaceSelf,
+            "place-content" => Self::PlaceContent,
+            "grid-area" => Self::GridArea,
+            "border-inline" => Self::BorderInline,
+            "border-inline-width" => Self::BorderInlineWidth,
+            "border-inline-style" => Self::BorderInlineStyle,
+            "border-inline-color" => Self::BorderInlineColor,
+            "border-inline-start" => Self::BorderInlineStart,
+            "border-inline-start-width" => Self::BorderInlineStartWidth,
+            "border-inline-start-style" => Self::BorderInlineStartStyle,
+            "border-inline-start-color" => Self::BorderInlineStartColor,
+            "border-inline-end" => Self::BorderInlineEnd,
+            "border-inline-end-width" => Self::BorderInlineEndWidth,
+            "border-inline-end-style" => Self::BorderInlineEndStyle,
+            "border-inline-end-color" => Self::BorderInlineEndColor,
+            "border-block" => Self::BorderBlock,
+            "border-block-width" => Self::BorderBlockWidth,
+            "border-block-style" => Self::BorderBlockStyle,
+            "border-block-color" => Self::BorderBlockColor,
+            "border-block-start" => Self::BorderBlockStart,
+            "border-block-start-width" => Self::BorderBlockStartWidth,
+            "border-block-start-style" => Self::BorderBlockStartStyle,
+            "border-block-start-color" => Self::BorderBlockStartColor,
+            "border-block-end" => Self::BorderBlockEnd,
+            "border-block-end-width" => Self::BorderBlockEndWidth,
+            "border-block-end-style" => Self::BorderBlockEndStyle,
+            "border-block-end-color" => Self::BorderBlockEndColor,
+            "border-start-start-radius" => Self::BorderStartStartRadius,
+            "border-start-end-radius" => Self::BorderStartEndRadius,
+            "border-end-start-radius" => Self::BorderEndStartRadius,
+            "border-end-end-radius" => Self::BorderEndEndRadius,
+            "grid-auto-rows" => Self::GridAutoRows,
+            "grid-auto-columns" => Self::GridAutoColumns,
+            "grid-auto-flow" => Self::GridAutoFlow,
+            "accent-color" => Self::AccentColor,
+            "color-scheme" => Self::ColorScheme,
+            "font-variant-numeric" => Self::FontVariantNumeric,
+            "tab-size" => Self::TabSize,
             "display" => Self::Display,
             "position" => Self::Position,
             "width" => Self::Width,
@@ -602,6 +699,7 @@ impl Value {
                 let mut xs = args.iter().map(|v| v.resolve_length(basis));
                 let a = xs.next().unwrap_or(0.);
                 match op {
+                    MathOp::Scale => a * args[1].number().unwrap_or(1.),
                     MathOp::Add => a + xs.sum::<f32>(),
                     MathOp::Subtract => a - xs.sum::<f32>(),
                     MathOp::Min => xs.fold(a, f32::min),
@@ -615,7 +713,7 @@ impl Value {
             _ => 0.,
         }
     }
-    fn has_percentage(&self) -> bool {
+    pub fn has_percentage(&self) -> bool {
         match self {
             Self::Length(_, Unit::Percent) | Self::Calc { .. } => true,
             Self::Math(_, xs) => xs.iter().any(Value::has_percentage),
@@ -665,6 +763,82 @@ impl Property {
             }
             ScrollPaddingBlockStart => ScrollPaddingTop,
             ScrollPaddingBlockEnd => ScrollPaddingBottom,
+            BorderInlineStartWidth => {
+                if rtl {
+                    BorderRightWidth
+                } else {
+                    BorderLeftWidth
+                }
+            }
+            BorderInlineStartStyle => {
+                if rtl {
+                    BorderRightStyle
+                } else {
+                    BorderLeftStyle
+                }
+            }
+            BorderInlineStartColor => {
+                if rtl {
+                    BorderRightColor
+                } else {
+                    BorderLeftColor
+                }
+            }
+            BorderInlineEndWidth => {
+                if rtl {
+                    BorderLeftWidth
+                } else {
+                    BorderRightWidth
+                }
+            }
+            BorderInlineEndStyle => {
+                if rtl {
+                    BorderLeftStyle
+                } else {
+                    BorderRightStyle
+                }
+            }
+            BorderInlineEndColor => {
+                if rtl {
+                    BorderLeftColor
+                } else {
+                    BorderRightColor
+                }
+            }
+            BorderBlockStartWidth => BorderTopWidth,
+            BorderBlockStartStyle => BorderTopStyle,
+            BorderBlockStartColor => BorderTopColor,
+            BorderBlockEndWidth => BorderBottomWidth,
+            BorderBlockEndStyle => BorderBottomStyle,
+            BorderBlockEndColor => BorderBottomColor,
+            BorderStartStartRadius => {
+                if rtl {
+                    BorderTopRightRadius
+                } else {
+                    BorderTopLeftRadius
+                }
+            }
+            BorderStartEndRadius => {
+                if rtl {
+                    BorderTopLeftRadius
+                } else {
+                    BorderTopRightRadius
+                }
+            }
+            BorderEndStartRadius => {
+                if rtl {
+                    BorderBottomRightRadius
+                } else {
+                    BorderBottomLeftRadius
+                }
+            }
+            BorderEndEndRadius => {
+                if rtl {
+                    BorderBottomLeftRadius
+                } else {
+                    BorderBottomRightRadius
+                }
+            }
             MarginInlineStart => {
                 if rtl {
                     MarginRight
@@ -741,6 +915,54 @@ impl Property {
             ],
             ScrollPaddingInline => vec![ScrollPaddingInlineStart, ScrollPaddingInlineEnd],
             ScrollPaddingBlock => vec![ScrollPaddingBlockStart, ScrollPaddingBlockEnd],
+            OverscrollBehavior => vec![OverscrollBehaviorX, OverscrollBehaviorY],
+            PlaceItems => vec![AlignItems, JustifyItems],
+            PlaceSelf => vec![AlignSelf, JustifySelf],
+            PlaceContent => vec![AlignContent, JustifyContent],
+            GridArea => vec![GridRowStart, GridColumnStart, GridRowEnd, GridColumnEnd],
+            BorderInline => vec![
+                BorderInlineStartWidth,
+                BorderInlineEndWidth,
+                BorderInlineStartStyle,
+                BorderInlineEndStyle,
+                BorderInlineStartColor,
+                BorderInlineEndColor,
+            ],
+            BorderInlineWidth => vec![BorderInlineStartWidth, BorderInlineEndWidth],
+            BorderInlineStyle => vec![BorderInlineStartStyle, BorderInlineEndStyle],
+            BorderInlineColor => vec![BorderInlineStartColor, BorderInlineEndColor],
+            BorderInlineStart => vec![
+                BorderInlineStartWidth,
+                BorderInlineStartStyle,
+                BorderInlineStartColor,
+            ],
+            BorderInlineEnd => vec![
+                BorderInlineEndWidth,
+                BorderInlineEndStyle,
+                BorderInlineEndColor,
+            ],
+            BorderBlock => vec![
+                BorderBlockStartWidth,
+                BorderBlockEndWidth,
+                BorderBlockStartStyle,
+                BorderBlockEndStyle,
+                BorderBlockStartColor,
+                BorderBlockEndColor,
+            ],
+            BorderBlockWidth => vec![BorderBlockStartWidth, BorderBlockEndWidth],
+            BorderBlockStyle => vec![BorderBlockStartStyle, BorderBlockEndStyle],
+            BorderBlockColor => vec![BorderBlockStartColor, BorderBlockEndColor],
+            BorderBlockStart => vec![
+                BorderBlockStartWidth,
+                BorderBlockStartStyle,
+                BorderBlockStartColor,
+            ],
+            BorderBlockEnd => vec![
+                BorderBlockEndWidth,
+                BorderBlockEndStyle,
+                BorderBlockEndColor,
+            ],
+
             MarginInline => vec![MarginInlineStart, MarginInlineEnd],
             MarginBlock => vec![MarginBlockStart, MarginBlockEnd],
             PaddingInline => vec![PaddingInlineStart, PaddingInlineEnd],
@@ -756,7 +978,14 @@ impl Property {
                 TransitionDelay,
             ],
             FlexFlow => vec![FlexDirection, FlexWrap],
-            Font => vec![FontStyle, FontWeight, FontSize, LineHeight, FontFamily],
+            Font => vec![
+                FontStyle,
+                FontWeight,
+                FontSize,
+                LineHeight,
+                FontFamily,
+                FontVariantNumeric,
+            ],
             TextDecoration => vec![
                 TextDecorationLine,
                 TextDecorationStyle,
@@ -821,6 +1050,22 @@ impl Property {
                 .is_some_and(|w| words.split_whitespace().any(|a| a == w))
         };
         match self {
+            OverscrollBehaviorX | OverscrollBehaviorY => one_of("auto contain none"),
+            ScrollbarGutter => one_of("auto stable stable-both-edges"),
+            GridAutoFlow => one_of("row column"),
+            AccentColor => one_of("auto") || v.is_color(),
+            ColorScheme => {
+                one_of("normal")
+                    || matches!(v,Value::List(xs) if !xs.is_empty()
+                && xs.iter().any(|v|matches!(v.word(),Some("light"|"dark")))
+                && xs.iter().enumerate().all(|(i,v)|!xs[..i].contains(v) && match v.word(){
+                    Some("only")=>i==0||i+1==xs.len(),
+                    Some("light"|"dark")=>true,_=>false}))
+            }
+            FontVariantNumeric => one_of("normal tabular-nums proportional-nums"),
+            TabSize => {
+                matches!(v,Value::Number(n) if *n>=0.) || (v.length(false) && !v.has_percentage())
+            }
             Direction => one_of("ltr rtl"),
             Order => v.number().is_some_and(|n| n.fract() == 0.),
             AspectRatio => {
@@ -828,9 +1073,14 @@ impl Property {
                     || matches!(v,Value::List(xs) if xs.iter().any(|v|v.number().is_some_and(|n|n>0.)))
             }
             AlignContent => one_of(
-                "normal start end flex-start flex-end center stretch space-between space-around space-evenly",
+                "baseline normal start end flex-start flex-end center stretch space-between space-around space-evenly",
             ),
-            Width | Height | FlexBasis if one_of("min-content max-content fit-content") => true,
+            FlexBasis if one_of("content") => true,
+            Width | Height | MinWidth | MinHeight | MaxWidth | MaxHeight | FlexBasis
+                if one_of("min-content max-content fit-content") =>
+            {
+                true
+            }
             RowGap | ColumnGap if one_of("normal") => true,
             Width | Height if matches!(v, Value::Calc { .. }) => true,
             Width | Height | MinWidth | MinHeight | FlexBasis => one_of("auto") || v.length(false),
@@ -908,15 +1158,16 @@ impl Property {
             FlexGrow | FlexShrink => v.number().is_some_and(|n| n >= 0.),
             GridRowStart | GridRowEnd | GridColumnStart | GridColumnEnd => grid::is_line(v),
             JustifyItems | JustifySelf => {
-                one_of("normal stretch start end center self-start self-end flex-start flex-end")
-                    || (*self == JustifySelf && one_of("auto"))
+                one_of(
+                    "baseline normal stretch start end center self-start self-end flex-start flex-end",
+                ) || (*self == JustifySelf && one_of("auto"))
             }
             AlignItems => one_of("normal start end center stretch baseline flex-start flex-end"),
             AlignSelf => {
                 one_of("auto normal start end center stretch baseline flex-start flex-end")
             }
             JustifyContent => one_of(
-                "normal start end flex-start flex-end center space-between space-around space-evenly",
+                "normal stretch start end flex-start flex-end center space-between space-around space-evenly",
             ),
             OverflowX | OverflowY => one_of("visible hidden clip auto scroll"),
             Opacity => matches!(v, Value::Number(_) | Value::Length(_, Unit::Percent)),
@@ -950,8 +1201,9 @@ impl Property {
                 one_of("normal") || v.length(false) || v.number().is_some_and(|n| n >= 0.)
             }
             ZIndex => one_of("auto") || v.number().is_some_and(|n| n.fract() == 0.),
-            GridTemplateColumns | GridTemplateRows => {
-                matches!(v,Value::List(xs) if !xs.is_empty() && xs.iter().all(grid::track))
+            GridTemplateColumns | GridTemplateRows if one_of("none") => true,
+            GridTemplateColumns | GridTemplateRows | GridAutoColumns | GridAutoRows => {
+                matches!(v,Value::List(xs) if !xs.is_empty() && xs.len()<=1024 && xs.iter().all(grid::track))
             }
             _ => {
                 let physical = self.physical(false);
@@ -971,7 +1223,9 @@ impl Property {
                 tokens.push_str(raw);
             }
             let mut input = ParserInput::new(&tokens);
-            let parsed = Parser::new(&mut input).parse_entirely(self::values).ok()?;
+            let parsed = Parser::new(&mut input)
+                .parse_entirely(|p| self.values(p))
+                .ok()?;
             return self.expand(&parsed);
         }
         if values.contains(&Value::Comma)
@@ -1118,6 +1372,7 @@ impl Property {
                         size.clone(),
                         height,
                         family,
+                        Value::Word("normal".into()),
                     ]
                 }
                 FontFamily => {
@@ -1216,7 +1471,9 @@ impl Property {
                 }
                 ScrollPaddingInline | ScrollPaddingBlock | ScrollMarginInline
                 | ScrollMarginBlock | MarginInline | MarginBlock | PaddingInline | PaddingBlock
-                | InsetInline | InsetBlock | Overflow | Gap => match values {
+                | InsetInline | InsetBlock | BorderInlineWidth | BorderInlineStyle
+                | BorderInlineColor | BorderBlockWidth | BorderBlockStyle | BorderBlockColor
+                | OverscrollBehavior | Overflow | Gap => match values {
                     [a] => vec![a.clone(), a.clone()],
                     [a, b] => vec![a.clone(), b.clone()],
                     _ => return None,
@@ -1239,7 +1496,9 @@ impl Property {
                     [b, g, s] => vec![g.clone(), s.clone(), b.clone()],
                     _ => return None,
                 },
-                Border | BorderTop | BorderRight | BorderBottom | BorderLeft | Outline => {
+                BorderInline | BorderInlineStart | BorderInlineEnd | BorderBlock
+                | BorderBlockStart | BorderBlockEnd | Border | BorderTop | BorderRight
+                | BorderBottom | BorderLeft | Outline => {
                     let rules = if *self == Outline {
                         [OutlineWidth, OutlineStyle, OutlineColor]
                     } else {
@@ -1261,6 +1520,8 @@ impl Property {
                     ];
                     if *self == Border {
                         triple.into_iter().flat_map(|v| vec![v; 4]).collect()
+                    } else if matches!(self, BorderInline | BorderBlock) {
+                        triple.into_iter().flat_map(|v| vec![v; 2]).collect()
                     } else {
                         triple.to_vec()
                     }
@@ -1283,13 +1544,20 @@ impl Property {
                 BorderTopLeftRadius
                 | BorderTopRightRadius
                 | BorderBottomRightRadius
-                | BorderBottomLeftRadius => {
+                | BorderBottomLeftRadius
+                | BorderStartStartRadius
+                | BorderStartEndRadius
+                | BorderEndStartRadius
+                | BorderEndEndRadius => {
                     let pair = match values {
                         [a] => vec![a.clone(); 2],
                         [a, b] => vec![a.clone(), b.clone()],
                         _ => return None,
                     };
                     vec![Value::List(pair)]
+                }
+                GridTemplateColumns | GridTemplateRows if matches!(values,[v] if v.word()==Some("none")) => {
+                    values.to_vec()
                 }
                 GridTemplateColumns | GridTemplateRows => vec![Value::List(grid::tracks(values)?)],
                 GridColumnStart | GridColumnEnd | GridRowStart | GridRowEnd => {
@@ -1306,6 +1574,42 @@ impl Property {
                         return None;
                     }
                     vec![start, end]
+                }
+                ScrollbarGutter => match values {
+                    [a] if matches!(a.word(), Some("auto" | "stable")) => vec![a.clone()],
+                    [a, b]
+                        if matches!(
+                            (a.word(), b.word()),
+                            (Some("stable"), Some("both-edges"))
+                                | (Some("both-edges"), Some("stable"))
+                        ) =>
+                    {
+                        vec![Value::Word("stable-both-edges".into())]
+                    }
+                    _ => return None,
+                },
+                PlaceItems | PlaceSelf | PlaceContent => match values {
+                    [v] if *self == PlaceContent && v.word() == Some("baseline") => {
+                        vec![v.clone(), Value::Word("start".into())]
+                    }
+                    [v] => vec![v.clone(), v.clone()],
+                    [a, b] => vec![a.clone(), b.clone()],
+                    _ => return None,
+                },
+                GridArea => {
+                    let mut lines = values
+                        .split(|v| *v == Value::Slash)
+                        .map(grid::line)
+                        .collect::<Option<Vec<_>>>()?;
+                    if lines.len() > 4 {
+                        return None;
+                    }
+                    lines.resize(4, Value::Word("auto".into()));
+                    lines
+                }
+                GridAutoColumns | GridAutoRows => vec![Value::List(values.to_vec())],
+                ColorScheme if !matches!(values,[v] if v.word()==Some("normal")) => {
+                    vec![Value::List(values.to_vec())]
                 }
                 _ if values.len() == 1 => values.to_vec(),
                 _ => return None,
@@ -1338,10 +1642,31 @@ fn hex(s: &str) -> Option<Color> {
     let (r, g, b, a) = cssparser::color::parse_hash_color(s.as_bytes()).ok()?;
     Some(Color([r, g, b, (a * 255.).round() as u8]))
 }
-fn values<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Value>, CssError<'i>> {
+// Preserve the token kind until the receiving grammar is known. Both
+// declarations and substituted token streams enter through this method.
+impl Property {
+    fn values<'i>(&self, p: &mut Parser<'i, '_>) -> Result<Vec<Value>, CssError<'i>> {
+        use Property::*;
+        let grammar = match self {
+            Order | ZIndex | GridArea | GridRow | GridColumn | GridRowStart | GridRowEnd
+            | GridColumnStart | GridColumnEnd => Numbers::Integer,
+            _ => Numbers::General,
+        };
+        values(p, grammar)
+    }
+}
+enum Numbers {
+    General,
+    Integer,
+    Repeat,
+}
+
+fn values<'i>(p: &mut Parser<'i, '_>, grammar: Numbers) -> Result<Vec<Value>, CssError<'i>> {
     let mut result = Vec::new();
     while !p.is_exhausted() {
         let state = p.state();
+        let integer = matches!(grammar, Numbers::Integer)
+            || matches!(grammar, Numbers::Repeat) && result.is_empty();
         let t = p.next()?.clone();
         let v = match t {
             Token::Delim('!') => {
@@ -1358,10 +1683,27 @@ fn values<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Value>, CssError<'i>> {
                     "calc" | "min" | "max" | "clamp"
                 ) =>
             {
-                p.parse_nested_block(|p| math::parse(&f.to_ascii_lowercase(), p))?
+                let mut value =
+                    p.parse_nested_block(|p| math::parse(&f.to_ascii_lowercase(), p))?;
+                if integer && let Value::Number(n) = &mut value {
+                    // CSS math converts to integer with ties toward +infinity.
+                    *n = if n.fract() == -0.5 {
+                        n.ceil()
+                    } else {
+                        n.round()
+                    };
+                }
+                value
             }
             Token::Function(f) if !f.eq_ignore_ascii_case("var") => p.parse_nested_block(|p| {
-                let args = values(p)?;
+                let args = values(
+                    p,
+                    if f.eq_ignore_ascii_case("repeat") {
+                        Numbers::Repeat
+                    } else {
+                        Numbers::General
+                    },
+                )?;
                 paint::function(&f.to_ascii_lowercase(), &args)
                     .ok_or_else(|| p.new_custom_error(format!("unsupported {f}() arguments")))
             })?,
@@ -1383,6 +1725,9 @@ fn values<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Value>, CssError<'i>> {
             Token::Comma => Value::Comma,
             Token::Delim('/') => Value::Slash,
             Token::Ident(w) => Value::Word(w.to_ascii_lowercase()),
+            Token::Number {
+                int_value: None, ..
+            } if integer => return Err(p.new_custom_error("expected an integer token")),
             Token::Number { value, .. } if value.is_finite() => Value::Number(value),
             Token::Percentage { unit_value, .. } if unit_value.is_finite() => {
                 Value::Length(unit_value, Unit::Percent)
@@ -1413,6 +1758,8 @@ fn values<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Value>, CssError<'i>> {
                     "rem" => Unit::Rem,
                     "vw" => Unit::Vw,
                     "vh" => Unit::Vh,
+                    "lh" => Unit::Lh,
+                    "ch" => Unit::Ch,
                     "fr" => Unit::Fr,
                     _ => return Err(p.new_custom_error(format!("unsupported unit {unit}"))),
                 },
@@ -1444,7 +1791,7 @@ pub fn parse_declarations<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Declaration>
             let value = if custom {
                 variables::custom(p)?
             } else {
-                match values(p) {
+                match prop.values(p) {
                     Ok(value) => value,
                     Err(error) => {
                         p.reset(&state);

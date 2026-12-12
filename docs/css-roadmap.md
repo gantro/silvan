@@ -10,8 +10,9 @@
 | P1 · Complete the desktop essentials | Standard control states, borders, text, spacing, and responsive layout | A keyboard-accessible form, toolbar, and multilingual note need no component-specific painting for these features. |
 | P2 · Extend layout and effects | Grid placement, pinned UI, richer backgrounds, shadows, and motion | A resizable inspector and scrolling data grid exercise the additions within the existing frame budgets. |
 | P3 · Keep content reachable | Control content boxes, complete elided text, transformed overflow, focus clearance, transition lifetime and inline labels | A tabbed inspector exposes the focused control below a sticky header. A user can scroll and copy the full contents of a truncated cell. |
+| P4 · Complete common component styles | Resets and states, scrolling, layout shorthands, logical borders, sizing, implicit grid, controls, typography and integer syntax | A themed inspector keeps its width, respects direction and focus, and presents aligned numeric data. |
 
-**Next after P3.** The [P3 support contract](css-support.md#p3-verification-and-remaining-deviations) records what changed. The [post-P2 audit](web-standards-support.md#post-p2-desktop-audit) preserves the original reproductions. P4 remains proposed.
+**Through P4.** The [support contract](css-support.md#p4-verification-and-remaining-deviations) records the verified subset and remaining differences. The [post-P2 audit](web-standards-support.md#post-p2-desktop-audit) preserves the original reproductions. Use [desktop fixtures](#revisit-with-a-desktop-fixture) to prioritize further work.
 
 ## P0 · Make existing declarations predictable
 
@@ -65,7 +66,7 @@ All six items are implemented. The [contract and fixtures](css-support.md#p3-ver
 
 ### P4 · Complete common component styles
 
-The missing examples below fail strict compilation today. Each row starts with the most useful subset. Keep rejecting unsupported values of the same property. Treat selectors, units and shorthands as separate capabilities when counting coverage.
+All eight items are implemented for the [documented subset](css-support.md#p4-verification-and-remaining-deviations). The table preserves the delivery order and acceptance criteria. The registry grew from 174 to 217 names, including shorthands. Selectors and units are counted separately.
 
 | Order | Deliverable and reason | First conformance fixture |
 | --- | --- | --- |

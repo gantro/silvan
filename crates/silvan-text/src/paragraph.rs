@@ -25,8 +25,28 @@ pub enum EmergencyWrap {
     Anywhere,
     BreakWord,
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum NumericSpacing {
+    #[default]
+    Normal,
+    Tabular,
+    Proportional,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TabSize {
+    Spaces(f32),
+    Px(f32),
+}
+impl Default for TabSize {
+    fn default() -> Self {
+        Self::Spaces(8.)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TextOptions {
+    pub numeric: NumericSpacing,
+    pub tab_size: TabSize,
     pub letter_spacing: f32,
     pub word_spacing: f32,
     pub preserve_spaces: bool,
@@ -52,7 +72,7 @@ struct Piece {
     collapsible: bool,
     break_after: bool,
     emergency: EmergencyWrap,
-    tab_size: f32,
+    tab: Option<(f32, f32)>,
     line_height: f32,
 }
 impl Piece {
@@ -66,8 +86,16 @@ impl Piece {
         ]
     }
     fn width_at(&self, x: f32) -> f32 {
-        if self.tab_size > 0. {
-            self.tab_size - x.rem_euclid(self.tab_size)
+        if let Some((interval, half_ch)) = self.tab {
+            if interval <= 0. {
+                return 0.;
+            }
+            let distance = interval - x.rem_euclid(interval);
+            if distance < half_ch {
+                distance + interval
+            } else {
+                distance
+            }
         } else {
             self.run.advance[0]
         }
@@ -461,7 +489,7 @@ impl ShapedParagraph {
             };
             x += left;
             let advance = p.width_at(x);
-            let run = if p.tab_size > 0. {
+            let run = if p.tab.is_some() {
                 let mut run = (*p.run).clone();
                 run.advance[0] = advance;
                 Arc::new(run)
@@ -472,7 +500,7 @@ impl ShapedParagraph {
                 .stops
                 .iter()
                 .map(|&(byte, dx)| {
-                    let dx = if p.tab_size > 0. && p.run.advance[0] > 0. {
+                    let dx = if p.tab.is_some() && p.run.advance[0] > 0. {
                         dx * advance / p.run.advance[0]
                     } else {
                         dx
@@ -565,6 +593,7 @@ fn shape_segment(
         Some(level.is_rtl()),
         &text[..range.start],
         &text[range.end..],
+        options.numeric,
     )?;
     if style.size == 0. || hard_break {
         run.advance = [0.; 2];
@@ -607,7 +636,16 @@ fn shape_segment(
     // Split the already shaped run at paint boundaries. Kerning and ligatures
     // survive adjacent spans; a cluster inherits the paint of its first grapheme.
     let owner = |byte| boundaries.partition_point(|&end| end <= byte);
-    let tab_width = run.advance[0] * 8.;
+    let tab = tab.then(|| {
+        let width = match options.tab_size {
+            TabSize::Spaces(n) => n * (run.advance[0] + options.word_spacing),
+            TabSize::Px(px) => px,
+        };
+        (
+            width,
+            0.5 * style.size * fonts.zero_advance(&style.font, options.numeric),
+        )
+    });
     let piece = |span, run, stops, break_after| Piece {
         first: false,
         last: false,
@@ -620,7 +658,7 @@ fn shape_segment(
         blank,
         collapsible: !options.preserve_spaces && (hard_break || source.chars().all(|c| c == ' ')),
         emergency: options.wrap,
-        tab_size: if tab { tab_width } else { 0. },
+        tab,
         break_after,
         line_height: style.line_height,
     };

@@ -472,3 +472,37 @@ impl Drop for PendingMount<'_> {
         }
     }
 }
+
+impl Document {
+    // The native select and :checked must agree even before any input event.
+    pub(crate) fn selected_option(&self, select: NodeId) -> Option<NodeId> {
+        let value = self.node(select)?.attribute("value");
+        let mut first = None;
+        let mut selected = None;
+        for o in self.subtree(select) {
+            let node = self.node(o)?;
+            if node.tag() != Some("option") {
+                continue;
+            }
+            first.get_or_insert(o);
+            if node.attribute("selected").is_some() {
+                selected.get_or_insert(o);
+            }
+            if let Some(value) = value
+                && node.attribute("value").map_or_else(
+                    || {
+                        self.subtree(o)
+                            .iter()
+                            .filter_map(|&n| self.node(n)?.text())
+                            .collect::<String>()
+                            == value
+                    },
+                    |v| v == value,
+                )
+            {
+                return Some(o);
+            }
+        }
+        selected.or(first)
+    }
+}

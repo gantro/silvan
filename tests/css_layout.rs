@@ -127,7 +127,7 @@ fn inherited_variables_fallback_cycles_and_relative_units() {
 fn pseudo_classes_and_combinators_work_across_fragments() {
     let css = css!(
         r#"
-        main > article > button[checked]:checked { color: blue; }
+        main > article > button[checked] { color: blue; }
         [disabled]:disabled {color: red;}
         article:hover button:focus {background: green;}
         button:active {color: white !important;}
@@ -1403,6 +1403,517 @@ fn p3_scroll_properties_match_in_literal_file_and_runtime_sheets() {
         for (a, b) in actual.iter().zip(expected.iter()) {
             assert_eq!(a.property, b.property);
             assert_eq!(a.value, b.value);
+        }
+    }
+}
+
+#[test]
+fn p4_display_resets_and_invalid_winner_restore_inline() {
+    let css = css!(
+        "div{display:block} #a{display:initial} #b{display:unset} #c{display:var(--bad)} #d{display:inline}"
+    );
+    let mut doc = Document::new();
+    let root=doc.mount(html!{<main><div id="a">"a"</div><div id="b">"b"</div><div id="c">"c"</div><div id="d">"d"</div></main>});
+    let mut tree = layout(&[], &[css]);
+    update(&mut tree, &doc, root, [200., 80.]);
+    for n in doc.node(root).unwrap().children() {
+        assert_eq!(
+            tree.style(*n)
+                .unwrap()
+                .get(&Property::Display)
+                .unwrap()
+                .word(),
+            Some("inline")
+        );
+        near(tree.bounds(*n).unwrap().y, 0.);
+    }
+}
+
+#[test]
+fn p4_control_states_are_semantic_and_attributes_remain_literal() {
+    let value = signal("a");
+    let read = value.clone();
+    let mut doc = Document::new();
+    let root=doc.mount(html!{<main>
+        <div id="fake" checked="" disabled=""/><button checked="" id="button"/>
+        <input id="check" type="checkbox" checked=""/><input id="radio" type="radio" checked=""/>
+        <fieldset disabled=""><legend><input id="legend"/></legend><input id="field"/></fieldset>
+        <select value={move||read.get()}><option id="first" value="a"/><option id="second" selected="" value="b"/></select>
+    </main>});
+    let sheet =
+        css!("[checked],[disabled]{color:blue}:checked,:disabled{color:red;background-color:red}");
+    let mut t = layout(&[], &[sheet]);
+    let red = Color([255, 0, 0, 255]);
+    for v in ["a", "b"] {
+        value.set(v);
+        doc.flush();
+        update(&mut t, &doc, root, [240., 180.]);
+        let ink = |name| t.style(doc.find_id(root, name).unwrap()).unwrap().color();
+        for n in ["fake", "button"] {
+            assert_eq!(ink(n), Color([0, 0, 255, 255]));
+        }
+        for n in ["check", "radio", "field"] {
+            assert_eq!(ink(n), red);
+        }
+        assert!(
+            t.style(doc.find_id(root, "legend").unwrap())
+                .unwrap()
+                .get(&Property::BackgroundColor)
+                .is_none()
+        );
+        assert_eq!(ink("first") == red, v == "a");
+        assert_eq!(ink("second") == red, v == "b");
+    }
+}
+
+#[test]
+fn p4_root_and_focus_within_follow_elements_across_fragments() {
+    let mut doc = Document::new();
+    let root=doc.mount(html!{<main id="app">if true {html!{<div id="one"><input id="a"/></div>}}<div id="two"><input id="b"/></div></main>});
+    let sheet = css!(":root{--ink:red;width:140px} :focus-within{background-color:var(--ink)}");
+    let mut t = layout(&[], &[sheet]);
+    let id = |name| doc.find_id(root, name).unwrap();
+    update(&mut t, &doc, root, [200., 90.]);
+    near(t.bounds(id("app")).unwrap().width, 140.);
+    for (focus, group) in [("a", "one"), ("b", "two")] {
+        #[cfg(feature = "devtools")]
+        let before = silvan_schema::profile::Counter::NodesRestyled.read();
+        assert!(
+            !t.update(
+                &doc,
+                root,
+                [200., 90.],
+                Interaction {
+                    focused: Some(id(focus)),
+                    ..Interaction::default()
+                }
+            )
+            .unwrap()
+        );
+        #[cfg(feature = "devtools")]
+        eprintln!(
+            "restyled on focus: {}",
+            silvan_schema::profile::Counter::NodesRestyled.read() - before
+        );
+        for name in ["one", "two", "app", "a", "b"] {
+            let bg = t.style(id(name)).unwrap().get(&Property::BackgroundColor);
+            assert_eq!(bg.is_some(), [group, "app", focus].contains(&name));
+        }
+    }
+}
+
+#[test]
+fn p4_stable_gutters_hold_width_without_forcing_scrollbars() {
+    let tall = signal(false);
+    let read = tall.clone();
+    let mut doc = Document::new();
+    let root=doc.mount(html!{<main class={move||if read.get(){"tall"}else{""}}>
+        <section><p/></section><section class="rtl"><p/></section><section class="both"><p/></section><section class="hidden"><p/></section>
+    </main>});
+    let css = css!(
+        "section{width:100px;height:44px;overflow:auto;scrollbar-gutter:stable}
+        .rtl{direction:rtl}.both{scrollbar-gutter:both-edges stable}.hidden{overflow:hidden}
+        p{height:12px}.tall p{height:80px}"
+    );
+    let mut t = layout(&[], &[css]);
+    for overlay in [false, true] {
+        t.set_scrollbar_metrics(10., overlay);
+        for on in [false, true, false] {
+            tall.set(on);
+            doc.flush();
+            update(&mut t, &doc, root, [240., 200.]);
+            for (i, (x, width)) in [(0., 90.), (10., 90.), (10., 80.), (0., 90.)]
+                .into_iter()
+                .enumerate()
+            {
+                let panel = child(&doc, root, i);
+                let r = t.bounds(child(&doc, panel, 0)).unwrap();
+                near(r.width, if overlay { 100. } else { width });
+                near(r.x, if overlay { 0. } else { x });
+                near(t.scroll_limit(panel).unwrap()[1], if on { 36. } else { 0. });
+            }
+        }
+    }
+    for bad in [
+        "scrollbar-gutter:both-edges",
+        "scrollbar-gutter:auto stable",
+        "overscroll-behavior:contain none auto",
+    ] {
+        assert!(silvan_schema::css::inline_style(bad).is_err());
+    }
+}
+
+#[test]
+fn p4_scroll_chaining_is_per_axis_even_at_a_boundary() {
+    let mut doc = Document::new();
+    let root = doc.mount(html! {<main><section><p/></section><footer/></main>});
+    let sheet = css!(
+        "main,section{overflow:auto;width:100px;height:60px}
+        section{overscroll-behavior:contain auto}p,footer{width:200px;height:120px}"
+    );
+    let mut t = layout(&[], &[sheet]);
+    update(&mut t, &doc, root, [240., 180.]);
+    let inner = child(&doc, root, 0);
+    t.scroll_to(inner, [100., 60.]);
+    assert!(t.scroll_at([15., 15.], [20., 20.]));
+    assert_eq!(t.scroll_offset(root), Some([0., 20.]));
+}
+
+#[test]
+fn p4_place_and_grid_area_expand_with_resets_and_contextual_stretch() {
+    use silvan_schema::css::inline_style;
+    for bad in [
+        "grid-area:1 / / 2",
+        "grid-area:1/2/3/4/5",
+        "grid-area:menu",
+        "place-items:auto",
+        "place-self:center center start",
+        "grid-template-columns:none 1fr",
+    ] {
+        assert!(inline_style(bad).is_err(), "{bad}");
+    }
+    let css=css!("section{display:grid;width:160px;height:60px;grid-template-columns:auto auto;grid-template-rows:30px 30px;place-content:start stretch;place-items:center}
+        div{width:20px;height:10px} #a{grid-area:1/1/3/span 2;place-self:center end;justify-self:start}
+        #b{grid-area:2/2/3/3;grid-area:2 / 2}
+        footer{display:flex;width:180px;place-content:baseline;justify-content:stretch}
+        aside{grid-template-columns:10px;grid-template-columns:none;place-content:baseline}");
+    let mut doc = Document::new();
+    let root=doc.mount(html!{<main><section><div id="a"/><div id="b"/></section><footer><div/><div id="c"/></footer><aside id="reset"/></main>});
+    let mut t = layout(&[], &[css]);
+    update(&mut t, &doc, root, [240., 180.]);
+    let id = |n| doc.find_id(root, n).unwrap();
+    let word = |n, p| t.style(id(n)).unwrap().get(&p).unwrap().word();
+    assert_eq!(word("b", Property::GridRowEnd), Some("auto"));
+    assert_eq!(word("b", Property::GridColumnEnd), Some("auto"));
+    assert_eq!(word("reset", Property::JustifyContent), Some("start"));
+    assert_eq!(word("reset", Property::GridTemplateColumns), Some("none"));
+    near(t.bounds(id("a")).unwrap().x, 0.);
+    near(t.bounds(id("a")).unwrap().y, 25.);
+    near(t.bounds(id("b")).unwrap().y, 40.);
+    near(t.bounds(id("c")).unwrap().x, 20.);
+    assert!(t.bounds(id("b")).unwrap().x > 90.);
+}
+
+#[test]
+fn p4_math_font_relative_units_and_intrinsic_limits() {
+    use silvan_schema::css::inline_style;
+    for bad in [
+        "width:calc(2px*3px)",
+        "height:calc(2px/3px)",
+        "width:calc(1px/0)",
+        "width:calc(1px + 2)",
+        "width:calc(2+ 2px)",
+        "height:max(1,2px)",
+    ] {
+        assert!(inline_style(bad).is_err(), "{bad}");
+    }
+    let big = signal(false);
+    let read = big.clone();
+    let mut doc = Document::new();
+    let root = doc.mount(html! {<main class={move||if read.get(){"big"}else{""}}>
+        <div id="half"/><div id="field"/><div id="line"/>
+        <div id="min">"a window"</div><div id="max">"a window"</div><div id="fit">"a window"</div>
+        <div id="word">"window"</div><div id="both">"a window"</div>
+        <section><div id="content">"window"</div><div id="auto">"window"</div></section>
+    </main>});
+    let css = css!(
+        "main{font-size:14px;line-height:20px;--gap:4px}
+        .big{font-size:20px;line-height:28px}
+        #half{width:calc((100% - 8px) / 2);height:calc(2 * var(--gap) + 3px * (4 / 2))}
+        #field{width:8ch;height:2lh} #line{line-height:1.5lh;height:1lh}
+        #min{width:1px;min-width:min-content}#max{width:300px;max-width:max-content}
+        #fit{width:400px;max-width:fit-content}#word,#both{width:max-content}
+        section{display:flex}section div{width:90px;flex:none}#content{flex-basis:content}"
+    );
+    let mut t = layout(&[], &[css]);
+    let mut font = Font::from_bytes(
+        include_bytes!("../assets/fonts/InterVariable.ttf").to_vec(),
+        0,
+    )
+    .unwrap();
+    for (w, b, size, line) in [
+        (260., false, 14., 20.),
+        (320., false, 14., 20.),
+        (320., true, 20., 28.),
+    ] {
+        big.set(b);
+        doc.flush();
+        update(&mut t, &doc, root, [w, 500.]);
+        let rect = |n| t.bounds(doc.find_id(root, n).unwrap()).unwrap();
+        near(rect("half").width, (w - 8.) / 2.);
+        near(rect("half").height, 14.);
+        near(
+            rect("field").width,
+            font.shape("0", size).unwrap().advance[0] * 8.,
+        );
+        near(rect("field").height, 2. * line);
+        near(rect("line").height, 1.5 * line);
+        near(rect("min").width, rect("word").width);
+        near(rect("max").width, rect("both").width);
+        near(rect("fit").width, rect("both").width);
+        near(rect("content").width, rect("word").width);
+        near(rect("auto").width, 90.);
+    }
+}
+
+#[test]
+fn p4_keyed_implicit_grid_repeats_tracks_and_preserves_minimums() {
+    use silvan_schema::css::inline_style;
+    for bad in [
+        "grid-auto-rows:none",
+        "grid-auto-columns:repeat(2,1fr)",
+        "grid-auto-flow:row dense",
+        "grid-auto-flow:column row",
+        "grid-auto-rows:minmax(1fr,auto)",
+    ] {
+        assert!(inline_style(bad).is_err(), "{bad}");
+    }
+    assert!(inline_style(&format!("grid-auto-rows:{}", "1px ".repeat(1025))).is_err());
+    let keys = signal(vec![1, 2]);
+    let read = keys.clone();
+    let mut doc = Document::new();
+    let root = doc.mount(html! {<main>
+        <section>for k in read.get(){ html!{<div id={format!("n{k}")}/>} }</section>
+        <aside><div/><div id="span"/><div id="tail"/></aside>
+        <footer><div id="long">"unbreakable"</div></footer>
+    </main>});
+    let css=css!("section,aside,footer{display:grid}
+        section{grid-template-rows:8px;grid-auto-rows:12px minmax(calc(5% + 4px),20px);height:100px;align-content:start}
+        aside{direction:rtl;width:200px;grid-auto-flow:column;grid-auto-columns:30px 40px;justify-content:start}
+        #span{grid-column:span 2} footer{width:20px;grid-auto-columns:1fr}");
+    let mut t = layout(&[], &[css]);
+    update(&mut t, &doc, root, [240., 220.]);
+    let existing = doc.find_id(root, "n2").unwrap();
+    for list in [vec![1, 2, 3, 4], vec![2, 4, 3]] {
+        keys.set(list.clone());
+        doc.flush();
+        update(&mut t, &doc, root, [240., 220.]);
+        assert_eq!(doc.find_id(root, "n2"), Some(existing));
+        for (k, y) in list.iter().zip([0., 8., 20., 40.]) {
+            near(
+                t.bounds(doc.find_id(root, &format!("n{k}")).unwrap())
+                    .unwrap()
+                    .y,
+                y,
+            );
+        }
+        let rect = |n| t.bounds(doc.find_id(root, n).unwrap()).unwrap();
+        near(rect("span").width, 70.);
+        near(rect("tail").x, 60.);
+        assert!(rect("long").width > 20.);
+    }
+}
+
+#[test]
+#[ignore = "manual resize profile, run alone in release mode"]
+fn p4_grid_resize_profile() {
+    let keys = signal(Vec::<u32>::new());
+    let read = keys.clone();
+    let mut doc = Document::new();
+    let root = doc.mount(html! {<main>for k in read.get(){ html!{<div data-key={k}/>} }</main>});
+    let css = css!("main{display:grid;grid-auto-rows:18px 22px;grid-auto-flow:row}");
+    let mut t = layout(&[], &[css]);
+    for rows in [16, 128, 512] {
+        keys.set((0..rows).collect());
+        doc.flush();
+        update(&mut t, &doc, root, [320., 400.]);
+        let start = std::time::Instant::now();
+        for i in 0..64 {
+            update(&mut t, &doc, root, [321. + i as f32, 400.]);
+        }
+        eprintln!(
+            "{rows} rows: {:.1} us/resize",
+            start.elapsed().as_secs_f64() * 1e6 / 64.
+        );
+    }
+}
+
+#[cfg(feature = "runtime-html")]
+#[test]
+fn p4_rejects_unsupported_control_and_text_styles() {
+    for rule in [
+        "input::placeholder{width:1px}",
+        "::selection{font-size:12px}",
+        "::selection{background:url(tile)}",
+        "::before{color:red}",
+        "input{color-scheme:only}",
+        "main{color-scheme:dark normal}",
+        "main{accent-color:blue red}",
+        "main{font-variant-numeric:ordinal}",
+        "main{tab-size:-1}",
+        "main{tab-size:25%}",
+    ] {
+        assert!(silvan::compile_css(rule).is_err(), "{rule}");
+    }
+}
+
+#[test]
+fn p4_integer_grammar_survives_custom_properties() {
+    use silvan_schema::css::inline_style;
+    for bad in [
+        "order:2.0",
+        "z-index:-1e0",
+        "grid-column:+2.0",
+        "grid-row:span 2e0",
+        "grid-area:1 / 2 / 3.0",
+        "grid-row-end:2.00",
+        "grid-template-columns:repeat(2.0,10px)",
+        "grid-auto-rows:repeat(2,1px)",
+    ] {
+        assert!(inline_style(bad).is_err(), "{bad}");
+    }
+    for ok in [
+        "order:-2",
+        "z-index:+2",
+        "grid-area:-2 / +1 / span +2",
+        "grid-template-columns:repeat(+2,0.0 2fr)",
+        "opacity:1e0",
+        "flex:2.0 1e0 auto",
+        "font-weight:400.0",
+    ] {
+        inline_style(ok).unwrap_or_else(|e| panic!("{ok} {e}"));
+    }
+    let sheet=css!("main{--decimal:2.0;--exp:2e0;--signed:+2;order:4;order:var(--decimal);
+        z-index:var(--exp);grid-area:1 / var(--decimal);grid-template-rows:repeat(var(--exp),2px);flex-grow:var(--decimal)}
+        section{z-index:var(--signed);order:calc(-1.5);grid-row:span var(--signed);grid-template-columns:repeat(var(--signed),1fr)}");
+    let mut doc = Document::new();
+    let root = doc.mount(html! {<main><section/></main>});
+    let mut t = layout(&[], &[sheet]);
+    update(&mut t, &doc, root, [120., 100.]);
+    let m = t.style(root).unwrap();
+    for p in [
+        Property::Order,
+        Property::ZIndex,
+        Property::GridColumnStart,
+        Property::GridRowStart,
+        Property::GridTemplateRows,
+    ] {
+        assert!(m.get(&p).is_none(), "{p:?}");
+    }
+    near(m.get(&Property::FlexGrow).unwrap().number().unwrap(), 2.);
+    let item = t.style(child(&doc, root, 0)).unwrap();
+    near(item.get(&Property::Order).unwrap().number().unwrap(), -1.);
+    near(item.get(&Property::ZIndex).unwrap().number().unwrap(), 2.);
+    for p in [Property::GridRowStart, Property::GridTemplateColumns] {
+        assert!(matches!(item.get(&p),Some(silvan::Value::List(xs)) if xs.len()==2));
+    }
+}
+
+#[cfg(feature = "runtime-html")]
+#[test]
+fn p4_macro_file_and_runtime_support_the_same_grammar() {
+    let runtime = silvan::compile_css(include_str!("fixtures/css_p4.css")).unwrap();
+    let file = silvan::css_file!("fixtures/css_p4.css");
+    let inline=css!(":root { --gap:4px; color-scheme:light dark; accent-color:#215599; }
+section:focus-within { display:grid; grid-template-rows:none; place-items:center start; grid-auto-flow:column; grid-auto-columns:10ch 2fr; grid-auto-rows:2lh; scrollbar-gutter:stable both-edges; overscroll-behavior:contain none; }
+input:checked { grid-area:+2 / 1 / span 2; border-inline-start:1px solid currentColor; border-end-start-radius:4px; min-width:min-content; width:calc((100% - 2 * var(--gap))/2); flex-basis:content; }
+input::placeholder { color:gray; }
+::selection { color:white; background:#112266; }
+textarea { font-variant-numeric:tabular-nums; tab-size:4; }");
+    for sheet in [file, inline] {
+        assert_eq!(sheet.rules, runtime.rules);
+    }
+}
+
+#[test]
+fn p4_root_ignores_a_structural_template_parent() {
+    use silvan_schema::template::{DomTemplate, TemplateKind, TemplateNode};
+    static TREE: DomTemplate = DomTemplate {
+        strings: &["main"],
+        nodes: &[
+            TemplateNode {
+                kind: TemplateKind::Fragment,
+                parent: None,
+                first_child: Some(1),
+                next_sibling: None,
+                attributes: 0..0,
+            },
+            TemplateNode {
+                kind: TemplateKind::Element(0),
+                parent: Some(0),
+                first_child: None,
+                next_sibling: None,
+                attributes: 0..0,
+            },
+        ],
+        attributes: &[],
+        inline_styles: &[],
+        slots: &[],
+    };
+    let mut doc = Document::new();
+    let root = doc.mount(silvan::View::from_template(&TREE, vec![]));
+    let mut t = layout(&[], &[css!(":root{font-size:20px;width:5rem;color:blue}")]);
+    update(&mut t, &doc, root, [200., 100.]);
+    let main = child(&doc, root, 0);
+    assert_eq!(t.style(main).unwrap().color(), Color([0, 0, 255, 255]));
+    near(t.bounds(main).unwrap().width, 100.);
+}
+
+#[test]
+fn p4_intrinsic_bounds_follow_content_and_reuse_layout_for_ink_changes() {
+    let tall = signal(false);
+    let read = tall.clone();
+    let ink = signal(false);
+    let color = ink.clone();
+    let mut doc = Document::new();
+    let root = doc.mount(html! {<main class={move||if color.get(){"blue"}else{""}}>
+        <div id="floor"><section class={move||if read.get(){"tall"}else{""}}/></div>
+        <div id="ceiling"><section/></div>
+        <div id="limit">"a longer phrase"</div>
+        <div id="font"/>
+    </main>});
+    let css = css!(
+        "main{font-variant-numeric:tabular-nums}.blue{color:blue}
+        #floor{min-height:min-content;height:0;padding:3px}
+        #ceiling{max-block-size:max-content;height:100px;padding:3px;box-sizing:border-box}
+        section{height:20px}.tall{height:45px}
+        #limit{width:200px;max-inline-size:fit-content}
+        #font{font:16px sans-serif}"
+    );
+    let mut t = layout(&[], &[css]);
+    for (on, h) in [(false, 26.), (true, 51.), (false, 26.)] {
+        tall.set(on);
+        doc.flush();
+        update(&mut t, &doc, root, [80., 300.]);
+        let rect = |n| t.bounds(doc.find_id(root, n).unwrap()).unwrap();
+        near(rect("floor").height, h);
+        near(rect("ceiling").height, 26.);
+        near(rect("limit").width, 80.);
+    }
+    assert_eq!(
+        t.style(doc.find_id(root, "font").unwrap())
+            .unwrap()
+            .get(&Property::FontVariantNumeric)
+            .unwrap()
+            .word(),
+        Some("normal")
+    );
+    ink.set(true);
+    doc.flush();
+    assert!(!update(&mut t, &doc, root, [80., 300.]));
+}
+
+#[test]
+fn p4_stable_text_wrap_does_not_change_when_a_scrollbar_appears() {
+    let tall = signal(false);
+    let read = tall.clone();
+    let mut doc = Document::new();
+    let root=doc.mount(html!{<section><div>"hello world"</div><footer class={move||if read.get(){"on"}else{""}}/></section>});
+    let css = css!(
+        "section{font-size:16px;line-height:20px;width:90px;height:42px;scrollbar-gutter:stable;overflow:auto}.on{height:48px}"
+    );
+    let mut t = layout(&[], &[css]);
+    for overlay in [false, true] {
+        t.set_scrollbar_metrics(14., overlay);
+        for on in [false, true, false] {
+            tall.set(on);
+            doc.flush();
+            update(&mut t, &doc, root, [160., 150.]);
+            near(
+                t.bounds(child(&doc, root, 0)).unwrap().height,
+                if overlay { 20. } else { 40. },
+            );
+            assert_eq!(t.scroll_limit(root).unwrap()[1] > 0., on);
         }
     }
 }

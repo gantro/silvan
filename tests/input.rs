@@ -1057,3 +1057,125 @@ fn relative_padded_inline_selection_uses_painted_coordinates() {
     );
     assert_eq!(v.pending_clipboard_text(), Some("click me"));
 }
+
+#[test]
+fn p4_touch_none_stops_scroll_at_inner_boundary() {
+    let mut v = view(
+        html! {<main><section id="inner" style="overflow:auto;overscroll-behavior-y:none;height:120px">
+        <div style="height:180px"/></section><div style="height:350px"/></main>},
+    );
+    let inner = id(&v, "inner");
+    v.layout.scroll_to(inner, [0., 60.]);
+    for (phase, y) in [
+        (PointerPhase::Down, 90.),
+        (PointerPhase::Move, 20.),
+        (PointerPhase::Up, 20.),
+    ] {
+        pointer(&mut v, Pointer::Touch(1), phase, [30., y]);
+    }
+    assert_eq!(v.layout.scroll_offset(v.root), Some([0., 0.]));
+}
+
+#[test]
+fn p4_implicit_grid_tab_order_remains_dom_order() {
+    let mut v = view(
+        html! {<main style="display:grid;direction:rtl;grid-auto-flow:column;grid-auto-columns:80px">
+            <button id="a" style="order:1"/><button id="b"/><button id="c"/>
+        </main>},
+    );
+    for name in ["a", "b", "c"] {
+        key(&mut v, "Tab");
+        assert_eq!(v.focused(), Some(id(&v, name)));
+    }
+}
+
+#[test]
+fn p4_control_palettes_and_highlights_are_local() {
+    use silvan::{Color, ColorScheme, PaintCommand};
+    let mut doc = Document::new();
+    let root=doc.mount(html!{<main>
+        <section><input id="check" type="checkbox" checked=""/><input type="radio" disabled="" checked=""/>
+        <input type="range"/><input id="empty" placeholder="Search"/><input readonly="" id="read" value="words"/></section>
+        <input id="light" placeholder="Find"/>
+        <div id="ordinary" style="user-select:all">"copy"</div>
+    </main>});
+    let css=css!("main{color-scheme:light dark;--mark:#ed0455} section{color-scheme:only dark;accent-color:var(--mark)}
+        #light{color-scheme:light} input{display:block}
+        section input::placeholder{color:var(--mark)} #light::placeholder{color:#123456}
+        input:focus::selection,#ordinary::selection{color:white;background:#102030}
+        @media(prefers-color-scheme:light){#check{width:31px}}");
+    let font = Font::from_bytes(
+        include_bytes!("../assets/fonts/InterVariable.ttf").to_vec(),
+        0,
+    )
+    .unwrap();
+    let layout = LayoutTree::new(Cascade::new(&[control_stylesheet()], &[css]), font);
+    let mut v = InputView::new(doc, root, layout, [340., 300.], TextRenderMode::Raster).unwrap();
+    v.layout.set_system_theme(Some(ColorScheme::Light));
+    v.refresh().unwrap();
+    let check = id(&v, "check");
+    let light = id(&v, "light");
+    assert_eq!(v.layout.bounds(check).unwrap().width, 31.);
+    let bg = |v: &InputView<'_>, n| {
+        v.layout
+            .style(n)
+            .unwrap()
+            .get(&silvan::Property::BackgroundColor)
+            .unwrap()
+            .color()
+    };
+    assert_eq!(bg(&v, check), Some(Color([38, 45, 49, 255])));
+    assert_eq!(bg(&v, light), Some(Color([255; 4])));
+    let scene = v.scene(Color([0; 4]));
+    let ink = |c| {
+        scene
+            .commands
+            .iter()
+            .filter(|cmd| matches!(cmd,PaintCommand::DrawGlyphRun{color,..} if *color==Color(c)))
+            .count()
+    };
+    assert_eq!(ink([237, 4, 85, 255]), 2);
+    assert_eq!(ink([161, 170, 174, 255]), 1);
+    assert_eq!(ink([18, 52, 86, 255]), 1);
+    assert!(
+        scene
+            .commands
+            .iter()
+            .any(|c| matches!(c, PaintCommand::FillRect(_, Color([237, 4, 85, 255]))))
+    );
+    let selected =
+        |v: &InputView<'_>| {
+            let scene = v.scene(Color([0; 4]));
+            assert!(
+                scene
+                    .commands
+                    .iter()
+                    .any(|c| matches!(c, PaintCommand::FillRect(_, Color([16, 32, 48, 255]))))
+            );
+            assert!(scene.commands.iter().any(
+                |c| matches!(c,PaintCommand::DrawGlyphRun{color,..} if *color==Color([255;4]))
+            ));
+        };
+    let read = id(&v, "read");
+    let r = v.layout.bounds(read).unwrap();
+    let start = [r.x + 7., r.y + 12.];
+    let end = [start[0] + 26., start[1]];
+    for (phase, p) in [
+        (PointerPhase::Down, start),
+        (PointerPhase::Move, end),
+        (PointerPhase::Up, end),
+    ] {
+        pointer(&mut v, Pointer::Mouse, phase, p);
+    }
+    assert_eq!(v.focused(), Some(read));
+    selected(&v);
+    let r = v.layout.bounds(id(&v, "ordinary")).unwrap();
+    let p = [r.x + 2., r.y + 8.];
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Down, p);
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Up, p);
+    selected(&v);
+    v.layout.set_system_theme(Some(ColorScheme::Dark));
+    v.refresh().unwrap();
+    assert_eq!(v.layout.bounds(check).unwrap().width, 23.);
+    assert_eq!(bg(&v, light), Some(Color([255; 4])));
+}

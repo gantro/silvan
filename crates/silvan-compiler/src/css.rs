@@ -6,7 +6,8 @@ use selectors::{
     parser::{self, Component, ParseRelative, SelectorList, SelectorParseErrorKind},
 };
 use silvan_schema::css::{
-    Media, Rule, Selector, State, Stylesheet, Test, diagnostic, parse_declarations,
+    Media, Property, PseudoElement, Rule, Selector, State, Stylesheet, Test, diagnostic,
+    parse_declarations,
 };
 use std::{
     fmt,
@@ -45,22 +46,28 @@ impl parser::SelectorImpl for Grammar {
     type BorrowedLocalName = Atom;
     type BorrowedNamespaceUrl = Atom;
     type NonTSPseudoClass = Pseudo;
-    type PseudoElement = NoElement;
+    type PseudoElement = Element;
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
-enum NoElement {}
-impl ToCss for NoElement {
-    fn to_css<W: fmt::Write>(&self, _: &mut W) -> fmt::Result {
-        match *self {}
+struct Element(PseudoElement);
+impl ToCss for Element {
+    fn to_css<W: fmt::Write>(&self, w: &mut W) -> fmt::Result {
+        w.write_str(match self.0 {
+            PseudoElement::Placeholder => "::placeholder",
+            PseudoElement::Selection => "::selection",
+        })
     }
 }
-impl parser::PseudoElement for NoElement {
+impl parser::PseudoElement for Element {
     type Impl = Grammar;
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct Pseudo(State);
 impl ToCss for Pseudo {
     fn to_css<W: fmt::Write>(&self, w: &mut W) -> fmt::Result {
+        if self.0 == State::FocusWithin {
+            return w.write_str(":focus-within");
+        }
         if self.0 == State::FocusVisible {
             return w.write_str(":focus-visible");
         }
@@ -73,12 +80,31 @@ impl parser::NonTSPseudoClass for Pseudo {
         matches!(self.0, State::Active | State::Hover)
     }
     fn is_user_action_state(&self) -> bool {
-        self.is_active_or_hover() || matches!(self.0, State::Focus | State::FocusVisible)
+        self.is_active_or_hover()
+            || matches!(
+                self.0,
+                State::Focus | State::FocusVisible | State::FocusWithin
+            )
     }
 }
 impl<'i> parser::Parser<'i> for Grammar {
     type Impl = Self;
     type Error = SelectorParseErrorKind<'i>;
+    fn parse_pseudo_element(
+        &self,
+        loc: SourceLocation,
+        name: CowRcStr<'i>,
+    ) -> Result<Element, parser::SelectorParseError<'i>> {
+        Ok(Element(match name.to_ascii_lowercase().as_str() {
+            "placeholder" => PseudoElement::Placeholder,
+            "selection" => PseudoElement::Selection,
+            _ => {
+                return Err(loc.new_custom_error(
+                    SelectorParseErrorKind::UnsupportedPseudoClassOrElement(name),
+                ));
+            }
+        }))
+    }
     fn parse_non_ts_pseudo_class(
         &self,
         loc: SourceLocation,
@@ -87,6 +113,7 @@ impl<'i> parser::Parser<'i> for Grammar {
         Ok(Pseudo(match name.to_ascii_lowercase().as_str() {
             "hover" => State::Hover,
             "focus" => State::Focus,
+            "focus-within" => State::FocusWithin,
             "focus-visible" => State::FocusVisible,
             "active" => State::Active,
             "checked" => State::Checked,
@@ -114,6 +141,7 @@ fn selectors<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Selector>, Error<'i>> {
         let unsupported =
             || loc.new_custom_error(format!("unsupported selector {}", selector.to_css_string()));
         let mut parts = Vec::new();
+        let mut pseudo = None;
         for component in selector.iter_raw_match_order() {
             let part = match component {
                 Component::ExplicitUniversalType => continue,
@@ -142,6 +170,12 @@ fn selectors<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Selector>, Error<'i>> {
                         _ => return Err(unsupported()),
                     }
                 }
+                Component::PseudoElement(Element(target)) => {
+                    pseudo = Some(*target);
+                    continue;
+                }
+                Component::Combinator(parser::Combinator::PseudoElement) => continue,
+                Component::Root => Test::State(State::Root),
                 Component::NonTSPseudoClass(Pseudo(state)) => Test::State(*state),
                 Component::Combinator(parser::Combinator::NextSibling) => Test::Adjacent,
                 Component::Combinator(parser::Combinator::Child) => Test::Child,
@@ -151,6 +185,7 @@ fn selectors<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Selector>, Error<'i>> {
             parts.push(part);
         }
         compiled.push(Selector {
+            pseudo,
             parts,
             specificity: selector.specificity(),
         });
@@ -225,7 +260,42 @@ fn rules<'i>(
         } else {
             let selectors = p.parse_until_before(Delimiter::CurlyBracketBlock, selectors)?;
             p.expect_curly_bracket_block()?;
-            let declarations = p.parse_nested_block(parse_declarations)?;
+            let declarations = p.parse_nested_block(|p| {
+                let start = p.current_source_location();
+                let mut declarations = parse_declarations(p)?;
+                for d in &mut declarations {
+                    if d.property == Property::Background
+                        && selectors
+                            .iter()
+                            .all(|s| s.pseudo == Some(PseudoElement::Selection))
+                    {
+                        if !d
+                            .value
+                            .iter()
+                            .any(|v| matches!(v, silvan_schema::css::Value::Var(..)))
+                            && Property::BackgroundColor.expand(&d.value).is_none()
+                        {
+                            return Err(start.new_custom_error(
+                                "selection requires a solid background".to_string(),
+                            ));
+                        }
+                        d.property = Property::BackgroundColor;
+                    }
+                    for s in &selectors {
+                        if let Some(target) = s.pseudo
+                            && d.property != Property::Color
+                            && !(target == PseudoElement::Selection
+                                && d.property == Property::BackgroundColor)
+                        {
+                            return Err(start.new_custom_error(format!(
+                                "unsupported {:?} on {:?}",
+                                d.property, target
+                            )));
+                        }
+                    }
+                }
+                Ok(declarations)
+            })?;
             out.push(Rule {
                 selectors,
                 declarations,

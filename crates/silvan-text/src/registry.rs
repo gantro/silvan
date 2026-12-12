@@ -1,4 +1,4 @@
-use crate::Font;
+use crate::{Font, paragraph::NumericSpacing};
 #[cfg(feature = "system-fonts")]
 mod system;
 
@@ -44,6 +44,7 @@ pub struct FontRegistry {
     #[cfg(feature = "system-fonts")]
     system: Option<system::SystemFonts>,
     instances: HashMap<(usize, u16), Font>,
+    zero_widths: HashMap<(FontRequest, NumericSpacing), f32>,
 }
 impl From<Font> for FontRegistry {
     fn from(font: Font) -> Self {
@@ -57,6 +58,7 @@ impl FontRegistry {
             #[cfg(feature = "system-fonts")]
             system: None,
             instances: HashMap::new(),
+            zero_widths: HashMap::new(),
         };
         registry.register(family, 400, FontStyle::Normal, font);
         registry
@@ -65,6 +67,7 @@ impl FontRegistry {
     /// always have priority. The installed catalog is a snapshot per registry.
     #[cfg(feature = "system-fonts")]
     pub fn discover_system_fonts(&mut self) -> usize {
+        self.zero_widths.clear();
         self.system
             .get_or_insert_with(system::SystemFonts::discover)
             .len()
@@ -76,6 +79,7 @@ impl FontRegistry {
         style: FontStyle,
         font: Font,
     ) -> FaceId {
+        self.zero_widths.clear();
         let id = font.id();
         self.faces.push(Face {
             generic: font.generic(),
@@ -86,6 +90,23 @@ impl FontRegistry {
             discovered: false,
         });
         id
+    }
+    /// Advance of U+0030 in ems, with the CSS horizontal fallback for a missing glyph.
+    pub fn zero_advance(&mut self, request: &FontRequest, numeric: NumericSpacing) -> f32 {
+        let key = (request.clone(), numeric);
+        if let Some(width) = self.zero_widths.get(&key) {
+            return *width;
+        }
+        let (face, missing) = self.resolve(&self.candidates(request), request, "0");
+        let width = if missing {
+            0.5
+        } else {
+            self.instance(face, request.weight)
+                .shape_directed("0", 1., None, "", "", numeric)
+                .map_or(0.5, |r| r.advance[0])
+        };
+        self.zero_widths.insert(key, width);
+        width
     }
     pub fn underline_thickness(&self, face: FaceId, size: f32) -> Option<f32> {
         self.faces

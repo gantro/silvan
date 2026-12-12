@@ -99,6 +99,32 @@ All configured [budgets](budgets.json) passed. Style/layout updates measured 0.0
 
 At 1.5×, both the cold and warm editor color edits visited 1,000 nodes and recomputed 999 styles. Each presented one editor frame with zero paragraphs shaped, layout passes or preview frames. The two-window idle probe submitted zero frames.
 
+## CSS P4 reference run
+
+The [Windows 11 DX12 run](results/css-p4-windows-dx12.json) on the Ryzen 5 5600X and RTX 4060 passed the [release budgets](budgets.json). It recorded 118 metrics and 12 editor samples. The retained [list workloads](#css-p2-reference-run) each kept 52 of 100,000 rows live at 1x. Times are p95 across 32 frames, with draw counts from the last frame.
+
+| Rows | Paint | GPU preparation | GPU draw | Scroll through readback | Draw calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Flat | 0.017 ms | 0.075 ms | 0.004 ms | 1.12 ms | 1 |
+| P1 styles | 0.061 ms | 0.093 ms | 0.070 ms | 2.44 ms | 80 |
+| P2 shadowed cards | 0.063 ms | 0.140 ms | 0.467 ms | 2.96 ms | 102 |
+
+Draw counts matched [P3](#css-p3-reference-run). Style/layout p95 was 0.0474 ms versus 0.027 ms in P3. Update paint measured 0.0025 ms versus 0.0013 ms. The runs used the same reference machine at different times, so the difference cannot be attributed to any single feature. At 1.5x both cold and warm editor color edits visited 1,000 nodes, restyled 999, shaped zero paragraphs and performed zero layouts. Each presented one editor frame and zero preview frames. Idle submissions remained zero.
+
+The separate [P4 probes](../tests/css_layout.rs) exercise active styles. Moving focus twice in a mounted five-element tree with `:focus-within` restyled five elements per move without relayout. Run this test alone because the development counters are process-wide. The CPU grid test uses a retained keyed list, one implicit column, alternating 18 and 22 px tracks and 64 successive resizes from 321 to 384 CSS px wide after the initial layout at 320 px. These are arithmetic means in release mode on the same machine. The CPU probe uses logical pixels without a GPU target, raster scale or readback.
+
+| Implicit rows | First run per resize | Final run per resize |
+| ---: | ---: | ---: |
+| 16 | 42.6 us | 58.4 us |
+| 128 | 312.7 us | 301.4 us |
+| 512 | 1,767.2 us | 1,291.8 us |
+
+```sh
+cargo test --locked -p silvan --all-features --test css_layout p4_root_and_focus_within_follow_elements_across_fragments -- --exact --nocapture
+cargo test --locked --release -p silvan --no-default-features --features macros --test css_layout p4_grid_resize_profile -- --ignored --exact --nocapture
+python benchmarks/run.py --backend dx12 --reference --output benchmarks/results/css-p4-windows-dx12.json
+```
+
 ## Recorded results
 
 | Reference workload | Observed | Budget |

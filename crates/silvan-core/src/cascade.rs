@@ -28,6 +28,45 @@ fn parent(doc: &Document, id: NodeId) -> Option<NodeId> {
     }
     Some(up)
 }
+pub(crate) fn disabled_control(doc: &Document, id: NodeId) -> bool {
+    let Some(n) = doc.node(id) else {
+        return false;
+    };
+    match n.tag() {
+        Some("option") => {
+            return n.attribute("disabled").is_some()
+                || parent(doc, id).and_then(|p| doc.node(p)).is_some_and(|g| {
+                    g.tag() == Some("optgroup") && g.attribute("disabled").is_some()
+                });
+        }
+        Some("optgroup") => return n.attribute("disabled").is_some(),
+        Some("button" | "input" | "textarea" | "select" | "fieldset") => {}
+        _ => return false,
+    }
+    if n.attribute("disabled").is_some() {
+        return true;
+    }
+    let mut child = id;
+    while let Some(p) = parent(doc, child) {
+        let field = doc.node(p).unwrap();
+        if field.tag() == Some("fieldset") && field.attribute("disabled").is_some() {
+            // Only controls in the first legend child are exempt. Avoid
+            // walking an entire disabled subtree for every descendant.
+            if doc.node(child).and_then(Node::tag) != Some("legend") {
+                return true;
+            }
+            let mut sibling = child;
+            while let Some(prev) = previous_element(doc, sibling) {
+                if doc.node(prev).and_then(Node::tag) == Some("legend") {
+                    return true;
+                }
+                sibling = prev;
+            }
+        }
+        child = p;
+    }
+    false
+}
 fn previous_element(doc: &Document, mut id: NodeId) -> Option<NodeId> {
     fn last(doc: &Document, id: NodeId) -> Option<NodeId> {
         let n = doc.node(id)?;
@@ -54,13 +93,8 @@ fn previous_element(doc: &Document, mut id: NodeId) -> Option<NodeId> {
         id = parent;
     }
 }
-fn matches(
-    doc: &Document,
-    id: NodeId,
-    tests: &[Test],
-    state: Interaction,
-    keyboard_focus: bool,
-) -> bool {
+fn matches(doc: &Document, id: NodeId, tests: &[Test], env: StyleEnv) -> bool {
+    let state = env.interaction;
     let Some(node) = doc.node(id) else {
         return false;
     };
@@ -81,7 +115,7 @@ fn matches(
                 State::Active => ancestor(doc, id, state.active),
                 State::FocusVisible => {
                     state.focused == Some(id)
-                        && (keyboard_focus
+                        && (env.keyboard_focus
                             || node.tag() == Some("textarea")
                             || (node.tag() == Some("input")
                                 && matches!(
@@ -98,21 +132,31 @@ fn matches(
                                 )))
                 }
                 State::Focus => state.focused == Some(id),
-                State::Disabled => node.attribute("disabled").is_some(),
-                State::Checked => node.attribute("checked").is_some(),
+                State::Root => parent(doc, id).is_none(),
+                State::FocusWithin => ancestor(doc, id, state.focused),
+                State::Disabled => disabled_control(doc, id),
+                State::Checked => match node.tag() {
+                    Some("input") => {
+                        matches!(node.attribute("type"), Some("checkbox" | "radio"))
+                            && node.attribute("checked").is_some()
+                    }
+                    Some("option") => env
+                        .selected
+                        .map_or_else(|| node.attribute("selected").is_some(), |o| o == id),
+                    _ => false,
+                },
             },
             Test::Adjacent => {
                 return previous_element(doc, id)
-                    .is_some_and(|p| matches(doc, p, &tests[i + 1..], state, keyboard_focus));
+                    .is_some_and(|p| matches(doc, p, &tests[i + 1..], env));
             }
             Test::Child => {
-                return parent(doc, id)
-                    .is_some_and(|p| matches(doc, p, &tests[i + 1..], state, keyboard_focus));
+                return parent(doc, id).is_some_and(|p| matches(doc, p, &tests[i + 1..], env));
             }
             Test::Descendant => {
                 let mut up = parent(doc, id);
                 while let Some(p) = up {
-                    if matches(doc, p, &tests[i + 1..], state, keyboard_focus) {
+                    if matches(doc, p, &tests[i + 1..], env) {
                         return true;
                     }
                     up = parent(doc, p);
@@ -224,10 +268,14 @@ pub struct ComputedStyle {
     pub(crate) user_select: SelectionMode,
     pub(crate) decorated: bool,
     pub(crate) has_layout_math: bool,
+    pub(crate) intrinsic_limits: bool,
     #[cfg(any(feature = "animations", feature = "canvas"))]
     pub(crate) inherits_color: bool,
-    scheme: ColorScheme,
-    values: HashMap<Property, Value>,
+    pub(crate) scheme: ColorScheme,
+    pub(crate) placeholder: Option<Color>,
+    pub(crate) selection_ink: Option<Color>,
+    pub(crate) selection_fill: Option<Color>,
+    pub(crate) values: HashMap<Property, Value>,
     custom: Vars,
 }
 // CSS Text Decoration propagates through in-flow boxes except atomic inline boxes.
@@ -299,9 +347,21 @@ fn px(v: &Value) -> Option<f32> {
         _ => None,
     }
 }
-fn absolute(v: &Value, em: f32, rem: f32, viewport: [f32; 2]) -> Value {
+fn uses_ch(v: &Value) -> bool {
+    match v {
+        Value::Length(_, Unit::Ch) => true,
+        Value::Translate(pair) => pair.iter().any(uses_ch),
+        Value::Layers(xs) | Value::List(xs) | Value::Function(_, xs) | Value::Math(_, xs) => {
+            xs.iter().any(uses_ch)
+        }
+        _ => false,
+    }
+}
+fn absolute(v: &Value, em: f32, rem: f32, viewport: [f32; 2], ch: f32, lh: f32) -> Value {
     match v {
         Value::Length(n, u) => match u {
+            Unit::Ch => Value::Length(n * ch, Unit::Px),
+            Unit::Lh => Value::Length(n * lh, Unit::Px),
             Unit::Em => Value::Length(n * em, Unit::Px),
             Unit::Rem => Value::Length(n * rem, Unit::Px),
             Unit::Vw => Value::Length(n * viewport[0] / 100., Unit::Px),
@@ -309,20 +369,42 @@ fn absolute(v: &Value, em: f32, rem: f32, viewport: [f32; 2]) -> Value {
             _ => v.clone(),
         },
         Value::Translate(pair) => Value::Translate(Box::new(
-            pair.each_ref().map(|v| absolute(v, em, rem, viewport)),
+            pair.each_ref()
+                .map(|v| absolute(v, em, rem, viewport, ch, lh)),
         )),
-        Value::Layers(xs) => {
-            Value::Layers(xs.iter().map(|v| absolute(v, em, rem, viewport)).collect())
-        }
+        Value::Layers(xs) => Value::Layers(
+            xs.iter()
+                .map(|v| absolute(v, em, rem, viewport, ch, lh))
+                .collect(),
+        ),
         Value::Function(name, xs) => Value::Function(
             name.clone(),
-            xs.iter().map(|v| absolute(v, em, rem, viewport)).collect(),
+            xs.iter()
+                .map(|v| absolute(v, em, rem, viewport, ch, lh))
+                .collect(),
         ),
-        Value::Math(op, xs) => Value::Math(
-            *op,
-            xs.iter().map(|v| absolute(v, em, rem, viewport)).collect(),
+        Value::Math(op, xs) => {
+            let expr = Value::Math(
+                *op,
+                xs.iter()
+                    .map(|v| absolute(v, em, rem, viewport, ch, lh))
+                    .collect(),
+            );
+            // Constant math also works on axes with an indefinite percentage basis.
+            if !expr.has_percentage()
+                && let length = expr.resolve_length(0.)
+                && length >= 0.
+            {
+                Value::Length(length, Unit::Px)
+            } else {
+                expr
+            }
+        }
+        Value::List(xs) => Value::List(
+            xs.iter()
+                .map(|v| absolute(v, em, rem, viewport, ch, lh))
+                .collect(),
         ),
-        Value::List(xs) => Value::List(xs.iter().map(|v| absolute(v, em, rem, viewport)).collect()),
         _ => v.clone(),
     }
 }
@@ -336,6 +418,10 @@ fn inherited(p: &Property) -> bool {
             | Property::FontWeight
             | Property::LineHeight
             | Property::CaretColor
+            | Property::AccentColor
+            | Property::ColorScheme
+            | Property::TabSize
+            | Property::FontVariantNumeric
             | Property::TextShadow
             | Property::TextAlign
             | Property::Visibility
@@ -460,17 +546,18 @@ impl<'a> Cascade<'a> {
         parent: &ComputedStyle,
         env: StyleEnv,
         inline: &[Declaration],
+        fonts: &mut silvan_text::FontRegistry,
     ) -> ComputedStyle {
         let StyleEnv {
             viewport,
             rem,
-            interaction,
-            keyboard_focus,
             scheme,
             ..
         } = env;
         let node = doc.node(id).unwrap();
         let mut matched = Vec::new();
+        let mut pseudo_rules = Vec::new();
+        let mut palette = Vec::new();
         if node.tag().is_some() {
             for index in self.candidates(node) {
                 let entry = self.entries[index];
@@ -479,24 +566,41 @@ impl<'a> Cascade<'a> {
                 let sel = &rule.selectors[entry.selector];
                 if rule.media.iter().all(|m| match *m {
                     Media::PrefersReducedMotion(r) => env.reduced_motion == r,
-                    Media::PrefersColorScheme(s) => scheme == s,
+                    Media::PrefersColorScheme(s) => !author || scheme == s,
                     Media::MinWidth(n) => viewport[0] >= n,
                     Media::MaxWidth(n) => viewport[0] <= n,
                     Media::MinHeight(n) => viewport[1] >= n,
                     Media::MaxHeight(n) => viewport[1] <= n,
-                }) && matches(doc, id, &sel.parts, interaction, keyboard_focus)
+                }) && matches(doc, id, &sel.parts, env)
                 {
+                    // Default-origin control palettes follow the used scheme.
+                    // Author media queries always see the host preference.
+                    let condition = (!author)
+                        .then(|| {
+                            rule.media.iter().find_map(|m| {
+                                if let Media::PrefersColorScheme(w) = m {
+                                    Some(*w)
+                                } else {
+                                    None
+                                }
+                            })
+                        })
+                        .flatten();
                     for d in &rule.declarations {
-                        matched.push((
-                            (
-                                d.important,
-                                author ^ d.important,
-                                false,
-                                sel.specificity,
-                                index,
-                            ),
-                            d,
-                        ));
+                        let priority = (
+                            d.important,
+                            author ^ d.important,
+                            false,
+                            sel.specificity,
+                            index,
+                        );
+                        if let Some(target) = sel.pseudo {
+                            pseudo_rules.push((priority, target, d));
+                        } else if let Some(w) = condition {
+                            palette.push((w, priority, d));
+                        } else {
+                            matched.push((priority, d));
+                        }
                     }
                 }
             }
@@ -525,6 +629,41 @@ impl<'a> Cascade<'a> {
             }
         }
         let custom = variables(&raw);
+        let expand = |d: &Declaration| {
+            substitute(&d.value, &mut |k| custom.get(k).cloned())
+                .and_then(|v| d.property.expand(&v))
+        };
+        let chosen = matched
+            .iter()
+            .rev()
+            .find(|(_, d)| d.property == Property::ColorScheme)
+            .and_then(|(_, d)| expand(d))
+            .and_then(|v| v.into_iter().next().map(|(_, v)| v));
+        let choice = match chosen.as_ref() {
+            Some(v) if v.word() == Some("initial") => None,
+            Some(v) if !matches!(v.word(), Some("inherit" | "unset")) => Some(v),
+            _ => parent.get(&Property::ColorScheme),
+        };
+        let scheme = match choice {
+            Some(Value::List(xs)) => {
+                let has = |name| xs.iter().any(|v| v.word() == Some(name));
+                match (has("light"), has("dark")) {
+                    (true, false) => ColorScheme::Light,
+                    (false, true) => ColorScheme::Dark,
+                    _ => scheme,
+                }
+            }
+            _ => scheme,
+        };
+        if !palette.is_empty() {
+            matched.extend(
+                palette
+                    .into_iter()
+                    .filter(|(s, _, _)| *s == scheme)
+                    .map(|(_, key, d)| (key, d)),
+            );
+            matched.sort_by_key(|(priority, _)| *priority);
+        }
         let mut values: HashMap<_, _> = parent
             .values
             .iter()
@@ -538,9 +677,7 @@ impl<'a> Cascade<'a> {
             .iter()
             .filter(|(_, d)| d.property == Property::Direction)
         {
-            let v = substitute(&d.value, &mut |k| custom.get(k).cloned())
-                .and_then(|v| d.property.expand(&v))
-                .and_then(|v| v.into_iter().next());
+            let v = expand(d).and_then(|v| v.into_iter().next());
             rtl = match v.as_ref().and_then(|(_, v)| v.word()) {
                 Some("rtl") => true,
                 Some("ltr" | "initial") => false,
@@ -551,15 +688,13 @@ impl<'a> Cascade<'a> {
             if matches!(d.property, Property::Custom(_)) {
                 continue;
             }
-            let expanded = substitute(&d.value, &mut |name| custom.get(name).cloned())
-                .and_then(|v| d.property.expand(&v))
-                .unwrap_or_else(|| {
-                    d.property
-                        .longhands()
-                        .into_iter()
-                        .map(|p| (p, Value::Word("unset".into())))
-                        .collect()
-                });
+            let expanded = expand(d).unwrap_or_else(|| {
+                d.property
+                    .longhands()
+                    .into_iter()
+                    .map(|p| (p, Value::Word("unset".into())))
+                    .collect()
+            });
             for (k, v) in expanded {
                 let k = k.physical(rtl);
                 let v = if k == Property::Color && v.word() == Some("currentcolor") {
@@ -579,6 +714,10 @@ impl<'a> Cascade<'a> {
                         if let Some(p) = parent.get(&k) {
                             values.insert(k, p.clone());
                         }
+                    }
+                    Some("initial" | "unset") if k == Property::Display => {
+                        // An explicit CSS reset overrides the implicit per-tag default.
+                        values.insert(k, Value::Word("inline".into()));
                     }
                     Some("initial" | "unset") => {
                         values.remove(&k);
@@ -608,9 +747,19 @@ impl<'a> Cascade<'a> {
                 values.insert(p, Value::Word(word.into()));
             }
         }
+        use crate::paragraph::{font_request, line_height, numeric};
+        let inherited_lh = line_height(parent.get(&Property::LineHeight), parent.font_size());
         let mut font_size = 16.;
         if let Some(v) = values.get_mut(&Property::FontSize) {
-            let v2 = absolute(v, parent.font_size(), rem, viewport);
+            let ch = if uses_ch(v) {
+                fonts.zero_advance(
+                    &font_request(&parent.values),
+                    numeric(parent.get(&Property::FontVariantNumeric)),
+                ) * parent.font_size()
+            } else {
+                0.
+            };
+            let v2 = absolute(v, parent.font_size(), rem, viewport, ch, inherited_lh);
             font_size = match v2 {
                 Value::Length(n, Unit::Percent) => n * parent.font_size(),
                 Value::Math(..) | Value::Calc { .. } => {
@@ -655,32 +804,36 @@ impl<'a> Cascade<'a> {
                 700.
             });
         }
-        let root_rem = if node.parent().is_none() {
-            font_size
+        let root_rem = if env.root { font_size } else { rem };
+        let ch = if values.values().any(uses_ch) {
+            fonts.zero_advance(
+                &font_request(&values),
+                numeric(values.get(&Property::FontVariantNumeric)),
+            ) * font_size
         } else {
-            rem
+            0.
         };
-        for (p, v) in &mut values {
-            *v = absolute(v, font_size, root_rem, viewport);
+        // Compute line-height before resolving lh on other properties. On
+        // line-height itself, lh uses the parent's computed line height.
+        if let Some(v) = values.get_mut(&Property::LineHeight) {
+            *v = absolute(v, font_size, root_rem, viewport, ch, inherited_lh);
             if matches!(
-                p,
-                Property::LineHeight | Property::LetterSpacing | Property::WordSpacing
-            ) && matches!(v, Value::Calc { .. } | Value::Math(..))
-            {
-                let length = v.resolve_length(font_size);
-                *v = Value::Length(
-                    if *p == Property::LineHeight {
-                        length.max(0.)
-                    } else {
-                        length
-                    },
-                    Unit::Px,
-                );
+                v,
+                Value::Calc { .. } | Value::Math(..) | Value::Length(_, Unit::Percent)
+            ) {
+                *v = Value::Length(v.resolve_length(font_size).max(0.), Unit::Px);
             }
-            if *p == Property::LineHeight
-                && let Value::Length(n, Unit::Percent) = v
+        }
+        let lh = line_height(values.get(&Property::LineHeight), font_size);
+        for (p, v) in &mut values {
+            if *p == Property::LineHeight {
+                continue;
+            }
+            *v = absolute(v, font_size, root_rem, viewport, ch, lh);
+            if matches!(p, Property::LetterSpacing | Property::WordSpacing)
+                && matches!(v, Value::Calc { .. } | Value::Math(..))
             {
-                *v = Value::Length(*n * font_size, Unit::Px);
+                *v = Value::Length(v.resolve_length(font_size), Unit::Px);
             }
         }
         fn math(v: &Value) -> bool {
@@ -690,7 +843,16 @@ impl<'a> Cascade<'a> {
                 _ => false,
             }
         }
-        let has_layout_math = values.values().any(math);
+        let intrinsic_limits = values.iter().any(|(p, v)| {
+            matches!(
+                p,
+                Property::MinWidth | Property::MaxWidth | Property::MinHeight | Property::MaxHeight
+            ) && matches!(
+                v.word(),
+                Some("min-content" | "max-content" | "fit-content")
+            )
+        });
+        let has_layout_math = intrinsic_limits || values.values().any(math);
         let decorated = matches!(
             values.get(&Property::TextDecorationLine),
             Some(Value::List(_))
@@ -701,20 +863,45 @@ impl<'a> Cascade<'a> {
             Some("text") => SelectionMode::Text,
             _ => parent.user_select,
         };
-        ComputedStyle {
+        let mut result = ComputedStyle {
+            placeholder: None,
+            selection_fill: parent.selection_fill,
+            selection_ink: parent.selection_ink,
             user_select,
             has_layout_math,
+            intrinsic_limits,
             decorated,
             #[cfg(any(feature = "animations", feature = "canvas"))]
             inherits_color,
             values,
-            custom,
+            custom: Vars::new(),
             scheme,
+        };
+        pseudo_rules.sort_by_key(|(key, _, _)| *key);
+        for (_, target, d) in pseudo_rules {
+            let value = expand(d).and_then(|v| v.into_iter().next().map(|(_, v)| v));
+            let color = result.color();
+            let (slot, inherited) = match (target, &d.property) {
+                (PseudoElement::Placeholder, _) => (&mut result.placeholder, Some(color)),
+                (PseudoElement::Selection, Property::Color) => {
+                    (&mut result.selection_ink, parent.selection_ink)
+                }
+                _ => (&mut result.selection_fill, parent.selection_fill),
+            };
+            *slot = match value {
+                Some(v) if v.word() == Some("initial") => None,
+                Some(v) if !matches!(v.word(), Some("inherit" | "unset")) => v.used_color(color),
+                _ => inherited,
+            };
         }
+        result.custom = custom;
+        result
     }
 }
 #[derive(Clone, Copy)]
 pub(crate) struct StyleEnv {
+    pub root: bool,
+    pub selected: Option<NodeId>,
     pub reduced_motion: bool,
     pub fixed_host: Option<NodeId>,
     pub rendered: bool,

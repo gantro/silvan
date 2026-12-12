@@ -148,7 +148,14 @@ fn rule(rule: &Rule) -> TokenStream {
     let selectors = rule.selectors.iter().map(|s| {
         let parts = s.parts.iter().map(test);
         let specificity = s.specificity;
-        quote!(Selector{specificity:#specificity,parts:vec![#(#parts),*]})
+        let pseudo = match s.pseudo {
+            Some(p) => {
+                let name = variant(p);
+                quote!(Some(PseudoElement::#name))
+            }
+            None => quote!(None),
+        };
+        quote!(Selector{pseudo:#pseudo,specificity:#specificity,parts:vec![#(#parts),*]})
     });
     let declarations = rule.declarations.iter().map(declaration);
     quote!(Rule {

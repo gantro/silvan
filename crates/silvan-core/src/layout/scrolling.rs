@@ -100,6 +100,14 @@ impl LayoutTree<'_> {
             for n in self.nodes.values_mut() {
                 let overflow = n.limit;
                 for (axis, p) in [P::OverflowX, P::OverflowY].into_iter().enumerate() {
+                    if axis == 1
+                        && matches!(
+                            n.style.word(P::ScrollbarGutter),
+                            Some("stable" | "stable-both-edges")
+                        )
+                    {
+                        continue;
+                    }
                     if !n.auto_bars[axis] && n.style.word(p) == Some("auto") && overflow[axis] > 0.
                     {
                         let mut s = self.tree.style(n.key).unwrap().clone();
@@ -195,13 +203,26 @@ impl LayoutTree<'_> {
         }
     }
 
+    pub(super) fn painted_border(&self, id: NodeId) -> tf::Rect<f32> {
+        let n = &self.nodes[&id];
+        let mut b = self.tree.layout(n.key).unwrap().border;
+        if n.mirror_gutter > 0. {
+            let side = if n.style.word(P::Direction) == Some("rtl") {
+                &mut b.right
+            } else {
+                &mut b.left
+            };
+            *side = (*side - n.mirror_gutter).max(0.);
+        }
+        b
+    }
     fn bar(&self, p: &Placed, axis: usize) -> Option<Bar> {
         let visible = self.visible_bars(p.id);
         if !visible[axis] || self.scrollbar_width <= 0. {
             return None;
         }
         let node = &self.nodes[&p.id];
-        let border = self.tree.layout(node.key).ok()?.border;
+        let border = self.painted_border(p.id);
         let inner = Rect::new(
             p.rect.x + border.left,
             p.rect.y + border.top,
@@ -209,11 +230,29 @@ impl LayoutTree<'_> {
             p.rect.height - border.top - border.bottom,
         );
         let w = self.scrollbar_width.min(inner.width).min(inner.height);
+        let rtl = node.style.word(P::Direction) == Some("rtl");
+        let reserved = self.tree.layout(node.key).ok()?.scrollbar_size.width.min(w);
         let corner = if visible[1 - axis] { w } else { 0. };
         let track = if axis == 0 {
-            Rect::new(inner.x, inner.y + inner.height - w, inner.width - corner, w)
+            let start = node.mirror_gutter;
+            let end = corner.max(reserved);
+            Rect::new(
+                inner.x + if rtl { end } else { start },
+                inner.y + inner.height - w,
+                (inner.width - start - end).max(0.),
+                w,
+            )
         } else {
-            Rect::new(inner.x + inner.width - w, inner.y, w, inner.height - corner)
+            Rect::new(
+                if rtl {
+                    inner.x
+                } else {
+                    inner.x + inner.width - w
+                },
+                inner.y,
+                w,
+                inner.height - corner,
+            )
         };
         if track.is_empty() {
             return None;

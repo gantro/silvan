@@ -101,7 +101,6 @@ fn label(
 }
 impl InputView<'_> {
     pub(super) fn rebuild_visuals(&mut self) -> Result<(), String> {
-        let colors = ControlColors::for_scheme(self.layout.theme());
         self.labels
             .0
             .retain(|(id, _), _| self.document.node(*id).is_some());
@@ -116,10 +115,19 @@ impl InputView<'_> {
                 continue;
             };
             let style = self.layout.style(id).unwrap();
+            let colors = ControlColors::for_scheme(style.scheme);
             let color = if self.disabled(id) {
                 colors.muted
             } else {
-                self.layout.paint_color(id)
+                let ink = self.layout.paint_color(id);
+                if matches!(kind, Widget::Check | Widget::Radio | Widget::Range) {
+                    style
+                        .get(&P::AccentColor)
+                        .and_then(|v| v.used_color(ink))
+                        .unwrap_or(ink)
+                } else {
+                    ink
+                }
             };
             let mut metrics = text_style(style);
             let size = metrics.size.max(1.);
@@ -231,6 +239,7 @@ impl InputView<'_> {
         if let Some(id) = self.popup
             && let Some(r) = self.layout.bounds(id)
         {
+            let colors = ControlColors::for_scheme(self.layout.style(id).unwrap().scheme);
             let metrics = text_style(self.layout.style(id).unwrap());
             let size = metrics.size.max(1.);
             let opts = self.options_for(id);

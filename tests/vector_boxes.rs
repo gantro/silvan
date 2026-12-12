@@ -1070,3 +1070,45 @@ fn unblurred_text_shadow_reproduces_glyph_alpha_including_its_counter() -> silva
     }
     Ok(())
 }
+
+#[test]
+fn p4_logical_borders_match_physical_edges_and_corners() -> silvan::Result<()> {
+    let rtl = signal(false);
+    let read = rtl.clone();
+    let sheet=css!("section{box-sizing:border-box;width:80px;height:40px;background:white}
+        .rtl{direction:rtl}
+        #a{border-inline:1px solid blue;border-inline-width:3px 5px;border-inline-color:red blue;
+           border-block:2px solid green;border-block-end-width:4px;
+           border-inline-start:3px solid red!important;border-left:5px solid blue;
+           border-start-start-radius:14px 9px;border-end-end-radius:8px}
+        #b{border:solid green;border-width:2px 5px 4px 3px;border-left-color:red;border-right-color:blue;
+           border-radius:14px 0 8px 0 / 9px 0 8px 0}
+        .rtl #b{border-left:5px solid blue;border-right:3px solid red;
+           border-radius:0 14px 0 8px / 0 9px 0 8px}");
+    let mut view=App::new().size(80,80).font(font()?).stylesheet(sheet)
+        .mount(||html!{<main class={move||if read.get(){"rtl"}else{""}}><section id="a"><div/></section><section id="b"><div/></section></main>})?;
+    for reversed in [false, true] {
+        rtl.set(reversed);
+        view.refresh()?;
+        for name in ["a", "b"] {
+            let id = view.document.find_id(view.root, name).unwrap();
+            let inner = view
+                .layout
+                .bounds(view.document.node(id).unwrap().children()[0])
+                .unwrap();
+            close(inner.x, if reversed { 5. } else { 3. });
+            close(inner.width, 72.);
+        }
+        let scene = view
+            .layout
+            .display_list(Color([0; 4]), TextRenderMode::Raster);
+        let mut gpu = OffscreenRenderer::new(&scene)?;
+        for scale in [1, 2] {
+            gpu.set_scene_at_scale(&scene, scale as f32)?;
+            let data = gpu.render(80 * scale, 80 * scale, scale as f32)?;
+            let (logical, physical) = data.split_at(data.len() / 2);
+            assert!(logical == physical, "RTL={reversed}, scale={scale}");
+        }
+    }
+    Ok(())
+}

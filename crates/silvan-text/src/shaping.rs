@@ -167,7 +167,7 @@ impl Font {
 
     /// Shape one horizontal script/direction run. The caller supplies its baseline at paint time.
     pub fn shape(&mut self, text: &str, size: f32) -> Result<GlyphRun, String> {
-        self.shape_directed(text, size, None, "", "")
+        self.shape_directed(text, size, None, "", "", Default::default())
     }
 
     pub(crate) fn shape_directed(
@@ -177,6 +177,7 @@ impl Font {
         rtl: Option<bool>,
         before: &str,
         after: &str,
+        numeric: crate::paragraph::NumericSpacing,
     ) -> Result<GlyphRun, String> {
         if !size.is_finite() || size <= 0.0 || text.contains(['\n', '\r']) {
             return Err("shape requires one line and a positive finite logical size".into());
@@ -194,10 +195,16 @@ impl Font {
         }
         buffer.guess_segment_properties();
         let rtl = buffer.direction() == harfrust::Direction::RightToLeft;
+        use crate::paragraph::NumericSpacing;
+        let feature = match numeric {
+            NumericSpacing::Normal => None,
+            NumericSpacing::Tabular => Some(harfrust::Feature::new(Tag::new(b"tnum"), 1, ..)),
+            NumericSpacing::Proportional => Some(harfrust::Feature::new(Tag::new(b"pnum"), 1, ..)),
+        };
         harfrust::shape(
             &ShaperFont::new(&self.inner),
             &mut buffer,
-            Default::default(),
+            harfrust::ShapeOptions::default().features(feature.as_slice()),
         )
         .map_err(|e| e.to_string())?;
         let unit = size / f32::from(self.inner.units_per_em());

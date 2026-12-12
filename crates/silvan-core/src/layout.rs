@@ -6,6 +6,7 @@ pub(crate) mod geometry;
 mod inline;
 mod scrolling;
 mod selection;
+pub(crate) use selection::draw_text;
 mod shadows;
 mod stacking;
 use crate::{
@@ -50,6 +51,7 @@ struct BoxNode {
     offset: [f32; 2],
     limit: [f32; 2],
     auto_bars: [bool; 2],
+    mirror_gutter: f32,
 }
 #[derive(Debug, Copy, Clone, PartialEq)]
 enum Item {
@@ -227,7 +229,14 @@ impl<'a> LayoutTree<'a> {
         let layout = self.tree.layout(self.nodes[&id].key).unwrap();
         let (b, p) = (layout.border, layout.padding);
         Rect::new(
-            rect.x + b.left + p.left,
+            rect.x
+                + b.left
+                + p.left
+                + if self.nodes[&id].style.word(P::Direction) == Some("rtl") {
+                    layout.scrollbar_size.width
+                } else {
+                    0.
+                },
             rect.y + b.top + p.top,
             (rect.width - layout.scrollbar_size.width - b.left - b.right - p.left - p.right)
                 .max(0.),
@@ -481,6 +490,8 @@ impl<'a> LayoutTree<'a> {
         self.fixed_keys.clear();
         self.fixed_children.clear();
         let env = StyleEnv {
+            root: true,
+            selected: None,
             reduced_motion: self.reduced_motion,
             fixed_host: None,
             rendered: true,
@@ -572,6 +583,7 @@ impl<'a> LayoutTree<'a> {
             offset: [0.; 2],
             limit: [0.; 2],
             auto_bars: [false; 2],
+            mirror_gutter: 0.,
         });
         let inline = if let Some(compiled) = dom.inline_style {
             compiled
@@ -586,8 +598,16 @@ impl<'a> LayoutTree<'a> {
         };
         Counter::NodesVisited.add(1);
         Counter::NodesRestyled.add(1);
-        let style = self.cascade.compute(doc, id, inherited, env, inline);
-        if parent.is_none() {
+        let style = self.cascade.compute(
+            doc,
+            id,
+            inherited,
+            env,
+            inline,
+            &mut self.fonts.borrow_mut(),
+        );
+        if env.root && dom.tag().is_some() {
+            env.root = false;
             env.rem = style.font_size();
         }
         let mut geometry = box_style(&style);
@@ -607,7 +627,43 @@ impl<'a> LayoutTree<'a> {
                 *axis = Overflow::Scroll;
             }
         }
-        self.tree.apply_calc(node.key, &style, &mut geometry);
+        node.mirror_gutter = 0.;
+        if geometry.scrollbar_width > 0.
+            && geometry.overflow.y.is_scroll_container()
+            && matches!(
+                style.word(P::ScrollbarGutter),
+                Some("stable" | "stable-both-edges")
+            )
+        {
+            geometry.overflow.y = Overflow::Scroll;
+            node.auto_bars[1] = false;
+            if style.word(P::ScrollbarGutter) == Some("stable-both-edges") {
+                // Taffy reserves the inline-end gutter. Reserve the matching
+                // start inset in layout only, excluding it from painted borders.
+                node.mirror_gutter = geometry.scrollbar_width;
+                let (edge, kind, line) = if style.word(P::Direction) == Some("rtl") {
+                    (
+                        &mut geometry.border.right,
+                        P::BorderRightStyle,
+                        P::BorderRightWidth,
+                    )
+                } else {
+                    (
+                        &mut geometry.border.left,
+                        P::BorderLeftStyle,
+                        P::BorderLeftWidth,
+                    )
+                };
+                let border = if matches!(style.word(kind), Some("solid" | "dashed" | "dotted")) {
+                    crate::box_style::edge_width(style.get(&line))
+                } else {
+                    0.
+                };
+                *edge = tf::length(border + node.mirror_gutter);
+            }
+        }
+        self.tree
+            .apply_calc(node.key, &style, &mut geometry, node.mirror_gutter);
         let active_popover = self.popup.is_some_and(|p| p.panel == id);
         if dom.attribute("popover").is_some() {
             geometry.position = tf::Position::Absolute;
@@ -714,6 +770,9 @@ impl<'a> LayoutTree<'a> {
         {
             flatten(doc, dom.children(), &mut children);
         }
+        if dom.tag() == Some("select") {
+            env.selected = doc.selected_option(id);
+        }
         for child in &children {
             self.sync(doc, *child, Some(id), &style, env, live)?;
         }
@@ -792,6 +851,14 @@ impl<'a> LayoutTree<'a> {
         }
     }
     fn project(&mut self, doc: &Document, id: NodeId) -> Result<(), String> {
+        self.project_children(doc, id)?;
+        let node = &self.nodes[&id];
+        if node.style.intrinsic_limits {
+            self.tree.measure_limits(node.key, &node.style);
+        }
+        Ok(())
+    }
+    fn project_children(&mut self, doc: &Document, id: NodeId) -> Result<(), String> {
         let mut children = self.nodes[&id].children.clone();
         let block = !matches!(
             self.nodes[&id].style.word(P::Display),
@@ -1199,7 +1266,17 @@ impl<'a> LayoutTree<'a> {
             // The inverse viewport supplies finite extents along an unclipped axis.
             let outer = geometry::mapped(space.clip_bounds, space.world.inverse());
             let inner = Rect::new(
-                if cx { rect.x + l.border.left } else { outer.x },
+                if cx {
+                    rect.x
+                        + l.border.left
+                        + if node.style.word(P::Direction) == Some("rtl") {
+                            l.scrollbar_size.width
+                        } else {
+                            0.
+                        }
+                } else {
+                    outer.x
+                },
                 if cy { rect.y + l.border.top } else { outer.y },
                 if cx {
                     (rect.width - l.border.left - l.border.right - l.scrollbar_size.width).max(0.)
@@ -1417,13 +1494,26 @@ impl<'a> LayoutTree<'a> {
                         remainder[i] = 0.;
                     }
                 }
-                if self.consume(id, &mut remainder) {
-                    for i in 0..2 {
-                        if !allowed[i] {
-                            remainder[i] = orig[i];
-                        }
+                changed |= self.consume(id, &mut remainder);
+                for (i, behavior) in [P::OverscrollBehaviorX, P::OverscrollBehaviorY]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let s = &self.nodes[&id].style;
+                    if !allowed[i] {
+                        remainder[i] = orig[i];
                     }
-                    changed = true;
+                    if (allowed[i]
+                        || s.word([P::OverflowX, P::OverflowY][i].clone()) == Some("hidden"))
+                        && matches!(s.word(behavior), Some("contain" | "none"))
+                    {
+                        remainder[i] = 0.;
+                    }
+                }
+                if remainder == [0.; 2] {
+                    break;
+                }
+                if remainder != orig {
                     let rest = linear * kurbo::Point::new(remainder[0].into(), remainder[1].into());
                     delta = [rest.x as f32, rest.y as f32];
                 }
@@ -1572,7 +1662,7 @@ impl<'a> LayoutTree<'a> {
                 }
                 None => {}
             }
-            self.paint_selection(p, &mut commands);
+            let highlight = self.paint_selection(p, &mut commands);
             if p.glyph.is_some() {
                 if rank >= shadows_through && node.style.get(&P::TextShadow).is_some() {
                     let siblings = self.order.steps[rank..].iter().map_while(|s| match *s {
@@ -1593,12 +1683,14 @@ impl<'a> LayoutTree<'a> {
                 }
                 for (run, baseline) in p.glyph.iter().chain(p.marker.as_deref()) {
                     self.paint_decoration(p.id, run, *baseline, &mut commands);
-                    commands.push(PaintCommand::DrawGlyphRun {
-                        run: run.clone(),
-                        baseline: *baseline,
-                        color: self.paint_color(p.id),
+                    draw_text(
+                        &mut commands,
+                        run.clone(),
+                        *baseline,
+                        self.paint_color(p.id),
                         mode,
-                    });
+                        highlight,
+                    );
                 }
             }
             paint(p.id, rect, &mut commands);

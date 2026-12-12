@@ -14,6 +14,7 @@ pub(super) struct Engine {
     grids: HashMap<NodeId, DetailedLayoutInfo>,
     handles: HashMap<NodeId, HashMap<(P, usize), usize>>,
     expressions: HashMap<usize, (Value, bool)>,
+    intrinsic: HashMap<usize, [f32; 2]>,
     next_handle: usize,
 }
 
@@ -25,6 +26,7 @@ impl Default for Engine {
             grids: HashMap::new(),
             handles: HashMap::new(),
             expressions: HashMap::new(),
+            intrinsic: HashMap::new(),
             next_handle: 0,
         }
     }
@@ -41,11 +43,50 @@ impl DerefMut for Engine {
     }
 }
 
+// A concrete bound must stay definite even when the parent has auto
+// height. Only fit-content with a nontrivial range needs a percentage basis.
+fn intrinsic_value(handle: usize, value: &Value, sizes: Option<[f32; 2]>) -> LengthPercentageAuto {
+    let Some([min, max]) = sizes else {
+        return LengthPercentageAuto::auto();
+    };
+    match value.word() {
+        Some("min-content") => LengthPercentageAuto::length(min),
+        Some("fit-content") if min < max => {
+            LengthPercentageAuto::calc(std::ptr::without_provenance(handle))
+        }
+        _ => LengthPercentageAuto::length(max),
+    }
+}
+
 impl Engine {
-    pub fn apply_calc(&mut self, node: NodeId, css: &ComputedStyle, style: &mut Style) {
-        if !css.has_layout_math && !self.handles.contains_key(&node) {
+    pub fn apply_calc(
+        &mut self,
+        node: NodeId,
+        css: &ComputedStyle,
+        style: &mut Style,
+        mirror: f32,
+    ) {
+        if mirror == 0. && !css.has_layout_math && !self.handles.contains_key(&node) {
             return;
         }
+        // The mirrored gutter is inside the padding edge. Undo the extra
+        // border contribution to specified content-box widths at used size.
+        let adjusted = |prop: &P| {
+            if mirror > 0.
+                && style.box_sizing == BoxSizing::ContentBox
+                && matches!(prop, P::Width | P::MinWidth | P::MaxWidth)
+                && let Some(value) = css.get(prop).filter(|v| v.word().is_none())
+            {
+                return Some(Value::Math(
+                    silvan_schema::css::MathOp::Subtract,
+                    vec![
+                        value.clone(),
+                        Value::Length(mirror, silvan_schema::css::Unit::Px),
+                    ],
+                ));
+            }
+            None
+        };
         let mut old = self.handles.remove(&node).unwrap_or_default();
         let mut keep = HashMap::new();
         let mut assign = |p: P, index: usize, v: &Value, nonnegative: bool| {
@@ -70,7 +111,9 @@ impl Engine {
             (P::Height, &mut style.size.height),
             (P::FlexBasis, &mut style.flex_basis),
         ] {
-            if let Some(v @ (Value::Math(..) | Value::Calc { .. })) = css.get(&prop) {
+            if let Some(v @ (Value::Math(..) | Value::Calc { .. })) =
+                adjusted(&prop).as_ref().or_else(|| css.get(&prop))
+            {
                 *slot = Dimension::calc(assign(prop, 0, v, true));
             }
         }
@@ -93,7 +136,28 @@ impl Engine {
             {
                 continue;
             }
-            if let Some(v @ (Value::Math(..) | Value::Calc { .. })) = css.get(&prop) {
+            if css.intrinsic_limits
+                && matches!(
+                    prop,
+                    P::MinWidth | P::MaxWidth | P::MinHeight | P::MaxHeight
+                )
+                && let Some(v) = css.get(&prop)
+                && matches!(
+                    v.word(),
+                    Some("min-content" | "max-content" | "fit-content")
+                )
+            {
+                let handle = assign(prop, 0, v, true);
+                *slot = intrinsic_value(
+                    handle.addr(),
+                    v,
+                    self.intrinsic.get(&handle.addr()).copied(),
+                );
+                continue;
+            }
+            if let Some(v @ (Value::Math(..) | Value::Calc { .. })) =
+                adjusted(&prop).as_ref().or_else(|| css.get(&prop))
+            {
                 let clamp = !matches!(
                     prop,
                     P::Left
@@ -120,43 +184,148 @@ impl Engine {
                 *slot = LengthPercentage::calc(assign(prop, 0, v, true));
             }
         }
+        let mut resolve_track = |prop: &P, i: usize, v: &Value, track: &mut TrackSizingFunction| {
+            if matches!(v, Value::Math(..) | Value::Calc { .. }) {
+                let dim = LengthPercentage::calc(assign(prop.clone(), 3 * i, v, true));
+                *track = taffy::style_helpers::minmax(dim.into(), dim.into());
+            } else if let Value::Function(_, xs) = v {
+                for (side, breadth) in [(1, &xs[0]), (2, &xs[2])] {
+                    if matches!(breadth, Value::Math(..) | Value::Calc { .. }) {
+                        let dim = LengthPercentage::calc(assign(
+                            prop.clone(),
+                            3 * i + side,
+                            breadth,
+                            true,
+                        ));
+                        if side == 1 {
+                            track.min = dim.into()
+                        } else {
+                            track.max = dim.into()
+                        }
+                    }
+                }
+            }
+        };
         for (prop, tracks) in [
             (P::GridTemplateRows, &mut style.grid_template_rows),
             (P::GridTemplateColumns, &mut style.grid_template_columns),
         ] {
             if let Some(Value::List(xs)) = css.get(&prop) {
-                for (i, (v, slot)) in xs.iter().zip(tracks.iter_mut()).enumerate() {
-                    if matches!(v, Value::Math(..) | Value::Calc { .. }) {
-                        let dim = LengthPercentage::calc(assign(prop.clone(), 3 * i, v, true));
-                        *slot = taffy::style_helpers::minmax(dim.into(), dim.into());
-                    } else if let Value::Function(_, xs) = v
-                        && let GridTemplateComponent::Single(track) = slot
-                    {
-                        for (side, breadth) in [(1, &xs[0]), (2, &xs[2])] {
-                            if matches!(breadth, Value::Math(..) | Value::Calc { .. }) {
-                                let dim = LengthPercentage::calc(assign(
-                                    prop.clone(),
-                                    3 * i + side,
-                                    breadth,
-                                    true,
-                                ));
-                                if side == 1 {
-                                    track.min = dim.into()
-                                } else {
-                                    track.max = dim.into()
-                                }
-                            }
-                        }
+                for (i, (v, slot)) in xs.iter().zip(tracks).enumerate() {
+                    if let GridTemplateComponent::Single(track) = slot {
+                        resolve_track(&prop, i, v, track);
                     }
+                }
+            }
+        }
+        for (prop, tracks) in [
+            (P::GridAutoRows, &mut style.grid_auto_rows),
+            (P::GridAutoColumns, &mut style.grid_auto_columns),
+        ] {
+            if let Some(Value::List(xs)) = css.get(&prop) {
+                for (i, (v, track)) in xs.iter().zip(tracks).enumerate() {
+                    resolve_track(&prop, i, v, track);
                 }
             }
         }
         for h in old.values() {
             self.expressions.remove(h);
+            self.intrinsic.remove(h);
         }
         if !keep.is_empty() {
             self.handles.insert(node, keep);
         }
+    }
+    /// Taffy takes lengths for min/max constraints. Measure the projected
+    /// subtree without its own limits, then retain both contributions so
+    /// fit-content can use the actual containing block on each resize.
+    pub fn measure_limits(&mut self, node: NodeId, css: &ComputedStyle) {
+        if !self.dirty(node).unwrap() {
+            return;
+        }
+        let mut original = self.style(node).unwrap().clone();
+        let mut probe = original.clone();
+        probe.min_size = Size::auto();
+        probe.max_size = Size::auto();
+        let content_box = original.box_sizing == BoxSizing::ContentBox;
+        let resolve = |h, b| self.resolve_calc_value(h, b);
+        let inset = original.padding.resolve_or_zero(None, resolve)
+            + original.border.resolve_or_zero(None, resolve);
+        let extras = if content_box {
+            [inset.horizontal_axis_sum(), inset.vertical_axis_sum()]
+        } else {
+            [0.; 2]
+        };
+        for (axis, props) in [[P::MinWidth, P::MaxWidth], [P::MinHeight, P::MaxHeight]]
+            .into_iter()
+            .enumerate()
+        {
+            let handles = props
+                .into_iter()
+                .filter(|p| {
+                    matches!(
+                        css.word(p.clone()),
+                        Some("min-content" | "max-content" | "fit-content")
+                    )
+                })
+                .map(|p| (self.handles[&node][&(p.clone(), 0)], p))
+                .collect::<Vec<_>>();
+            if handles.is_empty() {
+                continue;
+            }
+            probe.size = original.size;
+            if axis == 0 {
+                probe.size.width = Dimension::auto()
+            } else {
+                probe.size.height = Dimension::auto()
+            }
+            self.set_style(node, probe.clone()).unwrap();
+            let mut sizes = [AvailableSpace::MinContent, AvailableSpace::MaxContent].map(|space| {
+                let size = self
+                    .child_layout(
+                        node,
+                        LayoutInput {
+                            known_dimensions: Size::NONE,
+                            known_dimensions_are_definite: Size {
+                                width: true,
+                                height: true,
+                            },
+                            parent_size: Size::NONE,
+                            available_space: Size {
+                                width: if axis == 0 {
+                                    space
+                                } else {
+                                    AvailableSpace::MaxContent
+                                },
+                                height: space,
+                            },
+                            sizing_mode: SizingMode::InherentSize,
+                            axis: RequestedAxis::Both,
+                            run_mode: RunMode::ComputeSize,
+                            vertical_margins_are_collapsible: Line {
+                                start: false,
+                                end: false,
+                            },
+                        },
+                        None,
+                    )
+                    .size;
+                ([size.width, size.height][axis] - extras[axis]).max(0.)
+            });
+            sizes[1] = sizes[1].max(sizes[0]);
+            for (handle, prop) in handles {
+                let slot = match prop {
+                    P::MinWidth => &mut original.min_size.width,
+                    P::MaxWidth => &mut original.max_size.width,
+                    P::MinHeight => &mut original.min_size.height,
+                    P::MaxHeight => &mut original.max_size.height,
+                    _ => unreachable!(),
+                };
+                *slot = intrinsic_value(handle, css.get(&prop).unwrap(), Some(sizes));
+                self.intrinsic.insert(handle, sizes);
+            }
+        }
+        self.set_style(node, original).unwrap();
     }
     pub fn remove(&mut self, node: NodeId) -> tree::TaffyResult<NodeId> {
         self.layouts.remove(&node);
@@ -164,6 +333,7 @@ impl Engine {
         if let Some(handles) = self.handles.remove(&node) {
             for h in handles.values() {
                 self.expressions.remove(h);
+                self.intrinsic.remove(h);
             }
         }
         self.tree.remove(node)
@@ -286,6 +456,10 @@ impl LayoutPartialTree for Engine {
     }
     fn resolve_calc_value(&self, handle: *const (), basis: f32) -> f32 {
         let (expr, positive) = &self.expressions[&handle.addr()];
+        if expr.word() == Some("fit-content") {
+            let [min, max] = self.intrinsic[&handle.addr()];
+            return basis.clamp(min, max);
+        }
         let result = expr.resolve_length(basis);
         if *positive { result.max(0.) } else { result }
     }

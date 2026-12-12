@@ -20,8 +20,16 @@ pub(crate) fn aligned_offset(align: Option<&str>, rtl: bool, space: f32) -> f32 
     }
 }
 
+pub(crate) fn numeric(v: Option<&Value>) -> silvan_text::paragraph::NumericSpacing {
+    use silvan_text::paragraph::NumericSpacing;
+    match v.and_then(Value::word) {
+        Some("tabular-nums") => NumericSpacing::Tabular,
+        Some("proportional-nums") => NumericSpacing::Proportional,
+        _ => NumericSpacing::Normal,
+    }
+}
 pub(crate) fn text_options(s: &ComputedStyle) -> silvan_text::paragraph::TextOptions {
-    use silvan_text::paragraph::{EmergencyWrap, TextOptions};
+    use silvan_text::paragraph::{EmergencyWrap, TabSize, TextOptions};
     let ws = s.word(P::WhiteSpace);
     let spacing = |p| {
         s.get(&p)
@@ -32,6 +40,12 @@ pub(crate) fn text_options(s: &ComputedStyle) -> silvan_text::paragraph::TextOpt
             .unwrap_or(0.)
     };
     TextOptions {
+        numeric: numeric(s.get(&P::FontVariantNumeric)),
+        tab_size: match s.get(&P::TabSize) {
+            Some(Value::Number(n)) => TabSize::Spaces(*n),
+            Some(v) => TabSize::Px(v.resolve_length(0.).max(0.)),
+            _ => TabSize::default(),
+        },
         letter_spacing: spacing(P::LetterSpacing),
         word_spacing: spacing(P::WordSpacing),
         preserve_spaces: matches!(ws, Some("pre" | "pre-wrap")),
@@ -44,14 +58,13 @@ pub(crate) fn text_options(s: &ComputedStyle) -> silvan_text::paragraph::TextOpt
         rtl: Some(s.word(P::Direction) == Some("rtl")),
     }
 }
-pub(crate) fn text_style(s: &ComputedStyle) -> TextStyle {
-    let size = s.font_size();
+pub(crate) fn font_request(s: &std::collections::HashMap<P, Value>) -> FontRequest {
     let weight = match s.get(&P::FontWeight) {
         Some(Value::Number(n)) => *n as u16,
         Some(v) if v.word() == Some("bold") => 700,
         _ => 400,
     };
-    let style = match s.word(P::FontStyle) {
+    let style = match s.get(&P::FontStyle).and_then(Value::word) {
         Some("italic") => FontStyle::Italic,
         Some("oblique") => FontStyle::Oblique,
         _ => FontStyle::Normal,
@@ -64,19 +77,25 @@ pub(crate) fn text_style(s: &ComputedStyle) -> TextStyle {
             .collect(),
         _ => vec![],
     };
-    let line_height = match s.get(&P::LineHeight) {
+    FontRequest {
+        families,
+        weight,
+        style,
+    }
+}
+pub(crate) fn line_height(v: Option<&Value>, size: f32) -> f32 {
+    match v {
         Some(Value::Number(n)) => n * size,
         Some(Value::Length(n, Unit::Px)) => *n,
         _ => size * 1.2,
-    };
+    }
+}
+pub(crate) fn text_style(s: &ComputedStyle) -> TextStyle {
+    let size = s.font_size();
     TextStyle {
         size,
-        line_height,
-        font: FontRequest {
-            families,
-            weight,
-            style,
-        },
+        line_height: line_height(s.get(&P::LineHeight), size),
+        font: font_request(&s.values),
     }
 }
 

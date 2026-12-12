@@ -60,7 +60,11 @@ impl InputView<'_> {
         multiline: bool,
         color: Color,
     ) -> Result<Visual, String> {
-        let colors = super::paint::ControlColors::for_scheme(self.layout.theme());
+        let css = self.layout.style(id).unwrap();
+        let colors = super::paint::ControlColors::for_scheme(css.scheme);
+        let placeholder_color = css.placeholder.unwrap_or(colors.muted);
+        let selection_fill = css.selection_fill.unwrap_or(colors.selection);
+        let selection_ink = css.selection_ink;
         let editor = &self.editors[&id];
         let (shown, caret, marked) = editor.presentation();
         let focused = self.focused() == Some(id);
@@ -148,7 +152,23 @@ impl InputView<'_> {
                         .collect();
                     segments.push(Segment { points, rtl: f.rtl });
                     if !f.blank || self.layout.style(id).unwrap().decorated {
-                        glyphs.push((f.run, [x + f.x, y + f.baseline], color));
+                        let highlight =
+                            selection_ink
+                                .filter(|_| !selection.is_empty())
+                                .and_then(|ink| {
+                                    let mut edges = f
+                                        .stops
+                                        .iter()
+                                        .filter(|(b, _)| {
+                                            (selection.start..=selection.end).contains(&(start + b))
+                                        })
+                                        .map(|(_, dx)| x + dx);
+                                    let first = edges.next()?;
+                                    let (a, b) = edges
+                                        .fold((first, first), |(a, b), x| (a.min(x), b.max(x)));
+                                    (b > a).then_some((Rect::new(a, y, b - a, line.height), ink))
+                                });
+                        glyphs.push((f.run, [x + f.x, y + f.baseline], color, highlight));
                     }
                 }
                 // AccessKit orders text logically even when its fragments paint in the opposite order.
@@ -219,7 +239,7 @@ impl InputView<'_> {
                 if selection.start < b && a < selection.end {
                     v.commands.push(PaintCommand::FillRect(
                         Rect::new(left, p.y, width, p.height),
-                        colors.selection,
+                        selection_fill,
                     ));
                 }
                 if marked.as_ref().is_some_and(|m| m.start < b && a < m.end) {
@@ -249,7 +269,12 @@ impl InputView<'_> {
                         (clip.width - line.width).max(0.),
                     );
                 for f in line.fragments {
-                    glyphs.push((f.run, [x + f.x, cursor.y + f.baseline], colors.muted));
+                    glyphs.push((
+                        f.run,
+                        [x + f.x, cursor.y + f.baseline],
+                        placeholder_color,
+                        None,
+                    ));
                 }
             }
         }
@@ -257,19 +282,24 @@ impl InputView<'_> {
             id,
             glyphs
                 .iter()
-                .map(|(run, [x, y], _)| (run, [x - scroll[0], y - scroll[1]])),
+                .map(|(run, [x, y], _, _)| (run, [x - scroll[0], y - scroll[1]])),
             self.mode,
             &mut v.commands,
         );
-        for (run, [x, y], color) in glyphs {
+        for (run, [x, y], color, mut highlight) in glyphs {
             self.layout
                 .paint_decoration(id, &run, [x - scroll[0], y - scroll[1]], &mut v.commands);
-            v.commands.push(PaintCommand::DrawGlyphRun {
+            if let Some((r, _)) = &mut highlight {
+                translate(r);
+            }
+            crate::layout::draw_text(
+                &mut v.commands,
                 run,
-                baseline: [x - scroll[0], y - scroll[1]],
+                [x - scroll[0], y - scroll[1]],
                 color,
-                mode: self.mode,
-            });
+                self.mode,
+                highlight,
+            );
         }
         v.commands.extend(underlines);
         if focused {

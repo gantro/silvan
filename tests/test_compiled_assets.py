@@ -67,13 +67,19 @@ def verify(target=None, pixels=False, present=False):
             ("view.html", "{value}", "{unknown}", r"view\.html:2:\d+: unknown template binding"),
             ("icon.svg", "<path ", "<mask ", r"icon\.svg:2:\d+: unsupported SVG element mask"),
             ("icon.svg", 'fill-rule="evenodd"', 'filter="url(#blur)"', r"icon\.svg:2:\d+: unsupported path attribute"),
+            ("style.css", "button { width: 98px; }", "\ninput::placeholder { width: 1px }", r"style\.css:2:\d+"),
+            ("style.css", "width: 98px", "\norder: 2.0", r"style\.css:2:\d+"),
+            ("style.css", "width: 98px", "\ngrid-template-columns: repeat(2e0,1fr)", r"style\.css:2:\d+"),
             ("style.css", "98px", "\ncalc(50% * 2px)", r"style\.css:2:\d+"),
-            ("style.css", "width: 98px", "\nbox-shadow: inset 0 1px red", r"style\.css:2:\d+"),
+            ("style.css", "width: 98px", "\nbox-shadow: inset 0 1px 10% red", r"style\.css:2:\d+"),
             ("style.css", "width: 98px", "\ntransition: width 1s", r"style\.css:2:\d+"),
             ("style.css", "width", "/* first line */\nunknown-width", r"style\.css:2:\d+"),
         ]:
             edit(name, old, bad)
-            cargo("check", "--locked", error=pattern)
+            try:
+                cargo("check", "--locked", error=pattern)
+            except AssertionError as exc:
+                raise AssertionError(f"{name} with {bad!r}: {exc}") from exc
             edit(name, bad, old)
         print("Verified independent template instances, all three asset rebuilds and located diagnostics.")
 

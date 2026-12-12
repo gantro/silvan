@@ -14,7 +14,7 @@ impl LayoutTree<'_> {
         let b = p
             .insets
             .as_ref()
-            .map_or_else(|| self.tree.layout(n.key).unwrap().border, |i| i.border);
+            .map_or_else(|| self.painted_border(p.id), |i| i.border);
         let widths = [b.top, b.right, b.bottom, b.left];
         if widths == [0.; 4] {
             return;

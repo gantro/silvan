@@ -333,3 +333,51 @@ fn ellipsis_marks_only_a_line_that_overflows_after_wrapping() -> silvan::Result<
     assert_eq!(marked, [rows[1]]);
     Ok(())
 }
+
+#[test]
+fn p4_tab_stops_numeric_features_and_fallback_share_positioned_runs() -> silvan::Result<()> {
+    let sheet = css!(
+        "main{white-space:pre;font-size:18px;font-variant-numeric:tabular-nums;tab-size:48px}
+        #off{tab-size:0} #spaces{tab-size:4} #prop{font-variant-numeric:proportional-nums}"
+    );
+    let v=App::new().size(240,200).font_registry(example::fonts()?).stylesheet(sheet)
+        .mount(||html!{<main><div>"0123456789"</div><div>"1\t2"</div><div id="off">"1\t2"</div>
+            <div id="spaces">"\t3"</div><div id="prop">"18"</div><div>"אב"</div><div>"    3"</div><div style="tab-size:13px">"1\t2"</div></main>})?;
+    let mut first = None;
+    for mode in [TextRenderMode::Raster, TextRenderMode::Slug] {
+        let scene = v.layout.display_list(example::PAPER, mode);
+        let runs: Vec<_> = scene
+            .commands
+            .iter()
+            .filter_map(|c| match c {
+                PaintCommand::DrawGlyphRun { run, baseline, .. } => Some((run, baseline[0])),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(runs.len(), 11);
+        let digit = runs[0].0.glyphs[0].advance[0];
+        assert_eq!(runs[0].0.glyphs.len(), 10);
+        assert!(
+            runs[0]
+                .0
+                .glyphs
+                .iter()
+                .all(|g| (g.advance[0] - digit).abs() < 0.01)
+        );
+        assert!((runs[2].1 - 48.).abs() < 0.01);
+        assert!((runs[4].1 - digit).abs() < 0.01);
+        assert!((runs[5].1 - runs[8].1).abs() < 0.01 && runs[5].1 > 0.);
+        assert!((runs[10].1 - 26.).abs() < 0.01);
+        let prop = &runs[6].0.glyphs;
+        assert!((prop[0].advance[0] - prop[1].advance[0]).abs() > 0.1);
+        assert!(runs[7].0.rtl && runs[7].0.advance[0] > 0.);
+        let geometry = preview(&scene, 0.);
+        if let Some(prev) = first.replace(geometry.clone()) {
+            assert_eq!(prev, geometry);
+        }
+        let mut gpu = OffscreenRenderer::new(&scene)?;
+        let pixels = gpu.render(240, 200, 1.)?;
+        assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] < 150));
+    }
+    Ok(())
+}

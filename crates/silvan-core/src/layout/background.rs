@@ -57,10 +57,10 @@ impl LayoutTree<'_> {
         if keyword == "border-box" {
             return p.region;
         }
-        let b = p.insets.as_ref().map_or_else(
-            || self.tree.layout(self.nodes[&p.id].key).unwrap().border,
-            |i| i.border,
-        );
+        let b = p
+            .insets
+            .as_ref()
+            .map_or_else(|| self.painted_border(p.id), |i| i.border);
         let rect = if keyword == "content-box" {
             p.insets
                 .as_ref()

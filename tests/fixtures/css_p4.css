@@ -1,0 +1,6 @@
+:root { --gap:4px; color-scheme:light dark; accent-color:#215599; }
+section:focus-within { display:grid; grid-template-rows:none; place-items:center start; grid-auto-flow:column; grid-auto-columns:10ch 2fr; grid-auto-rows:2lh; scrollbar-gutter:stable both-edges; overscroll-behavior:contain none; }
+input:checked { grid-area:+2 / 1 / span 2; border-inline-start:1px solid currentColor; border-end-start-radius:4px; min-width:min-content; width:calc((100% - 2 * var(--gap))/2); flex-basis:content; }
+input::placeholder { color:gray; }
+::selection { color:white; background:#112266; }
+textarea { font-variant-numeric:tabular-nums; tab-size:4; }

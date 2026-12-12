@@ -41,7 +41,7 @@ impl LayoutTree<'_> {
                 let b = p
                     .insets
                     .as_ref()
-                    .map_or_else(|| self.tree.layout(node.key).unwrap().border, |i| i.border);
+                    .map_or_else(|| self.painted_border(p.id), |i| i.border);
                 region.inset(Rect::new(
                     p.rect.x + b.left,
                     p.rect.y + b.top,

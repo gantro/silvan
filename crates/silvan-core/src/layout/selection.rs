@@ -247,30 +247,76 @@ impl LayoutTree<'_> {
         }
         text
     }
-    pub(super) fn paint_selection(&self, p: &Placed, out: &mut Vec<PaintCommand>) {
-        let Some(range) = self.selection.ranges.get(&p.id) else {
-            return;
-        };
-        let Some((lines, line, index, start)) = self.selection_frag(p) else {
-            return;
-        };
+    pub(super) fn paint_selection(
+        &self,
+        p: &Placed,
+        out: &mut Vec<PaintCommand>,
+    ) -> Option<(Rect, Color)> {
+        let range = self.selection.ranges.get(&p.id)?;
+        let (lines, line, index, start) = self.selection_frag(p)?;
         let f = &lines[line].fragments[index];
         let mut edges = f
             .stops
             .iter()
             .filter(|(b, _)| (range.start + start..=range.end + start).contains(b))
             .map(|(_, x)| *x);
-        let Some(first) = edges.next() else { return };
+        let first = edges.next()?;
         let (left, right) = edges.fold((first, first), |(lo, hi), x| (lo.min(x), hi.max(x)));
         if right > left {
-            let color = match self.theme() {
+            let style = &self.nodes[&p.id].style;
+            let color = style.selection_fill.unwrap_or(match style.scheme {
                 ColorScheme::Light => Color([155, 201, 225, 255]),
                 ColorScheme::Dark => Color([39, 87, 110, 255]),
-            };
-            out.push(PaintCommand::FillRect(
-                Rect::new(p.rect.x + left - f.x, p.rect.y, right - left, p.rect.height),
-                color,
-            ));
+            });
+            let rect = Rect::new(p.rect.x + left - f.x, p.rect.y, right - left, p.rect.height);
+            out.push(PaintCommand::FillRect(rect, color));
+            return style.selection_ink.map(|ink| (rect, ink));
         }
+        None
     }
+}
+
+// Split only the paint of a partially selected run. The shapes, cluster
+// boundaries, bidi order and advances are shared by all three slices.
+pub(crate) fn draw_text(
+    out: &mut Vec<PaintCommand>,
+    run: Arc<silvan_schema::GlyphRun>,
+    baseline: [f32; 2],
+    color: Color,
+    mode: TextRenderMode,
+    highlight: Option<(Rect, Color)>,
+) {
+    let glyphs = |color| PaintCommand::DrawGlyphRun {
+        run: run.clone(),
+        baseline,
+        color,
+        mode,
+    };
+    let Some((r, ink)) = highlight.filter(|(_, ink)| *ink != color) else {
+        out.push(glyphs(color));
+        return;
+    };
+    let x = baseline[0];
+    let end = x + run.advance[0];
+    let right = r.x + r.width;
+    if r.x <= x + 0.001 && right >= end - 0.001 {
+        out.push(glyphs(ink));
+        return;
+    }
+    let pad = r.height.max(1.);
+    let mut part = |a: f32, b: f32, c: Color| {
+        if b > a {
+            out.push(PaintCommand::PushClip(Rect::new(
+                a,
+                r.y - pad,
+                b - a,
+                r.height + 2. * pad,
+            )));
+            out.push(glyphs(c));
+            out.push(PaintCommand::PopClip);
+        }
+    };
+    part(x - pad, r.x, color);
+    part(r.x, right, ink);
+    part(right, end + pad, color);
 }
