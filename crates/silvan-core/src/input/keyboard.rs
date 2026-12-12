@@ -102,6 +102,12 @@ impl InputView<'_> {
             if m.shortcut {
                 match key.to_ascii_lowercase().as_str() {
                     "a" => self.editors.get_mut(&target).unwrap().select(0, usize::MAX),
+                    "z" if !m.alt => {
+                        self.edit(target, if m.shift { Edit::Redo } else { Edit::Undo });
+                    }
+                    "y" if !m.alt && !m.shift => {
+                        self.edit(target, Edit::Redo);
+                    }
                     "c" | "x" if widget != Widget::Password => {
                         let selection = self.editors[&target].selected_text().to_owned();
                         if !selection.is_empty() {
@@ -136,7 +142,12 @@ impl InputView<'_> {
                 } else {
                     match key {
                         "Backspace" | "Delete" => {
-                            self.edit(target, |e| e.delete(key == "Backspace"))
+                            self.edit(
+                                target,
+                                Edit::Delete {
+                                    backwards: key == "Backspace",
+                                },
+                            );
                         }
                         "Enter" if widget == Widget::Multiline => self.insert(target, "\n"),
                         "Enter" => {}
@@ -145,7 +156,7 @@ impl InputView<'_> {
                                 && !s.is_empty()
                                 && !s.chars().any(char::is_control)
                             {
-                                self.insert(target, s)
+                                self.edit(target, Edit::Type(s));
                             }
                         }
                     }

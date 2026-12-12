@@ -646,12 +646,14 @@ impl InputView<'_> {
             {
                 self.focus(Some(id));
                 let value = self.field_text(id, v);
-                self.edit(id, |e| {
+                self.edit(
+                    id,
                     if request.action == Action::SetValue {
-                        e.select(0, usize::MAX);
-                    }
-                    e.replace(&value);
-                });
+                        Edit::SetValue(&value)
+                    } else {
+                        Edit::Replace(&value)
+                    },
+                );
             }
             (Action::SetTextSelection, Some(ActionData::SetTextSelection(s)))
                 if self.editors.contains_key(&id) =>

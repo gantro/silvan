@@ -3,22 +3,60 @@ use std::{
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
+    rc::Rc,
 };
 
+#[derive(Clone)]
+pub struct Draft {
+    pub text: Signal<Rc<str>>,
+    pub saved: Signal<Option<Rc<str>>>,
+    initial: Rc<str>,
+    status: Signal<String>,
+}
+
+impl Draft {
+    // Compare contents for dirtiness, since undo can restore the saved text.
+    fn dirty(&self) -> bool {
+        self.saved.get().as_ref().unwrap_or(&self.initial) != &self.text.get()
+    }
+
+    pub fn status_label(&self) -> String {
+        if self.dirty() {
+            format!("Unsaved · {}", self.status.get())
+        } else {
+            self.status.get()
+        }
+    }
+}
+
 pub struct Note {
-    pub draft: Signal<String>,
-    pub saved: Signal<Option<String>>,
-    pub status: Signal<String>,
+    pub draft: Draft,
     path: Option<PathBuf>,
     line_ending: &'static str,
     pub(super) pending: Signal<Pending>,
+    after_save: Option<Intent>,
+}
+
+#[derive(Clone)]
+pub(super) enum Intent {
+    Close,
+    Open,
+    Drop(PathBuf),
+}
+
+#[derive(Clone, Copy)]
+pub enum Choice {
+    Save,
+    Discard,
+    Cancel,
 }
 
 #[derive(Clone)]
 pub(super) enum Pending {
     Idle,
-    Picker(FileDialog),
-    Working(std::rc::Rc<str>),
+    Confirm(Intent),
+    Picker(FileDialog, Rc<str>),
+    Working(Rc<str>),
 }
 
 impl Pending {
@@ -28,8 +66,36 @@ impl Pending {
 }
 
 pub enum FileTask {
+    Confirm,
+    Close,
+    Focus,
+    Loaded,
     Pick(FileDialog, Option<PathBuf>),
     Work(Job),
+}
+
+impl FileTask {
+    pub fn update_view(&self, view: &mut InputView<'_>) -> Result<(), String> {
+        let field = view.document.find_id(view.root, "draft").unwrap();
+        match self {
+            Self::Confirm => {
+                view.close_modal()?;
+                view.focus_node(field)?;
+                view.show_modal(view.document.find_id(view.root, "unsaved").unwrap())?;
+            }
+            Self::Loaded => {
+                // Opening a different file can leave the bound string unchanged.
+                view.clear_history(field);
+                view.focus_node(field)?;
+            }
+            Self::Focus | Self::Pick(..) => {
+                view.focus_node(field)?;
+            }
+            Self::Work(_) => view.end_typing(field),
+            Self::Close => {}
+        }
+        Ok(())
+    }
 }
 pub struct Job {
     dialog: FileDialog,
@@ -98,81 +164,185 @@ fn write_note(path: &Path, text: &str) -> io::Result<()> {
 
 impl Note {
     pub fn new(text: &str) -> Self {
+        let initial: Rc<str> = text.into();
         Self {
-            draft: signal(text.to_owned()),
-            saved: signal(None),
-            status: signal("Untitled".into()),
+            draft: Draft {
+                text: signal(initial.clone()),
+                initial,
+                saved: signal(None),
+                status: signal("Untitled".into()),
+            },
             path: None,
             line_ending: "\n",
             pending: signal(Pending::Idle),
+            after_save: None,
         }
     }
+
+    pub fn close(&mut self) -> Option<FileTask> {
+        // A clean window can retire its native picker. Never retire the
+        // owner of an in-flight write before reconciling its result.
+        if matches!(self.pending.get(), Pending::Picker(..))
+            && !self.draft.dirty()
+            && self.after_save.is_none()
+        {
+            return Some(FileTask::Close);
+        }
+        self.guard(Intent::Close)
+    }
+
+    fn guard(&mut self, intent: Intent) -> Option<FileTask> {
+        if self.pending.get().busy() {
+            return None;
+        }
+        if self.draft.dirty() {
+            self.pending.set(Pending::Confirm(intent));
+            Some(FileTask::Confirm)
+        } else {
+            Some(self.proceed(intent))
+        }
+    }
+
+    fn proceed(&mut self, intent: Intent) -> FileTask {
+        match intent {
+            Intent::Close => FileTask::Close,
+            Intent::Open => self.pick(FileDialog::Open),
+            Intent::Drop(path) => self.work(FileDialog::Open, path),
+        }
+    }
+
+    pub fn resolve(&mut self, choice: Choice) -> Option<FileTask> {
+        let Pending::Confirm(intent) = self.pending.get() else {
+            return None;
+        };
+        self.pending.set(Pending::Idle);
+        match choice {
+            Choice::Cancel => Some(FileTask::Focus),
+            Choice::Discard => Some(self.proceed(intent)),
+            Choice::Save => {
+                self.after_save = Some(intent);
+                self.request(FileDialog::Save)
+            }
+        }
+    }
+
     pub fn request(&mut self, dialog: FileDialog) -> Option<FileTask> {
         if self.pending.get().busy() {
             return None;
         }
+        if dialog == FileDialog::Open {
+            return self.guard(Intent::Open);
+        }
         if dialog == FileDialog::Save
             && let Some(path) = self.path.clone()
         {
-            if self.saved.get().as_ref() == Some(&self.draft.get()) {
-                return None;
-            }
-            return self.selected(FileSelection {
-                dialog,
-                path: Some(path),
-            });
+            return self.draft.dirty().then(|| self.work(dialog, path));
         }
-        self.pending.set(Pending::Picker(dialog));
-        Some(FileTask::Pick(dialog, self.path.clone()))
+        Some(self.pick(dialog))
     }
-    pub fn selected(&mut self, selection: FileSelection) -> Option<FileTask> {
-        match self.pending.get() {
-            Pending::Working(_) => return None,
-            Pending::Picker(dialog) if selection.dialog != dialog => return None,
-            _ => {}
-        }
-        let Some(path) = selection.path else {
-            self.pending.set(Pending::Idle);
-            return None;
-        };
-        let text = self.draft.get();
-        self.pending.set(Pending::Working(text.as_str().into()));
-        Some(FileTask::Work(Job {
-            dialog: selection.dialog,
+
+    fn pick(&mut self, dialog: FileDialog) -> FileTask {
+        self.pending
+            .set(Pending::Picker(dialog, self.draft.text.get()));
+        FileTask::Pick(dialog, self.path.clone())
+    }
+
+    fn work(&mut self, dialog: FileDialog, path: PathBuf) -> FileTask {
+        // Pin this revision so even editing then undoing during a save
+        // cancels a deferred close or Open.
+        let draft = self.draft.text.get();
+        let text = draft.to_string();
+        self.pending.set(Pending::Working(draft));
+        FileTask::Work(Job {
+            dialog,
             path,
             text,
             line_ending: self.line_ending,
-        }))
+        })
     }
-    pub fn finish(&mut self, result: Finished) {
-        let Pending::Working(original) = self.pending.get() else {
-            return;
-        };
-        self.pending.set(Pending::Idle);
-        match result.result {
-            Ok(_) if result.dialog == FileDialog::Open && self.draft.get() != original.as_ref() => {
-                self.status
-                    .set("Open canceled because the draft changed.".into());
-            }
-            Ok(mut text) => {
-                if result.dialog == FileDialog::Open {
-                    self.line_ending = match text.find(['\r', '\n']).map(|i| &text[i..]) {
-                        Some(s) if s.starts_with("\r\n") => "\r\n",
-                        Some(s) if s.starts_with('\r') => "\r",
-                        _ => "\n",
-                    };
-                    text = text.replace("\r\n", "\n").replace('\r', "\n");
-                    self.draft.set(text.clone());
+
+    pub fn selected(&mut self, selection: FileSelection) -> Option<FileTask> {
+        let FileSelection { dialog, path } = selection;
+        match self.pending.get() {
+            Pending::Idle if dialog == FileDialog::Open => self.guard(Intent::Drop(path?)),
+            Pending::Picker(expected, revision) if dialog == expected => {
+                if let Some(path) = path
+                    && Rc::ptr_eq(&revision, &self.draft.text.get())
+                {
+                    return Some(self.work(dialog, path));
                 }
-                self.saved.set(Some(text));
-                self.status.set(result.path.display().to_string());
-                self.path = Some(result.path);
+                self.pending.set(Pending::Idle);
+                self.after_save = None;
+                Some(FileTask::Focus)
             }
-            Err(err) => self
-                .status
-                .set(format!("{} — {err}", result.path.display())),
+            _ => None,
         }
     }
+
+    pub fn finish(&mut self, result: Finished) -> Option<FileTask> {
+        let Pending::Working(original) = self.pending.get() else {
+            return None;
+        };
+        self.pending.set(Pending::Idle);
+        let next = self.after_save.take();
+        let mut text = match result.result {
+            Ok(text) => text,
+            Err(err) => {
+                self.draft
+                    .status
+                    .set(format!("{} — {err}", result.path.display()));
+                return Some(FileTask::Focus);
+            }
+        };
+        let unchanged = Rc::ptr_eq(&original, &self.draft.text.get());
+        let opening = result.dialog == FileDialog::Open;
+        if opening {
+            if !unchanged {
+                self.draft
+                    .status
+                    .set("Open canceled because the draft changed.".into());
+                return Some(FileTask::Focus);
+            }
+            self.line_ending = match text.find(['\r', '\n']).map(|i| &text[i..]) {
+                Some(s) if s.starts_with("\r\n") => "\r\n",
+                Some(s) if s.starts_with('\r') => "\r",
+                _ => "\n",
+            };
+            text = text.replace("\r\n", "\n").replace('\r', "\n");
+        }
+        let saved: Rc<str> = text.into();
+        if opening {
+            self.draft.text.set(saved.clone());
+        }
+        self.draft.saved.set(Some(saved));
+        self.draft.status.set(result.path.display().to_string());
+        self.path = Some(result.path);
+        if opening {
+            Some(FileTask::Loaded)
+        } else if unchanged && let Some(intent) = next {
+            Some(self.proceed(intent))
+        } else {
+            Some(FileTask::Focus)
+        }
+    }
+}
+
+pub fn bind_confirmation(view: &mut InputView<'_>, dispatch: impl Fn(Choice) + Clone + 'static) {
+    for (name, choice) in [
+        ("confirm-save", Choice::Save),
+        ("discard", Choice::Discard),
+        ("cancel", Choice::Cancel),
+    ] {
+        let send = dispatch.clone();
+        let id = view.document.find_id(view.root, name).unwrap();
+        view.document
+            .listen(id, "click", false, move |_| send(choice));
+    }
+    let dialog = view.document.find_id(view.root, "unsaved").unwrap();
+    view.document.listen(dialog, "cancel", false, move |e| {
+        e.prevent_default();
+        dispatch(Choice::Cancel);
+    });
 }
 
 pub fn bind_commands(view: &mut InputView<'_>, dispatch: impl Fn(FileDialog) + Clone + 'static) {
@@ -228,6 +398,165 @@ mod tests {
     }
 
     #[test]
+    fn repeated_close_save_failures_and_new_edits_never_discard_a_draft() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("current.txt");
+        let mut note = Note::new("sample");
+        assert!(matches!(note.close(), Some(FileTask::Close)));
+        note.draft.text.set("working".into());
+        assert!(matches!(note.close(), Some(FileTask::Confirm)));
+        assert!(note.close().is_none());
+        assert!(matches!(
+            note.resolve(Choice::Cancel),
+            Some(FileTask::Focus)
+        ));
+        for destination in [None, Some(dir.path().to_owned()), Some(path.clone())] {
+            assert!(matches!(note.close(), Some(FileTask::Confirm)));
+            assert!(matches!(
+                note.resolve(Choice::Save),
+                Some(FileTask::Pick(FileDialog::Save, _))
+            ));
+            assert!(note.close().is_none());
+            let task = note.selected(FileSelection {
+                dialog: FileDialog::Save,
+                path: destination,
+            });
+            let next = if let Some(FileTask::Work(job)) = task {
+                if job.path == path {
+                    note.draft.text.set("changed during save".into());
+                }
+                note.finish(job.run())
+            } else {
+                task
+            };
+            assert!(matches!(next, Some(FileTask::Focus)));
+            assert!(note.draft.dirty() && !note.pending.get().busy());
+            assert!(note.after_save.is_none());
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), "working");
+        assert_eq!(note.draft.text.get().as_ref(), "changed during save");
+        assert!(matches!(note.close(), Some(FileTask::Confirm)));
+        let Some(FileTask::Work(job)) = note.resolve(Choice::Save) else {
+            panic!()
+        };
+        assert!(matches!(note.finish(job.run()), Some(FileTask::Close)));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "changed during save");
+        note.draft.text.set("not saved".into());
+        assert!(matches!(note.close(), Some(FileTask::Confirm)));
+        assert!(matches!(
+            note.resolve(Choice::Discard),
+            Some(FileTask::Close)
+        ));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "changed during save");
+    }
+
+    #[test]
+    fn save_before_drop_preserves_the_destination_and_resumes_only_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("original.txt");
+        let other = dir.path().join("other.txt");
+        fs::write(&other, "other").unwrap();
+        let mut note = Note::new("sample");
+        note.draft.text.set("mine".into());
+        let drop = FileSelection {
+            dialog: FileDialog::Open,
+            path: Some(other),
+        };
+        assert!(matches!(
+            note.selected(drop.clone()),
+            Some(FileTask::Confirm)
+        ));
+        assert!(note.close().is_none());
+        assert!(matches!(
+            note.resolve(Choice::Save),
+            Some(FileTask::Pick(..))
+        ));
+        let Some(FileTask::Work(save)) = note.selected(FileSelection {
+            dialog: FileDialog::Save,
+            path: Some(source.clone()),
+        }) else {
+            panic!()
+        };
+        let Some(FileTask::Work(read)) = note.finish(save.run()) else {
+            panic!()
+        };
+        assert!(note.resolve(Choice::Discard).is_none());
+        assert_eq!(fs::read_to_string(source).unwrap(), "mine");
+        assert_eq!(note.draft.text.get().as_ref(), "mine");
+        assert!(matches!(note.finish(read.run()), Some(FileTask::Loaded)));
+        assert_eq!(note.draft.text.get().as_ref(), "other");
+        note.draft.text.set("new".into());
+        assert!(matches!(
+            note.request(FileDialog::Open),
+            Some(FileTask::Confirm)
+        ));
+        let Some(FileTask::Work(save)) = note.resolve(Choice::Save) else {
+            panic!()
+        };
+        assert!(matches!(
+            note.finish(save.run()),
+            Some(FileTask::Pick(FileDialog::Open, _))
+        ));
+        note.draft.text.set("even newer".into());
+        assert!(matches!(note.selected(drop), Some(FileTask::Focus)));
+        assert_eq!(note.draft.text.get().as_ref(), "even newer");
+    }
+
+    #[test]
+    fn undo_restores_saved_status_and_opening_identical_text_clears_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut note = Note::new("draft");
+        let (draft, edit) = (note.draft.text.clone(), note.draft.text.clone());
+        let mut view = App::new().font_registry(super::super::passage::fonts().unwrap())
+            .mount(|| html! {<main><textarea id="draft" value={move || draft.get()} on:input={move |e| edit.set(e.value().unwrap().into())}/></main>}).unwrap();
+        let field = view.document.find_id(view.root, "draft").unwrap();
+        view.focus_node(field).unwrap();
+
+        let type_key = |s: &str| InputEvent::Key {
+            key: s.into(),
+            text: Some(s.into()),
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::default(),
+        };
+        view.handle(type_key("!")).unwrap();
+        assert!(note.draft.status_label().starts_with("Unsaved"));
+        note.request(FileDialog::Save);
+        let task = note
+            .selected(FileSelection {
+                dialog: FileDialog::Save,
+                path: Some(dir.path().join("one")),
+            })
+            .unwrap();
+        task.update_view(&mut view).unwrap();
+        let FileTask::Work(job) = task else { panic!() };
+        view.handle(type_key("?")).unwrap();
+        note.finish(job.run())
+            .unwrap()
+            .update_view(&mut view)
+            .unwrap();
+        assert!(note.draft.dirty() && note.draft.status_label().starts_with("Unsaved"));
+        assert!(view.undo(field).unwrap());
+        assert_eq!(note.draft.text.get().as_ref(), "draft!");
+        assert!(!note.draft.dirty() && !note.draft.status_label().starts_with("Unsaved"));
+        assert!(view.editor(field).unwrap().can_redo());
+        let other = dir.path().join("two");
+        fs::write(&other, "draft!").unwrap();
+        let Some(FileTask::Work(job)) = note.selected(FileSelection {
+            dialog: FileDialog::Open,
+            path: Some(other),
+        }) else {
+            panic!()
+        };
+        note.finish(job.run())
+            .unwrap()
+            .update_view(&mut view)
+            .unwrap();
+        assert!(!view.undo(field).unwrap() && !view.redo(field).unwrap());
+        assert_eq!(view.focused(), Some(field));
+    }
+
+    #[test]
     fn picker_and_drop_round_trip_and_failed_operations_preserve_the_editor() {
         let dir = tempfile::tempdir().unwrap();
         let source = dir.path().join("source.txt");
@@ -235,7 +564,7 @@ mod tests {
         let original = "Field notes\nשלום\n";
         fs::write(&source, original).unwrap();
         let mut note = Note::new("draft");
-        let draft = note.draft.clone();
+        let draft = note.draft.text.clone();
         let edit = draft.clone();
         let mut view = App::new().font_registry(super::super::passage::fonts().unwrap())
             .mount(|| html! {<main><textarea id="draft" value={move || draft.get()} on:input={move |e| edit.set(e.value().unwrap().into())}/></main>}).unwrap();
@@ -269,14 +598,23 @@ mod tests {
         let edited = view.editor(field).unwrap().value().to_owned();
         assert_ne!(edited, original);
         for dialog in [FileDialog::Open, FileDialog::SaveAs] {
-            assert!(matches!(note.request(dialog), Some(FileTask::Pick(..))));
+            let task = note.request(dialog);
+            if dialog == FileDialog::Open {
+                assert!(matches!(task, Some(FileTask::Confirm)));
+                assert!(matches!(
+                    note.resolve(Choice::Discard),
+                    Some(FileTask::Pick(..))
+                ));
+            } else {
+                assert!(matches!(task, Some(FileTask::Pick(..))));
+            }
             assert!(note.pending.get().busy());
             let selection = view.editor(field).unwrap().selection();
             view.handle(InputEvent::WindowBlur).unwrap();
-            assert!(
-                note.selected(FileSelection { dialog, path: None })
-                    .is_none()
-            );
+            assert!(matches!(
+                note.selected(FileSelection { dialog, path: None }),
+                Some(FileTask::Focus)
+            ));
             assert!(!note.pending.get().busy());
             view.handle(InputEvent::WindowFocus).unwrap();
             assert_eq!(view.focused(), Some(field));
@@ -290,6 +628,9 @@ mod tests {
             (FileDialog::Open, bad),
             (FileDialog::SaveAs, dir.path().into()),
         ] {
+            if matches!(note.request(dialog), Some(FileTask::Confirm)) {
+                note.resolve(Choice::Discard);
+            }
             let task = note.selected(FileSelection {
                 dialog,
                 path: Some(path),
@@ -301,24 +642,30 @@ mod tests {
             assert_eq!(view.focused(), Some(field));
             assert_eq!(fs::read_to_string(&source).unwrap(), original);
         }
+        note.request(FileDialog::SaveAs);
         let task = note.selected(FileSelection {
             dialog: FileDialog::SaveAs,
             path: Some(dest.clone()),
         });
         finish(&mut note, task);
         assert_eq!(fs::read_to_string(&dest).unwrap(), edited);
-        note.draft.set("new draft".into());
+        note.draft.text.set("new draft".into());
         let task = note.selected(FileSelection {
             dialog: FileDialog::Open,
             path: Some(dest.clone()),
         });
+        assert!(matches!(task, Some(FileTask::Confirm)));
+        let task = note.resolve(Choice::Discard);
         finish(&mut note, task);
         view.refresh().unwrap();
         assert_eq!(view.editor(field).unwrap().value(), edited);
         view.handle(InputEvent::Commit("!".into())).unwrap();
         let task = note.request(FileDialog::Save);
         finish(&mut note, task);
-        assert_eq!(fs::read_to_string(dest).unwrap(), note.draft.get());
+        assert_eq!(
+            fs::read_to_string(dest).unwrap(),
+            note.draft.text.get().as_ref()
+        );
     }
 
     #[test]
@@ -332,20 +679,21 @@ mod tests {
         };
         let mut note = Note::new("initial");
         let job = note.selected(open.clone());
-        note.draft.set("edited during read".into());
+        note.draft.text.set("edited during read".into());
         finish(&mut note, job);
         assert!(note.path.is_none());
-        assert_eq!(note.draft.get(), "edited during read");
-        let job = note.selected(open);
+        assert_eq!(note.draft.text.get().as_ref(), "edited during read");
+        assert!(matches!(note.selected(open), Some(FileTask::Confirm)));
+        let job = note.resolve(Choice::Discard);
         finish(&mut note, job);
-        assert_eq!(note.draft.get(), "first\nsecond\n");
-        note.draft.set("שלום\n".into());
+        assert_eq!(note.draft.text.get().as_ref(), "first\nsecond\n");
+        note.draft.text.set("שלום\n".into());
         let job = note.request(FileDialog::Save);
-        note.draft.set("later edit\n".into());
+        note.draft.text.set("later edit\n".into());
         finish(&mut note, job);
         assert_eq!(fs::read_to_string(path).unwrap(), "שלום\r\n");
-        assert_eq!(note.draft.get(), "later edit\n");
-        assert_eq!(note.saved.get().as_deref(), Some("שלום\n"));
+        assert_eq!(note.draft.text.get().as_ref(), "later edit\n");
+        assert_eq!(note.draft.saved.get().as_deref(), Some("שלום\n"));
     }
 
     #[test]

@@ -4,6 +4,8 @@ use silvan::{
 };
 use std::{cell::RefCell, rc::Rc};
 
+#[path = "input/history.rs"]
+mod history;
 #[path = "input/password.rs"]
 mod password;
 

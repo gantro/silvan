@@ -10,6 +10,9 @@ button { padding: 6px 12px; }
 #copy.large { font-size: 25px; }
 canvas { display: block; margin-top: 18px; }
 dialog { width: 290px; padding: 14px; }
+#unsaved { width: 320px; max-width: 90%; }
+#unsaved p { margin: 8px 0 16px; }
+#confirm-save { background: #245c48; color: white; }
 @media (prefers-color-scheme: dark) {
     .mark, textarea + .hint, #copy + #status { color: #97dcbb; }
 }

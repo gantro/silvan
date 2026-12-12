@@ -152,6 +152,8 @@ Edit the multilingual draft in **Field notes**, then choose **Send to preview**.
 
 Use **File → Open** or drop a UTF-8 note onto **Field notes**. **Save** writes the current path or prompts for an untitled note. **Save As** chooses a destination. The shortcuts are Ctrl+O, Ctrl+S and Ctrl+Shift+S on Windows and Linux, or Command with the same keys on macOS. Focus **File** and press Down to open the menu. Escape returns to **File**. Canceling or encountering a read or write error preserves the current note. The reading copy stays interactive during file selection and updates when you choose **Send to preview**.
 
+The initial sample is clean. Edit the draft to see **Unsaved**. Undo with Ctrl+Z and redo with Ctrl+Y or Ctrl+Shift+Z, or use Command+Z and Shift+Command+Z on macOS. Returning to the saved text clears **Unsaved**. Closing the editor, opening another note or dropping a file onto a changed draft offers **Save**, **Discard** and **Cancel**. Escape cancels. If the draft changes while saving, the editor stays open with the newer edits. [Undo and redo](../docs/input.md#undo-and-redo) · [Per-window close requests](../docs/input.md#deferring-a-window-close)
+
 ```sh
 cargo run --locked -p silvan --example editor_preview
 cargo run --locked -p silvan --example editor_preview --features hot-reload -- --watch examples/editor_preview/workspace.css

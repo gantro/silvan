@@ -106,6 +106,7 @@ impl<M: Send + 'static> WindowHandle<M> {
     pub fn pick_file(&self, dialog: FileDialog, suggested: Option<std::path::PathBuf>) -> bool {
         self.command(Command::Pick(dialog, suggested))
     }
+    /// Close directly, including after a deferred native close request.
     pub fn close(&self) -> bool {
         self.command(Command::Close)
     }
@@ -173,6 +174,7 @@ struct Pane<'a, M: Send + 'static> {
     changed: bool,
     occluded: bool,
     picking: bool,
+    close_request: Option<Box<dyn FnMut() -> M + 'a>>,
 }
 impl<M: Send + 'static> Drop for Pane<'_, M> {
     fn drop(&mut self) {
@@ -322,6 +324,22 @@ impl<'a, M: Send + 'static> InputWindows<'a, M> {
     pub fn set_external_textures(&mut self, textures: ExternalTextures) {
         self.app.textures = textures
     }
+    /// Route native close requests for one window to its ordinary message handler.
+    /// Returning Close accepts the request. Any other action keeps the window open.
+    pub fn on_close_requested(
+        &mut self,
+        handle: &WindowHandle<M>,
+        message: impl FnMut() -> M + 'a,
+    ) -> Result<(), String> {
+        let pane = self
+            .app
+            .panes
+            .iter_mut()
+            .find(|pane| Arc::ptr_eq(&pane.handle.open, &handle.open))
+            .ok_or("window belongs to a different event loop")?;
+        pane.close_request = Some(Box::new(message));
+        Ok(())
+    }
     pub fn add(
         &mut self,
         title: &str,
@@ -379,6 +397,7 @@ impl<'a, M: Send + 'static> InputWindows<'a, M> {
             frames: Default::default(),
             occluded: false,
             picking: false,
+            close_request: None,
             changed: false,
             #[cfg(feature = "accessibility")]
             adapter: None,
@@ -559,6 +578,13 @@ impl<M: Send + 'static> Desktop<'_, M> {
         #[cfg(feature = "accessibility")]
         if let Some(a) = &mut p.adapter {
             a.process_event(w, event);
+        }
+        if matches!(event, WindowEvent::CloseRequested)
+            && let Some(request) = &mut p.close_request
+        {
+            let message = request();
+            let action = p.notify(InputWindowEvent::Message(message))?;
+            return p.apply(action);
         }
         let action = match &mut p.content {
             Content::Input(_, _) if let Some(file) = FileSelection::from_window_event(event) => {

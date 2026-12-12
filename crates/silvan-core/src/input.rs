@@ -3,7 +3,7 @@ use crate::{
     Document, EventData, Interaction, LayoutTree, Modifiers, NodeId, Pointer, PointerPhase,
 };
 use silvan_schema::{Color, DisplayList, PaintCommand, Rect, TextRenderMode};
-use silvan_text::editor::Editor;
+use silvan_text::editor::{Edit, Editor};
 use std::collections::HashMap;
 #[cfg(feature = "accessibility")]
 mod accessibility;
@@ -179,6 +179,32 @@ impl<'a> InputView<'a> {
     pub fn editor(&self, id: NodeId) -> Option<&Editor> {
         self.editors.get(&id)
     }
+    /// Start a new undo group without dropping any edits.
+    pub fn end_typing(&mut self, id: NodeId) {
+        if let Some(editor) = self.editors.get_mut(&id) {
+            editor.end_typing();
+        }
+    }
+    /// Discard both history directions, even when a newly loaded document
+    /// has the same text as the previous one.
+    pub fn clear_history(&mut self, id: NodeId) {
+        if let Some(editor) = self.editors.get_mut(&id) {
+            editor.clear_history();
+        }
+    }
+    pub fn undo(&mut self, id: NodeId) -> Result<bool, String> {
+        self.history_command(id, Edit::Undo)
+    }
+    pub fn redo(&mut self, id: NodeId) -> Result<bool, String> {
+        self.history_command(id, Edit::Redo)
+    }
+    fn history_command(&mut self, id: NodeId, edit: Edit<'_>) -> Result<bool, String> {
+        if !self.editors.contains_key(&id) || !self.focusable(id) || !self.edit(id, edit) {
+            return Ok(false);
+        }
+        self.refresh()?;
+        Ok(true)
+    }
     pub fn accepts_ime(&self) -> bool {
         self.focused()
             .is_some_and(|id| self.editors.contains_key(&id) && self.attr(id, "readonly").is_none())
@@ -207,7 +233,7 @@ impl<'a> InputView<'a> {
             && editor.selection() == selection
             && editor.selected_text() == request.text
         {
-            self.edit(id, |editor| editor.replace(""));
+            self.edit(id, Edit::Replace(""));
             self.refresh()?;
         }
         Ok(())
@@ -370,6 +396,7 @@ impl<'a> InputView<'a> {
             self.layout.popup = None;
         }
         if let Some(old) = self.state.focused.take() {
+            self.end_typing(old);
             self.cancel_composition(old);
             if let Some(e) = self.editors.get(&old) {
                 let value = e.value().to_owned();
@@ -808,32 +835,32 @@ impl<'a> InputView<'a> {
                 .dispatch(id, "compositionend", EventData::Value(String::new()));
         }
     }
-    fn edit(&mut self, id: NodeId, operation: impl FnOnce(&mut Editor)) {
+    fn edit(&mut self, id: NodeId, edit: Edit<'_>) -> bool {
         if self.attr(id, "readonly").is_some() {
-            return;
+            return false;
         }
-        let mut next = self.editors[&id].clone();
-        operation(&mut next);
-        let value = next.value().to_owned();
-        if self
+        let max = self
             .attr(id, "maxlength")
-            .and_then(|s| s.parse::<usize>().ok())
-            .is_some_and(|max| {
-                value.encode_utf16().count() > max
-                    && value.encode_utf16().count()
-                        >= self.editors[&id].value().encode_utf16().count()
-            })
-        {
-            return;
+            .and_then(|s| s.parse::<usize>().ok());
+        let editor = self.editors.get_mut(&id).unwrap();
+        let previous = max.map(|limit| (limit, editor.value().encode_utf16().count()));
+        if !editor.apply(edit, |value| {
+            if let Some((limit, old)) = previous {
+                let len = value.encode_utf16().count();
+                if len > limit && len >= old {
+                    return false;
+                }
+            }
+            self.document
+                .dispatch(id, "beforeinput", EventData::Value(value.to_owned()))
+        }) {
+            return false;
         }
-        if !self
-            .document
-            .dispatch(id, "beforeinput", EventData::Value(value.clone()))
-        {
-            return;
-        }
-        self.editors.insert(id, next);
+        let value = editor.value().to_owned();
+        self.caret_hint = None;
+        self.reveal_caret |= self.focused() == Some(id);
         self.set_value(id, value, false);
+        true
     }
     fn field_text(&self, id: NodeId, text: &str) -> String {
         let mut text = text.replace("\r\n", "\n").replace('\r', "\n");
@@ -844,7 +871,7 @@ impl<'a> InputView<'a> {
     }
     fn insert(&mut self, id: NodeId, text: &str) {
         let text = self.field_text(id, text);
-        self.edit(id, |e| e.replace(&text));
+        self.edit(id, Edit::Replace(&text));
     }
     /// Apply a logical input event and flush its signal writes. True requests a new frame.
     pub fn handle(&mut self, event: InputEvent) -> Result<bool, String> {

@@ -14,6 +14,8 @@ use smoke::{Check, Notice, Role};
 use std::{cell::Cell, rc::Rc, sync::mpsc::Sender};
 
 enum Message {
+    CloseRequested,
+    Decision(files::Choice),
     FileCommand(FileDialog),
     FileFinished(files::Finished),
     Revision {
@@ -25,12 +27,12 @@ enum Message {
 }
 
 fn editor(preview: WindowHandle<Message>, note: &files::Note) -> View {
-    let draft = note.draft.clone();
+    let draft = note.draft.text.clone();
     let initial = draft.clone();
-    let saved = note.saved.clone();
+    let saved = note.draft.saved.clone();
     let pending = note.pending.clone();
     let current = draft.clone();
-    let status = note.status.clone();
+    let status = note.draft.clone();
     let edited = draft.clone();
     let mut number = 0;
     html_file!(
@@ -38,12 +40,12 @@ fn editor(preview: WindowHandle<Message>, note: &files::Note) -> View {
         initial = move || initial.get(),
         file_disabled = move || pending.get().busy(),
         save_disabled = move || saved.get().as_ref() == Some(&current.get()),
-        file_status = move || status.get(),
-        edit = move |event| edited.set(event.value().unwrap_or_default().to_owned()),
+        file_status = move || status.status_label(),
+        edit = move |event| edited.set(event.value().unwrap_or_default().into()),
         publish = move |_| {
             number += 1;
             let number = number;
-            let text = draft.get();
+            let text = draft.get().to_string();
             let preview = preview.clone();
             std::thread::spawn(move || {
                 let words = text.split_whitespace().count();
@@ -114,7 +116,12 @@ fn window_event(
             return Err("worker result reached the editor".into());
         }
         InputWindowEvent::File(_) => {}
-        InputWindowEvent::Message(Message::FileCommand(_) | Message::FileFinished(_)) => {
+        InputWindowEvent::Message(
+            Message::FileCommand(_)
+            | Message::FileFinished(_)
+            | Message::CloseRequested
+            | Message::Decision(_),
+        ) => {
             return Err("file command reached the preview".into());
         }
         InputWindowEvent::ThemeChanged => {
@@ -221,6 +228,10 @@ fn main() -> silvan::Result<()> {
                     files::bind_commands(view, move |command| {
                         owner.send(Message::FileCommand(command));
                     });
+                    let owner = handle.clone();
+                    files::bind_confirmation(view, move |choice| {
+                        owner.send(Message::Decision(choice));
+                    });
                     bound = true;
                     return window_event(event, Role::Editor, view, handle, &print, &observer);
                 }
@@ -231,33 +242,44 @@ fn main() -> silvan::Result<()> {
                     note.request(dialog)
                 }
                 InputWindowEvent::Message(Message::FileCommand(_)) => None,
+                InputWindowEvent::Message(Message::CloseRequested) => note.close(),
+                InputWindowEvent::Message(Message::Decision(choice)) => {
+                    if view.modal() != view.document.find_id(view.root, "unsaved") {
+                        return Ok(WindowAction::Keep);
+                    }
+                    view.close_modal()?;
+                    note.resolve(choice)
+                }
                 InputWindowEvent::File(mut selection) => {
                     if view.modal().is_some() {
                         selection.path = None;
                     }
                     note.selected(selection)
                 }
-                InputWindowEvent::Message(Message::FileFinished(result)) => {
-                    note.finish(result);
-                    return Ok(WindowAction::Refresh);
-                }
+                InputWindowEvent::Message(Message::FileFinished(result)) => note.finish(result),
                 _ => return window_event(event, Role::Editor, view, handle, &print, &observer),
             };
+            let Some(task) = task else {
+                return Ok(WindowAction::Keep);
+            };
+            task.update_view(view)?;
             match task {
-                Some(files::FileTask::Pick(dialog, suggested)) => {
+                files::FileTask::Close => return Ok(WindowAction::Close),
+                files::FileTask::Pick(dialog, suggested) => {
                     handle.pick_file(dialog, suggested);
                 }
-                Some(files::FileTask::Work(job)) => {
+                files::FileTask::Work(job) => {
                     let owner = handle.clone();
                     std::thread::spawn(move || {
                         owner.send(Message::FileFinished(job.run()));
                     });
                 }
-                None => {}
+                _ => {}
             }
             Ok(WindowAction::Refresh)
         },
     )?;
+    windows.on_close_requested(&editor, || Message::CloseRequested)?;
     if let Some(first) = first {
         std::thread::scope(|s| -> silvan::Result<()> {
             let monitor = s.spawn(move || {

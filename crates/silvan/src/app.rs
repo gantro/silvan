@@ -239,6 +239,17 @@ impl<'a, M: Send + 'static> Windows<'a, M> {
         }
         Ok(handle)
     }
+    /// Opt one window into receiving native close requests as application messages.
+    /// Return `WindowAction::Close` to accept, `Keep` to cancel or `Refresh` to
+    /// show a confirmation. A later `WindowHandle::close` bypasses the request.
+    /// Windows without a handler close immediately.
+    pub fn on_close_requested(
+        &mut self,
+        handle: &crate::WindowHandle<M>,
+        message: impl FnMut() -> M + 'a,
+    ) -> crate::Result<()> {
+        Ok(self.native.on_close_requested(handle, message)?)
+    }
     #[cfg(feature = "canvas")]
     pub fn set_external_textures(&mut self, textures: crate::canvas::ExternalTextures) {
         self.native.set_external_textures(textures);

@@ -37,6 +37,14 @@ Changing a field to `type="text"` deliberately reveals its committed value. A ch
 
 **Masking provides display privacy only.** The application can read the original value through `InputView::editor(id)`, the document and input events. Keep secrets out of labels, placeholders, previews and logs. Try the synthetic **Demo password** in the input gallery.
 
+### Undo and redo
+
+Editable text fields and textareas keep independent histories. Use Ctrl+Z to undo and Ctrl+Y or Ctrl+Shift+Z to redo on Windows and Linux. On macOS use Command+Z and Shift+Command+Z. Adjacent typing forms one edit. Moving the selection, changing focus or calling `view.end_typing(id)` ends the group. Paste, successful cut, deletion and each IME commit are individual edits.
+
+Use `view.undo(id)?` or `view.redo(id)?` for application commands. They return whether an edit was accepted. Query `view.editor(id)` for `can_undo()` and `can_redo()`. Undo restores the original anchor and caret, including reversed selections. Redo restores the resulting caret. Both follow the normal `beforeinput` and `input` path. Canceling an edit or composing without a commit preserves redo. An accepted change starts a new branch.
+
+History stores changed UTF-8 ranges and selection endpoints under a 1 MiB budget per editor. Oldest edits expire first. A single change larger than the budget applies and clears the history. Password fields never record edits. Mirroring the same text through a signal retains history. Replacing the value externally, switching password protection and unmounting reset it. Call `view.clear_history(id)` on a successful file load, even if the new file contains identical text.
+
 ## Events and values
 
 Bind callbacks with `on:input`, `on:change`, `on:beforeinput`, `on:focus`, `on:blur`, `on:keydown`, `on:keyup`, pointer and composition events, and dialog `on:cancel` and `on:close`. The existing `on:click` API takes a `ClickEvent`. Use `Document::listen` for capture listeners or a cancelable click handler. Events travel down the ancestor path in capture order and back up through bubbling. Call `stop_propagation()` to stop delivery to further nodes and `prevent_default()` to veto a default action.
@@ -71,13 +79,23 @@ A button with `command="show-popover"` and `commandfor="file-menu"` opens the el
 
 The popup is positioned in logical pixels at the visible opener. It can open above the opener and shift inside the viewport. Pointer hit testing and accessibility use its displayed bounds. Opening moves focus into the panel. In a menu, Up and Down cycle through enabled commands and Home and End jump to the first and last. Enter or Space activates one command. Escape restores the opener. Tab leaves a menu or moves between controls in a general popup. An outside press dismisses the panel. A menu item can use `disabled` or a reactive `aria-disabled="true"`. AccessKit exposes the menu name, focused item, disabled state and opener's expansion state.
 
+### Deferring a window close
+
+By default a native close request closes that window immediately. To decide in the application, register a message factory after opening the window and before running the event loop.
+
+```rust
+windows.on_close_requested(&editor, || Message::CloseRequested)?;
+```
+
+Handle `InputWindowEvent::Message(Message::CloseRequested)` on the UI thread. Return `WindowAction::Close` to accept, `Keep` to cancel or `Refresh` after opening a confirmation dialog. While the window stays open, further requests can arrive. Reuse the active confirmation. A later handler can return `Close`, or a worker can call `handle.close()` to close directly. Other windows retain their own behavior. See the [editor and preview](../examples/editor_preview/main.rs).
+
 ### Window-owned file selection
 
 Call `handle.pick_file(FileDialog::Open, None)` to open a picker. Use `FileDialog::Save` or `FileDialog::SaveAs` for a destination and pass an optional suggested path. The host allows one outstanding picker per window. A worker waits for completion while the event loop continues serving the other windows. The originating window receives `InputWindowEvent::File(FileSelection { dialog, path })`. A single-file drop delivers the same Open event. A dismissed picker supplies `None`. Closing the owner retires its address and discards subsequent completions.
 
 Windows, macOS and X11 deliver native drops through Winit. On Wayland, use the Open picker. Winit 0.30 does not deliver file-drop events on that backend.
 
-The editor uses the current path for Save and asks for a destination for the first Save or any Save As. Its file worker reads UTF-8, retains the first line-ending convention and stages writes in the destination directory. A successful read or write updates the active path. Errors appear in the editor with the affected path. [Editor file commands](../examples/editor_preview/files.rs)
+The editor uses the current path for Save and asks for a destination for the first Save or any Save As. Its file worker reads UTF-8, retains the first line-ending convention and stages writes in the destination directory. A successful read or write updates the active path. Errors appear in the editor with the affected path. A dirty draft requires a decision before closing, opening or accepting a file drop. A save resumes that action only if the saved revision is still current. Canceling the picker or encountering a file error leaves the draft intact. [Editor file commands](../examples/editor_preview/files.rs)
 
 ### Native input and accessibility checks
 

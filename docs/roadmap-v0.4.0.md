@@ -8,7 +8,7 @@ The first two milestones address accidental disclosure and lost work. The third 
 
 **Implemented on 12 December 2026.** At the reviewed revision, `<input type="password">` displayed plain text and sent the complete value to AccessKit. The [password control](input.md#password-fields) now masks text before shaping, exposes a protected field with masked runs and blocks copy and cut.
 
-The [shared editor](../crates/silvan-text/src/editor.rs) maps each bullet to its source grapheme. The owning application retains the real value. Switching protection starts a fresh editor and carries over only the selection when the value is unchanged. There is no undo history yet. Milestone 2 must keep password edits out of history and preserve this boundary on type changes.
+The [shared editor](../crates/silvan-text/src/editor.rs) maps each bullet to its source grapheme. The owning application retains the real value. Switching protection starts a fresh editor and carries over only the selection when the value is unchanged. Password edits remain excluded from milestone 2 history.
 
 **Verified on Windows.** [Integration tests](../tests/input/password.rs) cover typing, paste, selection, deletion, IME commit and cancellation with combining marks and emoji. They inspect glyphs, accessible values, names, descendant runs and clipboard requests across focus, remount and type changes. Offscreen rendering matched literal bullets pixel for pixel at 1× and 2×. [Windows UI Automation](../tests/input_uia.ps1) verified the protected role and masked edits alongside an ordinary text field in the [input gallery](../examples/input_gallery/main.rs). Physical IME and screen-reader checks on other desktops remain open. Masking provides display privacy only.
 
@@ -16,19 +16,17 @@ The [shared editor](../crates/silvan-text/src/editor.rs) maps each bullet to its
 
 ### Let the application defer a window close
 
-[Winit closes immediately](../crates/silvan-winit/src/windows.rs) on an OS close request. The [file example](../examples/editor_preview/files.rs) protects changes made during a read, but Open or a drop can replace edits already present when the read began.
+**Implemented on 12 December 2026.** [Per-window close requests](input.md#deferring-a-window-close) let an application accept, cancel or defer a native close using its existing message handler. Closing remains immediate by default. The [editor](../examples/editor_preview/main.rs) opts in and uses the same **Save / Discard / Cancel** dialog for close, Open and file drops.
 
-Offer an opt-in, per-window close request that an application can accept, cancel or defer. Keep immediate close as the default. Use one **Save / Discard / Cancel** dialog in the example for a dirty draft on close, Open and drop. Keep file policy in the example.
+The [file example](../examples/editor_preview/files.rs) compares text to the saved content for the dirty indicator. It also checks the identity of the revision sent to a picker or worker. A change while saving stops the pending action, even if undo later restores the same text. Discard permits a replacement read without clearing the draft until that read succeeds.
 
-**Acceptance.** Repeated close requests show one dialog. Only a successful save of the current draft or an explicit discard permits the pending action. Picker cancellation, I/O failure or edits during a save preserve the draft and return focus. The preview stays responsive. Extend the [native picker tests](../tests/editor_files_uia.ps1) and exercise both window close orders.
+**Verified on Windows.** The [native picker tests](../tests/editor_files_uia.ps1) exercised repeated close requests, Cancel, Discard before Open, canceled Save with focus restoration and a successful save before closing. The preview remained interactive. Both [native smoke orders](../examples/editor_preview/smoke.rs) passed. The example tests cover dropped files, failed I/O, late edits and resuming a deferred action once.
 
 ### Make an accidental edit reversible
 
-The [editor](../crates/silvan-text/src/editor.rs) has selection and composition state but no edit history. Sending Ctrl+Z after inserting a character in the Windows probe left it in place.
+**Implemented on 12 December 2026.** [Undo and redo](input.md#undo-and-redo) restore text and selection through the ordinary input event path. The [history](../crates/silvan-text/src/editor/history.rs) retains changed ranges under a 1 MiB budget per editor. Consecutive typing forms one edit. Paste, cut and each IME commit are separate units.
 
-Add undo and redo commands for editable text controls, including Ctrl+Z/Ctrl+Y on Windows, Ctrl+Z/Ctrl+Shift+Z on Linux and Command+Z/Shift+Command+Z on macOS. Store changes and selection endpoints under a byte limit. Group consecutive typing and treat paste, cut and each IME commit as separate units.
-
-**Acceptance.** Undo restores text, selection and caret visibility. Returning to the saved content clears the dirty indicator. Canceled `beforeinput` and IME preedit create no entries and preserve redo. A new edit clears redo. Mirroring the edit through a signal retains history, while opening a different file or unmounting clears it.
+**Verified.** [Control tests](../tests/input/history.rs) cover both redo shortcuts, directed selections, caret visibility, signal mirroring, unmount, canceled `beforeinput`, IME preedit and invalidating redo on a new edit. The example tests verify that undoing to the saved content clears **Unsaved** and that loading another file with identical text resets both history directions. Native Linux and macOS shortcut and window checks remain open.
 
 ## 3. Keep typing and navigation responsive in long notes
 

@@ -43,10 +43,19 @@ function Open-Menu($App, $Window) {
     $file.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
     Wait-For $App { Find-Control $Window 'File' ([System.Windows.Automation.ControlType]::Menu) } 'named File menu'
 }
-function Start-Picker($App, $Window, $Command) {
+function Resolve-Changes($App, $Window, $Choice) {
+    $dialog = Wait-For $App { Find-Control $Window 'Unsaved changes' } 'unsaved changes dialog'
+    if (Find-Control $Window 'Draft') { throw 'Draft is accessible behind the confirmation' }
+    Invoke-Element (Find-Control $dialog $Choice ([System.Windows.Automation.ControlType]::Button))
+}
+function Start-Picker($App, $Window, $Command, [switch]$DiscardChanges) {
     Write-Host "Selecting $Command from the editor File menu"
     $menu = Open-Menu $App $Window
     Invoke-Element (Wait-For $App { Find-Control $menu $Command ([System.Windows.Automation.ControlType]::MenuItem) } $Command)
+    if ($DiscardChanges) { Resolve-Changes $App $Window 'Discard' }
+    Wait-Picker $App $Window $Command
+}
+function Wait-Picker($App, $Window, $Command) {
     $owner = [IntPtr]::new($Window.Current.NativeWindowHandle)
     $hwnd = Wait-For $App {
         $w = [SilvanDialogWindow]::Owned($owner, $Command)
@@ -155,7 +164,18 @@ try {
         }
         if ([IO.File]::ReadAllText($copy) -cne $edited) { throw 'The chosen file differs from the edited UTF-8 draft.' }
         $value.SetValue('temporary unsaved text')
-        Choose-File $demo (Start-Picker $demo $editor 'Open') $copy
+        Wait-For $demo { $value.Current.Value -ceq 'temporary unsaved text' } 'dirty draft' | Out-Null
+        $owner = [IntPtr]::new($editor.Current.NativeWindowHandle)
+        [SilvanDialogWindow]::Close($owner)
+        [SilvanDialogWindow]::Close($owner)
+        Wait-For $demo { Find-Control $editor 'Unsaved changes' } 'one close confirmation' | Out-Null
+        Invoke-Element (Find-Control $preview 'Change type size')
+        Wait-For $demo { $status.Current.BoundingRectangle.Y -eq $normalY } 'preview during confirmation' | Out-Null
+        Resolve-Changes $demo $editor 'Cancel'
+        $field = Wait-For $demo { Find-Control $editor 'Draft' ([System.Windows.Automation.ControlType]::Edit) } 'draft after canceling close'
+        $value = $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        if ($value.Current.Value -cne 'temporary unsaved text') { throw 'Cancel lost the draft' }
+        Choose-File $demo (Start-Picker $demo $editor 'Open' -DiscardChanges) $copy
         Write-Host 'Reopening the edited copy'
         Wait-For $demo { $value.Current.Value -ceq $edited } 'reopened text' | Out-Null
         $picker = Start-Picker $demo $editor 'Open'
@@ -166,8 +186,41 @@ try {
         [SilvanDialogWindow]::Close($late)
         Wait-For $demo { ![SilvanDialogWindow]::IsWindowVisible($late) } 'dismissed late picker' | Out-Null
         Invoke-Element (Find-Control $preview 'Change type size')
-        Wait-For $demo { $status.Current.BoundingRectangle.Y -eq $normalY } 'preview redraw after late dismissal' | Out-Null
+        Wait-For $demo { $status.Current.BoundingRectangle.Y -gt $normalY } 'preview redraw after late dismissal' | Out-Null
         Write-Output 'Verified owned Open, Save and Save As, UTF-8 round trip, cancellation, accessible File menu, late dismissal and surviving preview.'
+    }
+    Invoke-UiaExample $Executable {
+        param($demo)
+        $editor = Wait-For $demo { Find-Window $demo 'Field notes' } 'editor'
+        $preview = Wait-For $demo { Find-Window $demo 'Reading copy' } 'preview'
+        $owner = [IntPtr]::new($editor.Current.NativeWindowHandle)
+        $other = [IntPtr]::new($preview.Current.NativeWindowHandle)
+        [SilvanDialogWindow]::Close($other)
+        Wait-For $demo { ![SilvanDialogWindow]::IsWindowVisible($other) } 'preview to close first' | Out-Null
+        $field = Wait-For $demo { Find-Control $editor 'Draft' ([System.Windows.Automation.ControlType]::Edit) } 'draft'
+        $value = $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        $value.SetValue('unsaved')
+        Wait-For $demo { $value.Current.Value -ceq 'unsaved' } 'edited scratch note' | Out-Null
+        [SilvanDialogWindow]::Close($owner)
+        Resolve-Changes $demo $editor 'Save'
+        $picker = Wait-Picker $demo $editor 'Save'
+        [SilvanDialogWindow]::Close([IntPtr]::new($picker.Current.NativeWindowHandle))
+        Wait-For $demo {
+            $draft = Find-Control $editor 'Draft' ([System.Windows.Automation.ControlType]::Edit)
+            $draft -and $draft.Current.HasKeyboardFocus -and
+                $draft.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq 'unsaved'
+        } 'focus and draft after canceling the deferred save' | Out-Null
+        Choose-File $demo (Start-Picker $demo $editor 'Open' -DiscardChanges) $source
+        $field = Wait-For $demo { Find-Control $editor 'Draft' ([System.Windows.Automation.ControlType]::Edit) } 'opened draft'
+        $value = $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        Wait-For $demo { $value.Current.Value -ceq $original } 'named note' | Out-Null
+        $value.SetValue($edited)
+        Wait-For $demo { $value.Current.Value -ceq $edited } 'final edit' | Out-Null
+        [SilvanDialogWindow]::Close($owner)
+        Resolve-Changes $demo $editor 'Save'
+        if (!$demo.WaitForExit(15000) -or $demo.ExitCode -ne 0) { throw 'Save failed to close the editor' }
+        if ([IO.File]::ReadAllText($source) -cne $edited) { throw 'Close lost the final edit' }
+        Write-Output 'Verified preview-first shutdown, canceled deferred save and successful save before close.'
     }
 } finally {
     foreach ($path in @($source, $copy)) { if ([IO.File]::Exists($path)) { [IO.File]::Delete($path) } }

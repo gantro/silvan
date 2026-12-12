@@ -2,6 +2,9 @@
 use std::{borrow::Cow, ops::Range};
 use unicode_segmentation::UnicodeSegmentation;
 
+mod history;
+pub use history::Edit;
+
 const MASK: &str = "•";
 
 pub fn stops(text: &str) -> impl DoubleEndedIterator<Item = usize> + '_ {
@@ -52,6 +55,7 @@ pub struct Editor {
     anchor: usize,
     caret: usize,
     composition: Option<(String, Option<(usize, usize)>)>,
+    history: Option<Box<history::History>>,
 }
 
 impl Editor {
@@ -63,6 +67,7 @@ impl Editor {
             anchor: end,
             caret: end,
             composition: None,
+            history: None,
         }
     }
     /// A single-line password editor. Only the application-facing editing API
@@ -118,19 +123,13 @@ impl Editor {
         &self.value[self.selection()]
     }
     pub fn select(&mut self, anchor: usize, caret: usize) {
+        self.end_typing();
         self.cancel_preedit();
         self.anchor = floor(&self.value, anchor);
         self.caret = floor(&self.value, caret);
     }
     pub fn replace(&mut self, text: &str) {
-        let selection = self.selection();
-        let end = selection.start + text.len();
-        self.value.replace_range(selection, text);
-        self.caret = stops(&self.value)
-            .find(|&i| i >= end)
-            .unwrap_or(self.value.len());
-        self.anchor = self.caret;
-        self.cancel_preedit();
+        self.apply(Edit::Replace(text), |_| true);
     }
     pub fn move_to(&mut self, motion: Motion, extend: bool) {
         use Motion::*;
@@ -168,19 +167,10 @@ impl Editor {
         self.select(if extend { self.anchor } else { at }, at);
     }
     pub fn delete(&mut self, backwards: bool) {
-        if self.selection().is_empty() {
-            self.move_to(
-                if backwards {
-                    Motion::Left
-                } else {
-                    Motion::Right
-                },
-                true,
-            );
-        }
-        self.replace("");
+        self.apply(Edit::Delete { backwards }, |_| true);
     }
     pub fn preedit(&mut self, text: String, cursor: Option<(usize, usize)>) {
+        self.end_typing();
         self.composition = (!text.is_empty()).then_some((text, cursor));
     }
     pub fn composing(&self) -> bool {
