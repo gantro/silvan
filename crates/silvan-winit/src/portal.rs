@@ -13,6 +13,24 @@ const SETTINGS: &str = "org.freedesktop.portal.Settings";
 const APPEARANCE: &str = "org.freedesktop.appearance";
 const COLOR_SCHEME: &str = "color-scheme";
 
+pub(super) fn overlay_scrollbars() -> Option<bool> {
+    let connection = Builder::session()
+        .ok()?
+        .method_timeout(Duration::from_millis(200))
+        .build()
+        .ok()?;
+    let settings = Proxy::new(&connection, PORTAL, PATH, SETTINGS).ok()?;
+    let values: HashMap<String, HashMap<String, OwnedValue>> = settings
+        .call("ReadAll", &(vec!["org.gnome.desktop.interface"],))
+        .ok()?;
+    bool::try_from(
+        values
+            .get("org.gnome.desktop.interface")?
+            .get("overlay-scrolling")?,
+    )
+    .ok()
+}
+
 fn scheme(value: &OwnedValue) -> Option<ColorScheme> {
     match u32::try_from(value).ok()? {
         1 => Some(ColorScheme::Dark),

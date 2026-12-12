@@ -45,8 +45,9 @@ fn align(v: Option<&str>) -> AlignItems {
 }
 fn overflow(v: Option<&str>) -> Overflow {
     match v {
-        Some("hidden") => Overflow::Hidden,
-        Some("auto" | "scroll") => Overflow::Scroll,
+        Some("clip") => Overflow::Clip,
+        Some("hidden" | "auto") => Overflow::Hidden,
+        Some("scroll") => Overflow::Scroll,
         _ => Overflow::Visible,
     }
 }
@@ -152,12 +153,5 @@ pub(crate) fn box_style(s: &ComputedStyle) -> Style {
     };
     style.overflow.x = overflow(s.word(P::OverflowX));
     style.overflow.y = overflow(s.word(P::OverflowY));
-    // CSS computes visible to auto when the other axis establishes a scroll container.
-    if style.overflow.x == Overflow::Visible && style.overflow.y != Overflow::Visible {
-        style.overflow.x = Overflow::Scroll;
-    }
-    if style.overflow.y == Overflow::Visible && style.overflow.x != Overflow::Visible {
-        style.overflow.y = Overflow::Scroll;
-    }
     style
 }

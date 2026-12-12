@@ -43,32 +43,72 @@ fn rounded_coverage(q:Quad)->f32 {
     return clamp(0.5-d/max(fwidth(d),0.0001),0.,1.);
 }
 
-// Stops and layer texels both hold premultiplied linear-light colors.
-fn paint(q:Quad)->vec4<f32>{
-    if q.gradient.w < 0. {
-        let shadow=rounded_distance(q.local-q.center,q.gradient.xy,q.gradient.z);
-        let box_edge=rounded_distance(q.local-q.uv,q.gradient.xy,q.gradient.z);
-        let width=max(max(fwidth(shadow)*0.5,0.0001),-1.-q.gradient.w);
-        let alpha=(1.-smoothstep(-width,width,shadow))*clamp(0.5+box_edge/max(fwidth(box_edge),0.0001),0.,1.);
-        return vec4(q.color.rgb*q.color.a,q.color.a)*alpha;
+// Standard normal CDF (Abramowitz and Stegun 26.2.17).
+fn normal_cdf(z: f32) -> f32 {
+    let t=1./(1.+0.2316419*abs(z));
+    let tail=0.39894228*exp(-0.5*z*z)*t*(0.31938153+t*(-0.35656378+t*(1.78147794+t*(-1.82125598+t*1.33027443))));
+    return select(tail,1.-tail,z>=0.);
+}
+fn gaussian_span(center: f32, half_width: f32, sigma: f32) -> f32 {
+    return normal_cdf((half_width-center)/sigma)-normal_cdf((-half_width-center)/sigma);
+}
+// Integrate horizontal slices of a circular cap in standard deviations.
+// Beyond four sigma the omitted mass is below one RGBA8 alpha level.
+fn blurred_cap(p:vec2<f32>, half_size:vec2<f32>, radius:f32, sigma:f32) -> f32 {
+    let base=half_size.y-radius;
+    let lo=max(-4.,(base-p.y)/sigma);
+    let hi=min(4.,(half_size.y-p.y)/sigma);
+    if hi<=lo {return 0.;}
+    let step=(hi-lo)/16.;
+    var sum=0.;
+    for(var i=0;i<16;i++) {
+        let z=lo+(f32(i)+0.5)*step;
+        let dy=p.y+z*sigma-base;
+        let half_width=half_size.x-radius+sqrt(max(0.,radius*radius-dy*dy));
+        sum+=exp(-0.5*z*z)*gaussian_span(p.x,half_width,sigma);
     }
+    return sum*step*0.39894228;
+}
+fn blurred_box(p:vec2<f32>,half_size:vec2<f32>,radius:f32,sigma:f32) -> f32 {
+    let horizontal=gaussian_span(p.x,half_size.x,sigma);
+    if radius==0. || abs(p.x)<half_size.x-radius-4.*sigma || abs(p.y)<half_size.y-radius-4.*sigma {
+        return horizontal*gaussian_span(p.y,half_size.y,sigma);
+    }
+    let middle=horizontal*gaussian_span(p.y,half_size.y-radius,sigma);
+    return middle+blurred_cap(p,half_size,radius,sigma)+blurred_cap(vec2(p.x,-p.y),half_size,radius,sigma);
+}
+
+fn gradient_color(t: f32) -> vec4<f32> {
+    let count=i32(textureDimensions(brush_texture).x);
+    var lo=0; var hi=count;
+    // Upper bound gives coincident stops a sharp edge.
+    while lo<hi {
+        let mid=(lo+hi)/2;
+        if textureLoad(brush_texture,vec2(mid,1),0).x<=t {lo=mid+1;}else{hi=mid;}
+    }
+    if lo==0 {return textureLoad(brush_texture,vec2(0,0),0);}
+    if lo==count{return textureLoad(brush_texture,vec2(count-1,0),0);}
+    let a=textureLoad(brush_texture,vec2(lo-1,1),0).x;
+    let b=textureLoad(brush_texture,vec2(lo,1),0).x;
+    return mix(textureLoad(brush_texture,vec2(lo-1,0),0),textureLoad(brush_texture,vec2(lo,0),0),(t-a)/(b-a));
+}
+fn paint(q:Quad)->vec4<f32>{
     if q.gradient.w==3.{return textureLoad(brush_texture,vec2<i32>(q.position.xy),0)*rounded_coverage(q);}
     if q.gradient.w==4.{return vec4(q.color.rgb*q.color.a,q.color.a)*(1.-rounded_coverage(q));}
     if q.gradient.w==2.{return textureLoad(brush_texture,vec2<i32>(q.position.xy),0)*q.color.a;}
-    if q.gradient.w==1.{
-        let t=dot(q.local,q.gradient.xy)+q.gradient.z;
-        let count=i32(textureDimensions(brush_texture).x);
-        var lo=0; var hi=count;
-        // Upper bound gives coincident stops a sharp edge.
-        while lo<hi {
-            let mid=(lo+hi)/2;
-            if textureLoad(brush_texture,vec2(mid,1),0).x<=t {lo=mid+1;}else{hi=mid;}
-        }
-        if lo==0 {return textureLoad(brush_texture,vec2(0,0),0);}
-        if lo==count{return textureLoad(brush_texture,vec2(count-1,0),0);}
-        let a=textureLoad(brush_texture,vec2(lo-1,1),0).x;
-        let b=textureLoad(brush_texture,vec2(lo,1),0).x;
-        return mix(textureLoad(brush_texture,vec2(lo-1,0),0),textureLoad(brush_texture,vec2(lo,0),0),(t-a)/(b-a));
+    var coords=q.local;
+    if q.gradient.w==6. || q.gradient.w==7. {
+        coords=fract(q.uv)*q.color.xy;
+        if any(coords>=vec2<f32>(1.)){return vec4(0.);}
+        if q.gradient.w==6.{return vec4(1.);}
+    }
+    if q.gradient.w==1. || q.gradient.w==5. || q.gradient.w==7.{
+        let t=dot(coords,q.gradient.xy)+q.gradient.z;
+        let c = gradient_color(t);
+        if q.gradient.w==1. || c.a==0. {return c;}
+        let rgb = c.rgb/c.a;
+        let linear = select(pow((rgb+0.055)/1.055, vec3<f32>(2.4)),rgb/12.92,rgb<=vec3<f32>(0.04045));
+        return vec4(linear*c.a,c.a);
     }
     return vec4(q.color.rgb*q.color.a,q.color.a);
 }
@@ -78,11 +118,24 @@ fn paint(q:Quad)->vec4<f32>{
 }
 fn sampled_image(q:Quad)->vec4<f32>{
     let size=vec2<i32>(textureDimensions(image));
-    let pixel=clamp(vec2<i32>(q.uv*vec2<f32>(size)),vec2(0),size-vec2(1));
+    let uv=select(q.uv,fract(q.uv)*q.color.xy,q.gradient.w==6.);
+    let pixel=clamp(vec2<i32>(uv*vec2<f32>(size)),vec2(0),size-vec2(1));
     return textureLoad(image,pixel,0);
 }
 @fragment fn premultiplied_fragment(q:Quad)->@location(0) vec4<f32>{return sampled_image(q)*paint(q);}
 @fragment fn fragment(q:Quad)->@location(0) vec4<f32>{
     let c=sampled_image(q);
     return vec4(c.rgb*c.a,c.a)*paint(q);
+}
+
+@fragment fn shadow_fragment(q:Quad)->@location(0) vec4<f32>{
+    let shadow=rounded_distance(q.local-q.center,q.gradient.xy,q.gradient.z);
+    let box_edge=rounded_distance(q.local-q.uv,q.gradient.xy,q.gradient.z);
+    var coverage=clamp(0.5-shadow/max(fwidth(shadow),0.0001),0.,1.);
+    let blur=q.gradient.w;
+    if blur>0. {
+        coverage=blurred_box(q.local-q.center,q.gradient.xy,q.gradient.z,blur*0.5);
+    }
+    let alpha=coverage*clamp(0.5+box_edge/max(fwidth(box_edge),0.0001),0.,1.);
+    return vec4(q.color.rgb*q.color.a,q.color.a)*alpha;
 }

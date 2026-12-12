@@ -16,6 +16,7 @@ fn bounds(r: Rect, s: f64) -> accesskit::Rect {
 /// AccessKit nodes and synthetic text runs share a per-window ID namespace.
 #[derive(Default)]
 pub(super) struct SemanticIds {
+    scale: std::cell::Cell<Option<f64>>,
     next: u64,
     nodes: HashMap<NodeId, (Aid, Vec<Aid>)>,
 }
@@ -125,6 +126,7 @@ impl InputView<'_> {
     }
     /// A complete AccessKit update in physical window coordinates.
     pub fn accessibility_tree(&self, scale: f64) -> TreeUpdate {
+        self.semantics.scale.set(Some(scale));
         let root = Aid(0);
         let mut nodes = vec![];
         let child = self.modal().unwrap_or(self.root);
@@ -285,6 +287,23 @@ impl InputView<'_> {
         if self.focusable(id) {
             n.add_action(Action::Focus);
             n.add_action(Action::ScrollIntoView);
+        }
+        if let (Some(limit), Some(offset)) =
+            (self.layout.scroll_limit(id), self.layout.scroll_offset(id))
+        {
+            if limit[0] > 0. {
+                n.set_scroll_x_min(0.);
+                n.set_scroll_x_max(f64::from(limit[0]) * scale);
+                n.set_scroll_x(f64::from(offset[0]) * scale);
+            }
+            if limit[1] > 0. {
+                n.set_scroll_y_min(0.);
+                n.set_scroll_y_max(f64::from(limit[1]) * scale);
+                n.set_scroll_y(f64::from(offset[1]) * scale);
+            }
+            if limit.iter().any(|&n| n > 0.) {
+                n.add_action(Action::SetScrollOffset);
+            }
         }
         if self.modal() == Some(id) {
             n.set_modal();
@@ -534,6 +553,18 @@ impl InputView<'_> {
             self.select(select, id);
             self.refresh()?;
             return Ok(true);
+        }
+        if let (Action::SetScrollOffset, Some(ActionData::SetScrollOffset(point))) =
+            (request.action, &request.data)
+        {
+            let scale = self.semantics.scale.get().unwrap_or(1.);
+            let changed = self
+                .layout
+                .scroll_to(id, [(point.x / scale) as f32, (point.y / scale) as f32]);
+            if changed {
+                self.refresh()?;
+            }
+            return Ok(changed);
         }
         if !self.focusable(id) {
             return Ok(false);

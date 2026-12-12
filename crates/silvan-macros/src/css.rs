@@ -30,7 +30,24 @@ fn value(v: &Value) -> TokenStream {
             let bits = radians.to_bits();
             quote!(Value::Gradient{radians:f32::from_bits(#bits),stops:vec![#(#stops),*]})
         }
+        Value::GradientWithCurrentColor { radians, stops } => {
+            let stops = stops.iter().map(|s| {
+                let offset = s.offset;
+                let color = match s.color {
+                    Some(c) => {
+                        let rgba = c.0;
+                        quote!(Some(Rgba([#(#rgba),*])))
+                    }
+                    None => quote!(None),
+                };
+                quote!(CssColorStop{offset:#offset,color:#color})
+            });
+            let bits = radians.to_bits();
+            quote!(Value::GradientWithCurrentColor{radians:f32::from_bits(#bits),stops:vec![#(#stops),*]})
+        }
         Value::Quoted(s) => quote!(Value::Quoted(#s.into())),
+        Value::Tokens(s) => quote!(Value::Tokens(#s.into())),
+        Value::Slash => quote!(Value::Slash),
         Value::Comma => quote!(Value::Comma),
         Value::Word(s) => quote!(Value::Word(#s.into())),
         Value::Number(n) => quote!(Value::Number(#n)),

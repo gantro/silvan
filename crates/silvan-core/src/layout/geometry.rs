@@ -7,7 +7,7 @@ use silvan_schema::{
 };
 use std::sync::Arc;
 
-fn length(v: &Value, extent: f32) -> f32 {
+pub(super) fn length(v: &Value, extent: f32) -> f32 {
     match v {
         Value::Length(n, Unit::Percent) => n * extent,
         Value::Length(n, Unit::Px) => *n,
@@ -40,9 +40,24 @@ pub(crate) fn around_center(m: Affine, r: Rect) -> Affine {
     let center = kurbo_rect(r).center().to_vec2();
     Affine::translate(center) * m * Affine::translate(-center)
 }
-pub(super) fn gradient(style: &ComputedStyle, r: Rect) -> Option<LinearGradient> {
-    let Value::Gradient { radians, stops } = style.get(&Property::BackgroundImage)? else {
-        return None;
+pub(super) fn gradient(
+    style: &ComputedStyle,
+    r: Rect,
+    current: silvan_schema::Color,
+) -> Option<LinearGradient> {
+    let (radians, stops) = match style.get(&Property::BackgroundImage)? {
+        Value::Gradient { radians, stops } => (radians, stops.clone()),
+        Value::GradientWithCurrentColor { radians, stops } => (
+            radians,
+            stops
+                .iter()
+                .map(|s| silvan_schema::canvas::ColorStop {
+                    offset: s.offset,
+                    color: s.color.unwrap_or(current),
+                })
+                .collect(),
+        ),
+        _ => return None,
     };
     let (dx, cos) = radians.sin_cos();
     let dy = -cos;
@@ -51,9 +66,10 @@ pub(super) fn gradient(style: &ComputedStyle, r: Rect) -> Option<LinearGradient>
     LinearGradient::new(
         [x - dx * len, y - dy * len],
         [x + dx * len, y + dy * len],
-        stops.clone(),
+        stops,
     )
     .ok()
+    .map(LinearGradient::with_srgb_interpolation)
 }
 fn kurbo_rect(r: Rect) -> kurbo::Rect {
     kurbo::Rect::from_origin_size(

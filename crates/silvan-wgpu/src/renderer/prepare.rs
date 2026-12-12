@@ -232,6 +232,7 @@ impl Renderer {
             .iter()
             .map(|s| (s.offset.to_bits(), s.color.0))
             .collect();
+        let key = (g.srgb_interpolation(), key);
         let binding = if let Some(b) = self.gradients.get(&key) {
             b.clone()
         } else {
@@ -241,7 +242,11 @@ impl Renderer {
                 .stops()
                 .iter()
                 .map(|s| {
-                    let [r, g, b, a] = linear(s.color);
+                    let [r, g, b, a] = if g.srgb_interpolation() {
+                        s.color.0.map(|n| f32::from(n) / 255.)
+                    } else {
+                        linear(s.color)
+                    };
                     [r * a, g * a, b * a, a]
                 })
                 .collect();
@@ -271,7 +276,7 @@ impl Renderer {
         let [x, y, z] = g.projection();
         Ok(Brush {
             color: [1.; 4],
-            gradient: [x, y, z, 1.],
+            gradient: [x, y, z, if g.srgb_interpolation() { 5. } else { 1. }],
             binding: BrushBinding::Gradient(binding),
         })
     }
@@ -317,6 +322,26 @@ impl Renderer {
             plan.emit(local, b, self.path_sample(&layer.outline)?, &brush)?;
         }
         Ok(())
+    }
+    fn image_sample(&mut self, image: &Arc<silvan_schema::Image>) -> Result<Sample, RenderError> {
+        self.validate_size(image.size())?;
+        // The weak handle keeps this address unique for the cache entry's lifetime.
+        let (_, b) = self
+            .images
+            .entry(Arc::as_ptr(image) as usize)
+            .or_insert_with(|| {
+                (
+                    Arc::downgrade(image),
+                    upload(
+                        &self.device,
+                        &self.queue,
+                        &self.texture_layout,
+                        image.size(),
+                        image.pixels(),
+                    ),
+                )
+            });
+        Ok(Sample::new(Kind::Image, b.clone()))
     }
     fn white_sample(&self) -> Sample {
         Sample::new(Kind::Image, self.white.clone())
@@ -456,14 +481,30 @@ impl Renderer {
                         );
                     }
                     let bounds = Rect::new(
-                        rect.x + x - blur,
-                        rect.y + y - blur,
-                        rect.width + 2. * blur,
-                        rect.height + 2. * blur,
+                        rect.x + x - 2. * blur,
+                        rect.y + y - 2. * blur,
+                        rect.width + 4. * blur,
+                        rect.height + 4. * blur,
                     );
                     let mut brush = Brush::solid(*color);
-                    brush.gradient = [rect.width * 0.5, rect.height * 0.5, *radius, -1. - blur];
-                    let mut sample = self.white_sample();
+                    brush.gradient = [rect.width * 0.5, rect.height * 0.5, *radius, *blur];
+                    if ctx
+                        .clip
+                        .is_some_and(|clip| clip.intersect(ctx.bounds(bounds)).is_empty())
+                    {
+                        continue;
+                    }
+                    self.shadow.get_or_insert_with(|| {
+                        quad_pipeline(
+                            &self.device,
+                            &self.layout,
+                            &self.shader,
+                            self.format,
+                            "vertex",
+                            "shadow_fragment",
+                        )
+                    });
+                    let mut sample = Sample::new(Kind::Shadow, self.white.clone());
                     sample.uv = [
                         rect.x + rect.width * 0.5,
                         rect.y + rect.height * 0.5,
@@ -513,6 +554,41 @@ impl Renderer {
                         &Brush::solid(Color([255; 4])),
                     )?;
                 }
+                PaintCommand::Background {
+                    area,
+                    tile,
+                    period,
+                    source,
+                } => {
+                    if area.is_empty()
+                        || tile.is_empty()
+                        || period.iter().any(|n| !n.is_finite() || *n <= 0.)
+                    {
+                        continue;
+                    }
+                    let (mut sample, mut brush) = match source {
+                        silvan_schema::BackgroundSource::Image(image) => {
+                            let mut brush = Brush::solid(Color([255; 4]));
+                            brush.gradient[3] = 6.;
+                            (self.image_sample(image)?, brush)
+                        }
+                        silvan_schema::BackgroundSource::Gradient(gradient) => {
+                            let mut brush = self.brush(&Paint::Linear(gradient.clone()))?;
+                            brush.gradient[0] *= tile.width;
+                            brush.gradient[1] *= tile.height;
+                            brush.gradient[3] = 7.;
+                            (self.white_sample(), brush)
+                        }
+                    };
+                    sample.uv = [
+                        (area.x - tile.x) / period[0],
+                        (area.y - tile.y) / period[1],
+                        area.width / period[0],
+                        area.height / period[1],
+                    ];
+                    brush.color = [period[0] / tile.width, period[1] / tile.height, 1., 1.];
+                    plan.emit(ctx, *area, sample, &brush)?;
+                }
                 PaintCommand::DrawImage(rect, image) => {
                     if rect.is_empty()
                         || ctx
@@ -521,27 +597,10 @@ impl Renderer {
                     {
                         continue;
                     }
-                    self.validate_size(image.size())?;
-                    // The weak handle keeps this address unique for the cache entry's lifetime.
-                    let (_, b) = self
-                        .images
-                        .entry(Arc::as_ptr(image) as usize)
-                        .or_insert_with(|| {
-                            (
-                                Arc::downgrade(image),
-                                upload(
-                                    &self.device,
-                                    &self.queue,
-                                    &self.texture_layout,
-                                    image.size(),
-                                    image.pixels(),
-                                ),
-                            )
-                        });
                     plan.emit(
                         ctx,
                         *rect,
-                        Sample::new(Kind::Image, b.clone()),
+                        self.image_sample(image)?,
                         &Brush::solid(Color([255; 4])),
                     )?;
                 }

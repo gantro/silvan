@@ -451,6 +451,11 @@ impl<'a> Cascade<'a> {
                         .collect()
                 });
             for (k, v) in expanded {
+                let v = if k == Property::Color && v.word() == Some("currentcolor") {
+                    Value::Word("inherit".into())
+                } else {
+                    v
+                };
                 #[cfg(any(feature = "animations", feature = "canvas"))]
                 if k == Property::Color {
                     inherits_color = matches!(v.word(), Some("inherit" | "unset"));
@@ -471,6 +476,25 @@ impl<'a> Cascade<'a> {
                         values.insert(k, v);
                     }
                 }
+            }
+        }
+        // CSS Overflow 3 computes each axis against the specified value of the other.
+        let overflow = [Property::OverflowX, Property::OverflowY]
+            .map(|p| values.get(&p).and_then(Value::word).unwrap_or("visible"));
+        let scrollable = overflow.map(|v| !matches!(v, "visible" | "clip"));
+        let computed = overflow.map(|v| match v {
+            "visible" => Some("auto"),
+            "clip" => Some("hidden"),
+            _ => None,
+        });
+        for (i, p) in [Property::OverflowX, Property::OverflowY]
+            .into_iter()
+            .enumerate()
+        {
+            if scrollable[1 - i]
+                && let Some(word) = computed[i]
+            {
+                values.insert(p, Value::Word(word.into()));
             }
         }
         let mut font_size = 16.;

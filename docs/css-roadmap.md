@@ -2,7 +2,7 @@
 
 **Goal.** A developer should be able to style a dialog, toolbar, form, document, or data grid using ordinary CSS. For every supported declaration, the contract covers the values it accepts, what it computes and inherits, and what appears on screen. A missing feature can produce a diagnostic. An accepted declaration that silently changes meaning is a higher priority to fix.
 
-**Baseline.** Silvan v0.3.0 at `062d792` recognizes 63 named properties, including shorthands, plus custom properties. Its standards review rates `box-sizing`, `flex-direction`, `flex-wrap`, `flex-grow`, `flex-shrink`, and `opacity` as aligned within the supported layout model. Preserve those behaviors, including compositing overlapping descendants once for group opacity. The milestones below are proposals. Priority reflects the needs of desktop components, existing workarounds, visible differences, and implementation cost. [Current coverage](web-standards-support.md#css-properties) · [CSS contract](css-support.md) · [Property registry](../crates/silvan-schema/src/css.rs)
+**Baseline.** Silvan v0.3.0 at `062d792` recognizes 63 named properties, including shorthands, plus custom properties. Its standards review rates `box-sizing`, `flex-direction`, `flex-wrap`, `flex-grow`, `flex-shrink`, and `opacity` as aligned within the supported layout model. Preserve those behaviors, including compositing overlapping descendants once for group opacity. This is the pre-P0 baseline. P1 and P2 remain proposals. Priority reflects the needs of desktop components, existing workarounds, visible differences, and implementation cost. [Current coverage](web-standards-support.md#css-properties) · [CSS contract](css-support.md) · [Property registry](../crates/silvan-schema/src/css.rs)
 
 | Order | Deliverable | Acceptance example |
 | --- | --- | --- |
@@ -13,6 +13,8 @@
 P0 and P1 define the proposed minimum. Deliver each row below as a separately testable change. P2 can ship incrementally after its dependencies. Update the current support table when an implementation passes its fixtures.
 
 ## P0 · Make existing declarations predictable
+
+The six items below are implemented. The [support contract](css-support.md#p0-verification-and-migration) records their verified behavior, fixtures, migrations and remaining deviations. The table preserves the original acceptance criteria.
 
 | Work in delivery order | Target behavior and acceptance |
 | --- | --- |

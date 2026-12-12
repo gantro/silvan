@@ -87,6 +87,7 @@ pub struct InputView<'a> {
     mode: TextRenderMode,
     state: Interaction,
     capture: Option<Capture>,
+    scrollbar_drag: Option<(Pointer, NodeId, usize, f32)>,
     space_down: Option<NodeId>,
     dialogs: Vec<(NodeId, Option<NodeId>)>,
     popup: Option<NodeId>,
@@ -119,6 +120,7 @@ impl<'a> InputView<'a> {
             mode,
             state: Interaction::default(),
             capture: None,
+            scrollbar_drag: None,
             space_down: None,
             dialogs: vec![],
             popup: None,
@@ -160,7 +162,9 @@ impl<'a> InputView<'a> {
         self.state.focused
     }
     pub fn captured(&self) -> Option<NodeId> {
-        self.capture.map(|c| c.target)
+        self.capture
+            .map(|c| c.target)
+            .or_else(|| self.scrollbar_drag.map(|(_, id, _, _)| id))
     }
     pub fn modal(&self) -> Option<NodeId> {
         self.dialogs.last().map(|p| p.0)
@@ -426,7 +430,7 @@ impl<'a> InputView<'a> {
             if self.focused().is_some_and(|id| !self.focusable(id)) {
                 self.focus(None);
             }
-            if self.capture.is_some_and(|c| !self.eligible(c.target)) {
+            if self.captured().is_some_and(|id| !self.eligible(id)) {
                 self.cancel_capture();
             }
             if self.state.hovered.is_some_and(|id| !self.eligible(id)) {

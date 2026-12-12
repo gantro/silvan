@@ -1,8 +1,17 @@
 //! Portable stylesheet instructions shared by host compilation and the retained runtime.
 use crate::Color;
 pub use crate::canvas::ColorStop;
-mod paint;
 use cssparser::{Delimiter, ParseError, Parser, ParserInput, Token};
+mod background;
+mod paint;
+mod variables;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CssColorStop {
+    pub offset: f32,
+    /// None resolves to the element's used text color at paint time.
+    pub color: Option<Color>,
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct Stylesheet {
@@ -63,14 +72,26 @@ pub struct Declaration {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Image(String),
-    Gradient { radians: f32, stops: Vec<ColorStop> },
-    Calc { percent: f32, px: f32 },
+    Gradient {
+        radians: f32,
+        stops: Vec<ColorStop>,
+    },
+    GradientWithCurrentColor {
+        radians: f32,
+        stops: Vec<CssColorStop>,
+    },
+    Calc {
+        percent: f32,
+        px: f32,
+    },
     Translate(Box<[Value; 2]>),
     Scale([f32; 2]),
     Rotate(f32),
     Angle(f32),
     Quoted(String),
     Comma,
+    Slash,
+    Tokens(String),
     Word(String),
     Number(f32),
     Time(std::time::Duration),
@@ -136,6 +157,11 @@ pub enum Property {
     Background,
     BackgroundColor,
     BackgroundImage,
+    BackgroundSize,
+    BackgroundPosition,
+    BackgroundRepeat,
+    BackgroundOrigin,
+    BackgroundClip,
     Transform,
     BorderRadius,
     BoxShadow,
@@ -206,6 +232,11 @@ impl Property {
             "color" => Self::Color,
             "opacity" => Self::Opacity,
             "transition" => Self::Transition,
+            "background-size" => Self::BackgroundSize,
+            "background-position" => Self::BackgroundPosition,
+            "background-repeat" => Self::BackgroundRepeat,
+            "background-origin" => Self::BackgroundOrigin,
+            "background-clip" => Self::BackgroundClip,
             "background-image" => Self::BackgroundImage,
             "border-radius" => Self::BorderRadius,
             "box-shadow" => Self::BoxShadow,
@@ -296,6 +327,16 @@ impl Value {
             None
         }
     }
+    pub fn is_color(&self) -> bool {
+        self.word() == Some("currentcolor") || self.color().is_some()
+    }
+    pub fn used_color(&self, current: Color) -> Option<Color> {
+        if self.word() == Some("currentcolor") {
+            Some(current)
+        } else {
+            self.color()
+        }
+    }
     pub fn color(&self) -> Option<Color> {
         if let Self::Color(c) = self {
             return Some(*c);
@@ -323,7 +364,15 @@ impl Property {
             Gap => vec![RowGap, ColumnGap],
             Overflow => vec![OverflowX, OverflowY],
             Flex => vec![FlexGrow, FlexShrink, FlexBasis],
-            Background => vec![BackgroundColor, BackgroundImage],
+            Background => vec![
+                BackgroundColor,
+                BackgroundImage,
+                BackgroundSize,
+                BackgroundPosition,
+                BackgroundRepeat,
+                BackgroundOrigin,
+                BackgroundClip,
+            ],
             Border => vec![BorderWidth, BorderStyle, BorderColor],
             other => vec![other.clone()],
         }
@@ -343,8 +392,18 @@ impl Property {
             }
             PaddingTop | PaddingRight | PaddingBottom | PaddingLeft | RowGap | ColumnGap
             | FontSize => v.length(false),
+            BackgroundOrigin | BackgroundClip => background::is_box(v),
+            BackgroundSize | BackgroundPosition | BackgroundRepeat => {
+                matches!(v, Value::List(_)) || (*self == BackgroundSize && one_of("cover contain"))
+            }
             BackgroundImage => {
-                one_of("none") || matches!(v, Value::Image(_) | Value::Gradient { .. })
+                one_of("none")
+                    || matches!(
+                        v,
+                        Value::Image(_)
+                            | Value::Gradient { .. }
+                            | Value::GradientWithCurrentColor { .. }
+                    )
             }
             Transform => {
                 one_of("none")
@@ -364,7 +423,7 @@ impl Property {
             JustifyContent => one_of(
                 "start end flex-start flex-end center space-between space-around space-evenly",
             ),
-            OverflowX | OverflowY => one_of("visible hidden auto scroll"),
+            OverflowX | OverflowY => one_of("visible hidden clip auto scroll"),
             Opacity => matches!(v, Value::Number(_) | Value::Length(_, Unit::Percent)),
             BoxShadow => one_of("none") || v.outer_shadow().is_some(),
             Transition => {
@@ -372,7 +431,7 @@ impl Property {
                     || matches!(v, Value::List(parts) if
                 parts.split(|v| *v == Value::Comma).all(valid_transition))
             }
-            Color | BackgroundColor | BorderColor => v.color().is_some(),
+            Color | BackgroundColor | BorderColor => v.is_color(),
             BorderStyle => one_of("solid none"),
             TextAlign => one_of("left right center start end"),
             WhiteSpace => one_of("normal nowrap"),
@@ -398,6 +457,17 @@ impl Property {
     /// Expand only after variable substitution, so shorthands participate per longhand.
     pub fn expand(&self, values: &[Value]) -> Option<Vec<(Property, Value)>> {
         use Property::*;
+        if values.iter().any(|v| matches!(v, Value::Tokens(_))) {
+            let mut tokens = String::new();
+            for v in values {
+                let Value::Tokens(raw) = v else { return None };
+                tokens.push_str("/**/");
+                tokens.push_str(raw);
+            }
+            let mut input = ParserInput::new(&tokens);
+            let parsed = Parser::new(&mut input).parse_entirely(self::values).ok()?;
+            return self.expand(&parsed);
+        }
         let props = self.longhands();
         let wide = matches!(values,[v] if matches!(v.word(),Some("inherit"|"initial"|"unset")));
         let zero = Value::Number(0.);
@@ -421,11 +491,10 @@ impl Property {
                     }
                     vec![Value::List(names)]
                 }
-                Background => match values {
-                    [v] if v.color().is_some() => vec![v.clone(), Value::Word("none".into())],
-                    [v] => vec![Value::Color(crate::Color([0; 4])), v.clone()],
-                    _ => return None,
-                },
+                Background => background::shorthand(values)?,
+                BackgroundSize => vec![background::size(values)?],
+                BackgroundPosition => vec![background::position(values)?],
+                BackgroundRepeat => vec![background::repeat(values)?],
                 Transform if !matches!(values,[v] if v.word()==Some("none")) => {
                     vec![Value::List(values.to_vec())]
                 }
@@ -452,16 +521,15 @@ impl Property {
                     [v] if v.word() == Some("auto") => {
                         vec![Value::Number(1.), Value::Number(1.), v.clone()]
                     }
-                    [g] if g.number().is_some() => vec![
-                        g.clone(),
-                        Value::Number(1.),
-                        Value::Length(0., Unit::Percent),
-                    ],
-                    [g, s] if s.number().is_some() => {
-                        vec![g.clone(), s.clone(), Value::Length(0., Unit::Percent)]
+                    [g] if g.number().is_some() => vec![g.clone(), Value::Number(1.), zero],
+                    [basis] => vec![Value::Number(1.), Value::Number(1.), basis.clone()],
+                    [g, s] if g.number().is_some() && s.number().is_some() => {
+                        vec![g.clone(), s.clone(), zero]
                     }
-                    [g, b] => vec![g.clone(), Value::Number(1.), b.clone()],
-                    [g, s, b] => vec![g.clone(), s.clone(), b.clone()],
+                    [g, b] if g.number().is_some() => vec![g.clone(), Value::Number(1.), b.clone()],
+                    [b, g] => vec![g.clone(), Value::Number(1.), b.clone()],
+                    [g, s, b] if g.number().is_some() => vec![g.clone(), s.clone(), b.clone()],
+                    [b, g, s] => vec![g.clone(), s.clone(), b.clone()],
                     _ => return None,
                 },
                 Border => {
@@ -488,11 +556,7 @@ impl Property {
             }
         };
         let result: Vec<_> = props.into_iter().zip(parts).collect();
-        (wide
-            || result.iter().all(|(p, v)| {
-                p.accepts(v) || (*p == BorderColor && v.word() == Some("currentcolor"))
-            }))
-        .then_some(result)
+        (wide || result.iter().all(|(p, v)| p.accepts(v))).then_some(result)
     }
 }
 
@@ -552,16 +616,21 @@ fn values<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Value>, CssError<'i>> {
             })?,
             Token::Dimension { value, unit, .. }
                 if value.is_finite()
-                    && matches!(unit.to_ascii_lowercase().as_str(), "deg" | "turn" | "rad") =>
+                    && matches!(
+                        unit.to_ascii_lowercase().as_str(),
+                        "deg" | "turn" | "rad" | "grad"
+                    ) =>
             {
                 Value::Angle(match unit.to_ascii_lowercase().as_str() {
                     "deg" => value.to_radians(),
+                    "grad" => value * std::f32::consts::PI / 200.,
                     "turn" => value * std::f32::consts::TAU,
                     _ => value,
                 })
             }
             Token::QuotedString(s) => Value::Quoted(s.to_string()),
             Token::Comma => Value::Comma,
+            Token::Delim('/') => Value::Slash,
             Token::Ident(w) => Value::Word(w.to_ascii_lowercase()),
             Token::Number { value, .. } if value.is_finite() => Value::Number(value),
             Token::Percentage { unit_value, .. } if unit_value.is_finite() => {
@@ -594,18 +663,6 @@ fn values<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Value>, CssError<'i>> {
             Token::Hash(s) | Token::IDHash(s) => Value::Color(
                 hex(&s).ok_or_else(|| p.new_custom_error(format!("invalid color #{s}")))?,
             ),
-            Token::Function(f) if f.eq_ignore_ascii_case("var") => p.parse_nested_block(|p| {
-                let name = p.expect_ident_cloned()?.to_string();
-                if !name.starts_with("--") || name.len() < 3 {
-                    return Err(p.new_custom_error("expected custom property name"));
-                }
-                let fallback = if p.try_parse(|p| p.expect_comma()).is_ok() {
-                    Some(values(p)?)
-                } else {
-                    None
-                };
-                Ok(Value::Var(name, fallback))
-            })?,
             t => return Err(p.new_custom_error(format!("unsupported value {t:?}"))),
         };
         result.push(v);
@@ -625,7 +682,23 @@ pub fn parse_declarations<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Declaration>
             .ok_or_else(|| loc.new_custom_error(format!("unsupported property {name}")))?;
         p.expect_colon()?;
         let decl = p.parse_until_before(Delimiter::Semicolon, |p| {
-            let value = values(p)?;
+            let state = p.state();
+            let custom = matches!(prop, Property::Custom(_));
+            let value = if custom {
+                variables::custom(p)?
+            } else {
+                match values(p) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        p.reset(&state);
+                        let pending = variables::segments(p, true)?;
+                        if !pending.iter().any(|v| matches!(v, Value::Var(..))) {
+                            return Err(error);
+                        }
+                        pending
+                    }
+                }
+            };
             let important = p.try_parse(cssparser::parse_important).is_ok();
             if !matches!(prop, Property::Custom(_))
                 && !value.iter().any(|v| matches!(v, Value::Var(..)))

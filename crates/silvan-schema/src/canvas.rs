@@ -14,10 +14,11 @@ pub struct ColorStop {
     pub offset: f32,
     pub color: Color,
 }
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct GradientData {
     projection: [f32; 3],
     stops: Vec<ColorStop>,
+    srgb_interpolation: bool,
 }
 /// A clamped linear gradient in the local coordinate system of its draw.
 #[derive(Clone, Debug)]
@@ -51,7 +52,19 @@ impl LinearGradient {
         {
             return Err("a gradient needs at least two ordered stops in [0, 1]");
         }
-        Ok(Self(Arc::new(GradientData { projection, stops })))
+        Ok(Self(Arc::new(GradientData {
+            projection,
+            stops,
+            srgb_interpolation: false,
+        })))
+    }
+    /// Interpolate legacy CSS colors in premultiplied gamma-encoded sRGB.
+    pub fn with_srgb_interpolation(mut self) -> Self {
+        Arc::make_mut(&mut self.0).srgb_interpolation = true;
+        self
+    }
+    pub fn srgb_interpolation(&self) -> bool {
+        self.0.srgb_interpolation
     }
     pub fn stops(&self) -> &[ColorStop] {
         &self.0.stops

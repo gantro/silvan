@@ -1,5 +1,7 @@
+mod background;
 mod engine;
 pub(crate) mod geometry;
+mod scrolling;
 mod stacking;
 use crate::{
     Cascade, ComputedStyle, Document, Interaction,
@@ -17,7 +19,7 @@ use silvan_schema::{
 };
 use silvan_schema::{
     Outline,
-    canvas::{CanvasGroup, ClipShape, LinearGradient},
+    canvas::{CanvasGroup, ClipShape},
 };
 use silvan_text::FontRegistry;
 use std::collections::{HashMap, HashSet};
@@ -38,6 +40,7 @@ struct BoxNode {
     inline: Option<(String, Vec<Declaration>)>,
     offset: [f32; 2],
     limit: [f32; 2],
+    auto_bars: [bool; 2],
 }
 #[derive(Debug, Copy, Clone, PartialEq)]
 enum Item {
@@ -54,7 +57,6 @@ struct Placed {
     space: Space,
     local: Affine,
     overflow: Option<Region>,
-    gradient: Option<LinearGradient>,
 }
 #[derive(Clone, Copy)]
 pub(crate) struct AnchoredPopup {
@@ -124,6 +126,8 @@ pub struct LayoutTree<'a> {
     nodes: HashMap<NodeId, BoxNode>,
     root: Option<NodeId>,
     viewport: [f32; 2],
+    scrollbar_width: f32,
+    overlay_bars: bool,
     placed: Vec<Placed>,
     order: stacking::Order,
     pub(crate) modal: Option<NodeId>,
@@ -155,6 +159,8 @@ impl<'a> LayoutTree<'a> {
             viewport: [0.; 2],
             root: None,
             placed: vec![],
+            scrollbar_width: 0.,
+            overlay_bars: true,
             order: Default::default(),
             modal: None,
             popup: None,
@@ -191,8 +197,10 @@ impl<'a> LayoutTree<'a> {
         Rect::new(
             rect.x + b.left + p.left,
             rect.y + b.top + p.top,
-            (rect.width - b.left - b.right - p.left - p.right).max(0.),
-            (rect.height - b.top - b.bottom - p.top - p.bottom).max(0.),
+            (rect.width - layout.scrollbar_size.width - b.left - b.right - p.left - p.right)
+                .max(0.),
+            (rect.height - layout.scrollbar_size.height - b.top - b.bottom - p.top - p.bottom)
+                .max(0.),
         )
     }
     pub(crate) fn content_point(&self, id: NodeId, point: [f32; 2]) -> Option<[f32; 2]> {
@@ -254,7 +262,9 @@ impl<'a> LayoutTree<'a> {
                     geometry::mapped(b.rect, container.space.world.inverse() * b.space.world)
                 }))
             {
-                let area = container.rect;
+                let area = container
+                    .overflow
+                    .map_or(container.rect, |region| region.rect);
                 let delta = |x: f32, w: f32, a: f32, b: f32| {
                     if x < a {
                         x - a
@@ -429,19 +439,18 @@ impl<'a> LayoutTree<'a> {
         }
         let dirty = self.tree.dirty(self.canvas).unwrap();
         if dirty {
-            Counter::LayoutPasses.add(1);
-            self.tree.compute(self.canvas, viewport);
+            self.layout_scrollbars(viewport);
         }
         for node in self.nodes.values_mut() {
             let l = self.tree.layout(node.key).unwrap();
             let overflow = self.tree.style(node.key).unwrap().overflow;
             node.limit = [
-                if overflow.x == Overflow::Scroll {
+                if overflow.x.is_scroll_container() {
                     l.scroll_width()
                 } else {
                     0.
                 },
-                if overflow.y == Overflow::Scroll {
+                if overflow.y.is_scroll_container() {
                     l.scroll_height()
                 } else {
                     0.
@@ -478,6 +487,7 @@ impl<'a> LayoutTree<'a> {
             inline: None,
             offset: [0.; 2],
             limit: [0.; 2],
+            auto_bars: [false; 2],
         });
         let inline = if let Some(compiled) = dom.inline_style {
             compiled
@@ -507,6 +517,22 @@ impl<'a> LayoutTree<'a> {
             env.rem = style.font_size();
         }
         let mut geometry = box_style(&style);
+        geometry.scrollbar_width = if self.overlay_bars {
+            0.
+        } else {
+            self.scrollbar_width
+        };
+        for (i, axis) in [&mut geometry.overflow.x, &mut geometry.overflow.y]
+            .into_iter()
+            .enumerate()
+        {
+            if style.word([P::OverflowX, P::OverflowY][i].clone()) == Some("auto")
+                && node.auto_bars[i]
+                && geometry.scrollbar_width > 0.
+            {
+                *axis = Overflow::Scroll;
+            }
+        }
         self.tree.apply_calc(node.key, &style, &mut geometry);
         let active_popover = self.popup.is_some_and(|p| p.panel == id);
         if dom.attribute("popover").is_some() {
@@ -845,12 +871,12 @@ impl<'a> LayoutTree<'a> {
                 if cx { rect.x + l.border.left } else { outer.x },
                 if cy { rect.y + l.border.top } else { outer.y },
                 if cx {
-                    (rect.width - l.border.left - l.border.right).max(0.)
+                    (rect.width - l.border.left - l.border.right - l.scrollbar_size.width).max(0.)
                 } else {
                     outer.width
                 },
                 if cy {
-                    (rect.height - l.border.top - l.border.bottom).max(0.)
+                    (rect.height - l.border.top - l.border.bottom - l.scrollbar_size.height).max(0.)
                 } else {
                     outer.height
                 },
@@ -876,7 +902,6 @@ impl<'a> LayoutTree<'a> {
             region,
             space,
             overflow,
-            gradient: geometry::gradient(&node.style, rect),
         });
         let next = [rect.x - node.offset[0], rect.y - node.offset[1]];
         let containing = if style.position != tf::Position::Static {
@@ -944,7 +969,6 @@ impl<'a> LayoutTree<'a> {
                         space: space.clone(),
                         region: Region::for_style(rect, style),
                         overflow: None,
-                        gradient: geometry::gradient(style, rect),
                         glyph: None,
                         subtree_end: end,
                     });
@@ -956,7 +980,6 @@ impl<'a> LayoutTree<'a> {
                     space,
                     region: Region::new(rect, 0.),
                     overflow: None,
-                    gradient: None,
                     glyph: (!f.blank).then_some((f.run.clone(), [x, y + f.baseline])),
                     subtree_end: end,
                 });
@@ -966,6 +989,9 @@ impl<'a> LayoutTree<'a> {
     }
 
     pub fn hit_test(&self, point: [f32; 2]) -> Option<NodeId> {
+        if let Some(bar) = self.scrollbar_at(point) {
+            return Some(bar.id);
+        }
         self.order
             .indices
             .iter()
@@ -973,6 +999,17 @@ impl<'a> LayoutTree<'a> {
             .map(|&i| &self.placed[i])
             .find(|p| p.space.hit(p.region, point))
             .map(|p| p.id)
+    }
+    /// Scroll to a logical content offset, clamping each axis to its scrollable range.
+    pub fn scroll_to(&mut self, id: NodeId, offset: [f32; 2]) -> bool {
+        let Some(old) = self.scroll_offset(id) else {
+            return false;
+        };
+        let changed = self.consume(id, &mut [offset[0] - old[0], offset[1] - old[1]]);
+        if changed {
+            self.place();
+        }
+        changed
     }
     pub(crate) fn set_scroll_y(&mut self, id: NodeId, y: f32) {
         let offset = self.nodes[&id].offset[1];
@@ -1005,7 +1042,20 @@ impl<'a> LayoutTree<'a> {
                 let linear = frame.space.world.with_translation(kurbo::Vec2::ZERO);
                 let local = linear.inverse() * kurbo::Point::new(delta[0].into(), delta[1].into());
                 let mut remainder = [local.x as f32, local.y as f32];
+                let orig = remainder;
+                let allowed = [P::OverflowX, P::OverflowY]
+                    .map(|p| matches!(self.nodes[&id].style.word(p), Some("scroll" | "auto")));
+                for i in 0..2 {
+                    if !allowed[i] {
+                        remainder[i] = 0.;
+                    }
+                }
                 if self.consume(id, &mut remainder) {
+                    for i in 0..2 {
+                        if !allowed[i] {
+                            remainder[i] = orig[i];
+                        }
+                    }
                     changed = true;
                     let rest = linear * kurbo::Point::new(remainder[0].into(), remainder[1].into());
                     delta = [rest.x as f32, rest.y as f32];
@@ -1063,6 +1113,10 @@ impl<'a> LayoutTree<'a> {
                     ));
                     continue;
                 }
+                stacking::Step::Scrollbars(index) => {
+                    self.paint_scrollbars(&self.placed[index], &mut commands);
+                    continue;
+                }
                 stacking::Step::Shadow(index) => {
                     let p = &self.placed[index];
                     if let Some(shadow) = self.nodes[&p.id]
@@ -1090,22 +1144,8 @@ impl<'a> LayoutTree<'a> {
             let style = &node.style;
             let rect = p.rect;
             let start = commands.len();
-            let background = style.get(&P::BackgroundColor).and_then(Value::color);
-            #[cfg(any(feature = "animations", feature = "canvas"))]
-            let background = self.timeline.ink(p.id, P::BackgroundColor).or(background);
-            if let Some(color) = background {
-                commands.push(PaintCommand::FillRect(rect, color));
-            }
+            self.paint_background(p, &mut commands);
             let b = self.tree.layout(node.key).unwrap().border;
-            match (style.get(&P::BackgroundImage), &p.gradient) {
-                (_, Some(g)) => commands.push(PaintCommand::PaintRect(rect, g.clone().into())),
-                (Some(Value::Image(key)), _) => {
-                    if let Some(image) = self.images.get(key) {
-                        commands.push(PaintCommand::DrawImage(rect, image.clone()))
-                    }
-                }
-                _ => {}
-            }
             if b.top > 0. {
                 let c = style
                     .get(&P::BorderColor)

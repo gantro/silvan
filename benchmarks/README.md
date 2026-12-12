@@ -49,6 +49,19 @@ Cold calibration on the reference desktop measured 595 ms to first readback, 0.3
 
 Silvan retains at most four raster atlas pages totaling 4 MiB and 512 Slug geometries totaling 8 MiB per device. Prepared scenes can hold evicted bindings until their last draw. The font glyph cache holds up to 1,024 entries per face instance, including at most 8 MiB of decoded strike pixels. Retained runs own their pixels independently. Color RGBA and grayscale mask pages share the existing raster atlas budget. Raster upload bytes include all four channels for a color glyph. The gradient cache holds up to 64 stop textures, and simultaneous offscreen layer attachments have a 256 MiB budget. Mounted style/layout/paragraph data follow DOM lifetime. The virtual-list workload has ceilings of 52 live nodes and 2 MiB of additional live Rust allocations. Counters distinguish texture payload uploaded, live cache bytes, hits and evictions. The text test forces both providers to evict and reuses the previously prepared bindings to check pixel correctness.
 
+## CSS P0 reference run
+
+The final Windows DX12 run passed all release budgets on the Ryzen 5 5600X and RTX 4060. The editor and preview ran at 1.5×. The cold and warm color edits each visited 1,000 nodes, computed 999 styles, shaped zero paragraphs, ran zero layouts and presented one editor frame. The idle windows submitted zero frames. [P0 measurements and machine details](results/css-p0-windows-dx12.json)
+
+| Workload | Prior release, three launches | P0, one launch | Budget |
+| --- | ---: | ---: | ---: |
+| Static first paint | 496–650 ms | 491 ms | 1,000 ms |
+| Update style/layout p95 | 0.021–0.033 ms | 0.037 ms | 0.5 ms |
+| Update paint p95 | 0.0008–0.0012 ms | 0.0016 ms | 0.1 ms |
+| List scroll through readback p95 | 0.83–2.40 ms | 1.72 ms | 16.7 ms |
+
+An intermediate implementation compiled the Gaussian shadow into the general paint pipeline and measured 1,266 ms for first paint. The renderer now creates a dedicated shadow pipeline on first use. The static scene retained its 101 draw calls. A separate offscreen fixture verifies that repeating a one-pixel image 8,192 times costs one draw. The timings above describe individual launches with ordinary OS and driver cache behavior. [Prior release runs](results/v0.3-release-dx12.json) · [Tiling and shadow fixtures](../tests/vector_boxes.rs)
+
 ## Recorded results
 
 | Reference workload | Observed | Budget |

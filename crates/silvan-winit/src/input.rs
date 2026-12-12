@@ -102,6 +102,8 @@ impl<'a> DesktopInput<'a> {
         }
     }
     pub fn created(&mut self, window: &Window) {
+        let (width, overlay) = crate::scrollbar::metrics();
+        self.view.layout.set_scrollbar_metrics(width, overlay);
         self.modifiers = ModifiersState::empty();
         self.cursor = None;
         self.ime_focus = None;
@@ -115,7 +117,14 @@ impl<'a> DesktopInput<'a> {
         let scale = window.scale_factor();
         let logical = |p: [f64; 2]| p.map(|n| (n / scale) as f32);
         let event = match event {
-            WindowEvent::Focused(true) => InputEvent::WindowFocus,
+            WindowEvent::Focused(true) => {
+                let (width, overlay) = crate::scrollbar::metrics();
+                if self.view.layout.set_scrollbar_metrics(width, overlay) {
+                    self.view.handle(InputEvent::WindowFocus)?;
+                    return Ok(WindowAction::Refresh);
+                }
+                InputEvent::WindowFocus
+            }
             WindowEvent::Focused(false) => {
                 self.modifiers = ModifiersState::empty();
                 self.cursor = None;

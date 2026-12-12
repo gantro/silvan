@@ -64,6 +64,7 @@ impl InputView<'_> {
         false
     }
     pub(super) fn cancel_capture(&mut self) {
+        self.scrollbar_drag = None;
         if let Some(c) = self.capture.take() {
             self.custom_pointer(c.target, c.pointer, PointerPhase::Cancel, c.last);
             self.document.dispatch(
@@ -86,7 +87,40 @@ impl InputView<'_> {
         if self.capture.is_some_and(|c| c.pointer != pointer) {
             return Ok(false);
         }
+        if let Some((owner, id, axis, grab)) = self.scrollbar_drag {
+            if owner != pointer {
+                return Ok(false);
+            }
+            if phase == PointerPhase::Move {
+                self.layout.drag_scrollbar(id, axis, p, grab);
+            }
+            if matches!(phase, PointerPhase::Up | PointerPhase::Cancel) {
+                self.scrollbar_drag = None;
+            }
+            return Ok(true);
+        }
         let actual = self.hit(p);
+        if phase == PointerPhase::Down
+            && self.capture.is_none()
+            && let Some(bar) = self.layout.scrollbar_at(p)
+            && actual == Some(bar.id)
+            && let Some(local) = self.layout.local_point(bar.id, p)
+        {
+            let (start, size) = if bar.axis == 0 {
+                (bar.thumb.x, bar.thumb.width)
+            } else {
+                (bar.thumb.y, bar.thumb.height)
+            };
+            let within = local[bar.axis] - start;
+            let grab = if (0. ..=size).contains(&within) {
+                within
+            } else {
+                size * 0.5
+            };
+            self.scrollbar_drag = Some((pointer, bar.id, bar.axis, grab));
+            self.layout.drag_scrollbar(bar.id, bar.axis, p, grab);
+            return Ok(true);
+        }
         let hit = actual.and_then(|id| self.control_target(id));
         let data = EventData::Pointer {
             pointer,

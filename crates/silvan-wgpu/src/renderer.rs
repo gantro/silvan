@@ -27,6 +27,7 @@ struct Instance {
 pub(crate) enum Kind {
     Image,
     FullLayer,
+    Shadow,
     Premultiplied,
     #[cfg(feature = "raster-text")]
     Raster,
@@ -83,12 +84,17 @@ pub(crate) struct PreparedScene {
     auto_modes: Vec<(std::sync::Weak<silvan_schema::GlyphRun>, TextRenderMode)>,
 }
 
+type GradientKey = (bool, Vec<(u32, [u8; 4])>);
+
 pub(crate) struct Renderer {
     #[cfg(all(feature = "raster-text", feature = "slug"))]
     auto_slug_max_ppem: Option<f32>,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
+    shadow: Option<wgpu::RenderPipeline>,
+    shader: wgpu::ShaderModule,
+    layout: wgpu::PipelineLayout,
     #[cfg(feature = "raster-text")]
     raster_pipeline: wgpu::RenderPipeline,
     #[cfg(feature = "slug")]
@@ -103,10 +109,55 @@ pub(crate) struct Renderer {
     full_layer: wgpu::RenderPipeline,
     premultiplied: wgpu::RenderPipeline,
     images: HashMap<usize, (std::sync::Weak<silvan_schema::Image>, wgpu::BindGroup)>,
-    gradients: lru::LruCache<Vec<(u32, [u8; 4])>, wgpu::BindGroup>,
+    gradients: lru::LruCache<GradientKey, wgpu::BindGroup>,
     external: HashMap<ExternalTextureId, (crate::TextureAlpha, wgpu::BindGroup)>,
     layer_size: [u32; 2],
     layers: Vec<LayerTarget>,
+}
+
+fn quad_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    format: wgpu::TextureFormat,
+    vertex: &str,
+    fragment: &str,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("Silvan quads"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(vertex),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: size_of::<Instance>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![
+                    0 => Float32x4, 1 => Float32x4, 2 => Float32x4,
+                    3 => Float32x4, 4 => Float32x2, 5 => Float32x4
+                ],
+            })],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(fragment),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleStrip,
+            ..Default::default()
+        },
+        multisample: Default::default(),
+        depth_stencil: None,
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 pub(crate) fn adapter(
@@ -267,40 +318,8 @@ impl Renderer {
             ],
             immediate_size: 0,
         });
-        let make_pipeline = |vertex, fragment| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Silvan quads"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some(vertex),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: size_of::<Instance>() as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4,3=>Float32x4,4=>Float32x2,5=>Float32x4],
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some(fragment),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleStrip,
-                ..Default::default()
-            },
-            multisample: Default::default(),
-            depth_stencil: None,
-            multiview_mask: None,
-            cache: None,
-        })
-        };
+        let make_pipeline =
+            |vertex, fragment| quad_pipeline(&device, &layout, &shader, format, vertex, fragment);
         let pipeline = make_pipeline("vertex", "fragment");
         let premultiplied = make_pipeline("vertex", "premultiplied_fragment");
         let full_layer = make_pipeline("layer_vertex", "fragment");
@@ -346,6 +365,9 @@ impl Renderer {
             format,
             full_layer,
             premultiplied,
+            shader,
+            layout,
+            shadow: None,
             images: HashMap::new(),
             gradients: lru::LruCache::new(std::num::NonZeroUsize::new(64).unwrap()),
             layers: vec![],
@@ -492,6 +514,7 @@ impl Renderer {
                 pass.set_scissor_rect(x, y, w, h);
                 pass.set_pipeline(match batch.sample.kind {
                     Kind::Image => &self.pipeline,
+                    Kind::Shadow => self.shadow.as_ref().expect("prepared shadow pipeline"),
                     Kind::FullLayer => &self.full_layer,
                     Kind::Premultiplied => &self.premultiplied,
                     #[cfg(feature = "raster-text")]

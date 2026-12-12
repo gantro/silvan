@@ -111,6 +111,13 @@ impl Image {
     }
 }
 
+/// Source of a CSS background tile. Gradient coordinates are local to one tile.
+#[derive(Clone, Debug)]
+pub enum BackgroundSource {
+    Image(Arc<Image>),
+    Gradient(canvas::LinearGradient),
+}
+
 #[derive(Clone, Debug)]
 pub enum PaintCommand {
     DrawGlyphRun {
@@ -138,6 +145,12 @@ pub enum PaintCommand {
         color: Color,
     },
     DrawImage(Rect, Arc<Image>),
+    Background {
+        area: Rect,
+        tile: Rect,
+        period: [f32; 2],
+        source: BackgroundSource,
+    },
     PaintRect(Rect, canvas::Paint),
     PaintPath(Outline, canvas::Paint),
     DrawTexture(Rect, canvas::ExternalTextureId),

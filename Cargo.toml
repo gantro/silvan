@@ -21,6 +21,9 @@ repository = "https://github.com/gantro/silvan"
 readme = "README.md"
 
 [workspace.dependencies]
+windows-sys = "0.61.2"
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false }
 accesskit = "0.25.2"
 accesskit_winit = "0.34.3"
 arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }

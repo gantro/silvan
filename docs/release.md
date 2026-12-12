@@ -1,5 +1,7 @@
 # Building and checking a Silvan release
 
+The [P0 CSS migration notes](css-support.md#p0-verification-and-migration) cover changed background defaults, gradient and transition midpoints, flex bases, scrollbars and shadow edges.
+
 Use Rust 1.95 or newer and Python 3.12 or newer. Silvan is a library distributed as nine Cargo archives and a source kit with runnable examples. The public application dependency is `silvan`.
 
 ```sh

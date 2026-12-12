@@ -53,9 +53,12 @@ impl Sample {
         match p {
             Property::Opacity => Self::Opacity(style.opacity()),
             Property::Color => Self::Ink(style.color()),
-            Property::BackgroundColor => {
-                Self::Ink(style.get(p).and_then(Value::color).unwrap_or(Color([0; 4])))
-            }
+            Property::BackgroundColor => Self::Ink(
+                style
+                    .get(p)
+                    .and_then(|v| v.used_color(style.color()))
+                    .unwrap_or(Color([0; 4])),
+            ),
             Property::BorderColor => Self::Ink(
                 style
                     .get(p)
@@ -82,23 +85,8 @@ impl Track {
     }
 }
 
-// Interpolate premultiplied linear-light channels, then encode as schema sRGB.
+// Premultiply in sRGB for interpolation, then return a straight-alpha CSS color.
 fn mix_color(a: Color, b: Color, t: f32) -> Color {
-    let linear = |v: u8| {
-        let s = f32::from(v) / 255.;
-        if s <= 0.04045 {
-            s / 12.92
-        } else {
-            ((s + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    let encode = |l: f32| {
-        if l <= 0.0031308 {
-            12.92 * l
-        } else {
-            1.055 * l.powf(1. / 2.4) - 0.055
-        }
-    };
     let wa = f32::from(a.0[3]) * (1. - t);
     let wb = f32::from(b.0[3]) * t;
     let alpha = wa + wb;
@@ -109,7 +97,7 @@ fn mix_color(a: Color, b: Color, t: f32) -> Color {
         if i == 3 {
             alpha.round() as u8
         } else {
-            (encode((linear(a.0[i]) * wa + linear(b.0[i]) * wb) / alpha) * 255.).round() as u8
+            ((f32::from(a.0[i]) * wa + f32::from(b.0[i]) * wb) / alpha).round() as u8
         }
     }))
 }

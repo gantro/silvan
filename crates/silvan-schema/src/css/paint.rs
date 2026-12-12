@@ -1,4 +1,4 @@
-use super::{ColorStop, Unit, Value};
+use super::{CssColorStop, Unit, Value};
 
 fn angle(v: &Value) -> Option<f32> {
     match v {
@@ -10,6 +10,7 @@ fn angle(v: &Value) -> Option<f32> {
 pub(super) fn function(name: &str, args: &[Value]) -> Option<Value> {
     let zero = Value::Number(0.);
     match (name, args) {
+        ("rgb" | "rgba" | "hsl" | "hsla", _) => functional_color(name, args),
         ("linear-gradient", _) => gradient(args),
         ("rotate", [v]) => Some(Value::Rotate(angle(v)?)),
         ("scale", [v]) => Some(Value::Scale([v.number()?; 2])),
@@ -50,9 +51,9 @@ fn gradient(args: &[Value]) -> Option<Value> {
     let mut stops = Vec::new();
     for g in groups {
         let (color, offset) = match g {
-            [c] => (c.color()?, None),
-            [c, Value::Length(v, Unit::Percent)] if (0.0..=1.0).contains(v) => {
-                (c.color()?, Some(*v))
+            [c] if c.is_color() => (c.color(), None),
+            [c, Value::Length(v, Unit::Percent)] if c.is_color() && (0.0..=1.0).contains(v) => {
+                (c.color(), Some(*v))
             }
             _ => return None,
         };
@@ -75,14 +76,81 @@ fn gradient(args: &[Value]) -> Option<Value> {
             prev = i;
         }
     }
-    Some(Value::Gradient {
-        radians: direction.unwrap_or(std::f32::consts::PI),
+    let radians = direction.unwrap_or(std::f32::consts::PI);
+    if stops.iter().all(|(c, _)| c.is_some()) {
+        return Some(Value::Gradient {
+            radians,
+            stops: stops
+                .into_iter()
+                .map(|(c, t)| super::ColorStop {
+                    color: c.unwrap(),
+                    offset: t.unwrap(),
+                })
+                .collect(),
+        });
+    }
+    Some(Value::GradientWithCurrentColor {
+        radians,
         stops: stops
             .into_iter()
-            .map(|(color, offset)| ColorStop {
+            .map(|(color, offset)| CssColorStop {
                 offset: offset.unwrap(),
                 color,
             })
             .collect(),
     })
+}
+
+fn functional_color(name: &str, args: &[Value]) -> Option<Value> {
+    let legacy = args.contains(&Value::Comma);
+    let (channels, alpha) = match args {
+        [a, Value::Comma, b, Value::Comma, c] => ([a, b, c], None),
+        [a, Value::Comma, b, Value::Comma, c, Value::Comma, alpha] => ([a, b, c], Some(alpha)),
+        [a, b, c] => ([a, b, c], None),
+        [a, b, c, Value::Slash, alpha] => ([a, b, c], Some(alpha)),
+        _ => return None,
+    };
+    let fraction = |v: &Value, scale| match v {
+        Value::Number(n) => Some(n / scale),
+        Value::Length(n, Unit::Percent) => Some(*n),
+        _ => None,
+    };
+    let alpha = match alpha {
+        Some(v) => fraction(v, 1.)?,
+        None => 1.,
+    };
+    let [a, b, c] = channels;
+    let rgb = if name.starts_with("rgb") {
+        if legacy
+            && channels
+                .iter()
+                .any(|v| v.number().is_some() != a.number().is_some())
+        {
+            return None;
+        }
+        [fraction(a, 255.)?, fraction(b, 255.)?, fraction(c, 255.)?]
+    } else {
+        let hue = match a {
+            Value::Number(n) => *n,
+            Value::Angle(r) => r.to_degrees(),
+            _ => return None,
+        };
+        if legacy
+            && [b, c]
+                .iter()
+                .any(|v| !matches!(v, Value::Length(_, Unit::Percent)))
+        {
+            return None;
+        }
+        let s = fraction(b, 100.)?.max(0.);
+        let l = fraction(c, 100.)?.clamp(0., 1.);
+        let amplitude = s * l.min(1. - l);
+        [0., 8., 4.].map(|n| {
+            let k = (n + hue / 30.).rem_euclid(12.);
+            l - amplitude * (k - 3.).min(9. - k).clamp(-1., 1.)
+        })
+    };
+    Some(Value::Color(crate::Color(
+        [rgb[0], rgb[1], rgb[2], alpha].map(|n| (n.clamp(0., 1.) * 255.).round() as u8),
+    )))
 }

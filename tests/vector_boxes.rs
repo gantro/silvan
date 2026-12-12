@@ -101,7 +101,7 @@ fn css_gradients_images_rounded_borders_and_nested_opacity_reach_pixels() -> sil
     let sheet = css!(
         r#"
         main {position:relative;}
-        #tile {width:40px;height:32px;border-radius:10px;background-image:url("Tile");border:3px solid red;}
+        #tile {width:40px;height:32px;border-radius:10px;background:url("Tile") 0 0 / 100% 100% no-repeat border-box;border:3px solid red;}
         #bands {position:absolute;left:42px;top:0;width:60px;height:24px;
             background:linear-gradient(90deg,red 0%,red 50%,blue 50%,blue 100%);}
         #layer {opacity:0.5;width:30px;height:20px;}
@@ -449,7 +449,7 @@ fn moving_editor_samples_paint_pointer_ime_and_accessibility_on_one_clock() -> s
         let frame = gpu.render(width, 48 * scale, scale as f32)?;
         assert_eq!(
             pixel(&frame, width, 56 * scale, 15 * scale),
-            [188, 0, 188, 255]
+            [128, 0, 128, 255]
         );
         assert_eq!(pixel(&frame, width, 91 * scale, 15 * scale), [0; 4]);
         let tree = view.accessibility_tree(f64::from(scale));
@@ -509,9 +509,230 @@ fn moving_editor_samples_paint_pointer_ime_and_accessibility_on_one_clock() -> s
             .display_list(Color([0; 4]), TextRenderMode::Slug),
     )?;
     let p = pixel(&gpu.render(128, 48, 1.)?, 128, 48, 15);
-    assert!(p[0].abs_diff(225) <= 1 && p[2].abs_diff(137) <= 1, "{p:?}");
+    assert!(p[0].abs_diff(192) <= 1 && p[2].abs_diff(64) <= 1, "{p:?}");
     assert!(view.advance_animations_at(ms(175))?);
     assert_eq!(view.layout.bounds(edit).unwrap(), start);
     assert!(!view.advance_animations_at(ms(176))?);
+    Ok(())
+}
+
+#[test]
+fn currentcolor_repaints_gradients_borders_and_outer_shadows_after_parent_edit()
+-> silvan::Result<()> {
+    let active = signal(false);
+    let hot = active.clone();
+    let mut view = App::new()
+        .size(24, 12)
+        .font(font()?)
+        .stylesheet(css!(
+            "main {color:navy} main.hot {color:rgb(255 0 0)}
+            div {width:8px;height:6px;box-sizing:content-box;border:1px solid currentColor;
+                 background:linear-gradient(to right,currentColor,currentColor);
+                 box-shadow:12px 0 currentColor}"
+        ))
+        .mount(|| html! {<main class={move || if hot.get() {"hot"} else {""}}><div/></main>})?;
+    let mut gpu = OffscreenRenderer::new(&view.scene(Color([0; 4])))?;
+    for (state, ink) in [(false, [0, 0, 128, 255]), (true, [255, 0, 0, 255])] {
+        active.set(state);
+        view.document.flush();
+        view.refresh()?;
+        gpu.set_scene(&view.scene(Color([0; 4])))?;
+        let frame = gpu.render(24, 12, 1.)?;
+        for x in [0, 4, 16] {
+            assert_eq!(pixel(&frame, 24, x, 3), ink);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn css_gradients_sample_srgb_with_premultiplied_alpha() -> silvan::Result<()> {
+    let view = App::new()
+        .size(9, 3)
+        .font(font()?)
+        .stylesheet(css!(
+            "
+        div { width:9px;height:1px }
+        #gray { background:linear-gradient(to right, black, white) }
+        #alpha { background:linear-gradient(to right, #00f0, red) }
+        #hard { background:linear-gradient(to right, red 50%, blue 50%) }
+    "
+        ))
+        .mount(|| html! {<main><div id="gray"/><div id="alpha"/><div id="hard"/></main>})?;
+    let mut gpu = OffscreenRenderer::new(&view.scene(Color([0; 4])))?;
+    let frame = gpu.render(9, 3, 1.)?;
+    assert_eq!(pixel(&frame, 9, 4, 0), [128, 128, 128, 255]);
+    let alpha = pixel(&frame, 9, 4, 1);
+    assert!(
+        alpha[0].abs_diff(188) <= 1 && alpha[1..3] == [0, 0] && alpha[3].abs_diff(128) <= 1,
+        "{alpha:?}"
+    );
+    assert_eq!(pixel(&frame, 9, 3, 2), [255, 0, 0, 255]);
+    assert_eq!(pixel(&frame, 9, 5, 2), [0, 0, 255, 255]);
+    Ok(())
+}
+
+#[test]
+fn single_background_layer_sizes_tiles_positions_and_resets() -> silvan::Result<()> {
+    let r = [255, 0, 0, 255];
+    let g = [0, 255, 0, 255];
+    let blue = [0, 0, 255, 255];
+    let image = silvan::Image::from_rgba8(2, 1, [r, g].concat())?;
+    let view=App::new().size(20,32).font(font()?).image("Tile",std::sync::Arc::new(image))
+        .stylesheet(css!(r#"
+          div {box-sizing:content-box;position:absolute;top:0;left:0;width:10px;height:4px;border:1px solid transparent;padding:1px}
+          #natural { background-size:cover; background-position:center; background-repeat:no-repeat;
+               background-clip:content-box; background-origin:content-box; background:blue url(Tile) }
+          #single {top:8px;background:blue url(Tile) right bottom / 4px 2px no-repeat content-box}
+          #missing {top:16px;background:blue url(NoSuchAsset) content-box}
+          #contain {top:24px;background:blue url(Tile) center / contain no-repeat content-box}
+          #cover {top:24px;left:15px;width:2px;background:blue url(Tile) right / cover no-repeat content-box}
+        "#)).mount(||html!{<main><div id="natural"/><div id="single"/><div id="missing"/><div id="contain"/><div id="cover"/></main>})?;
+    let mut gpu = OffscreenRenderer::new(&view.scene(Color([0; 4])))?;
+    for scale in [1, 2] {
+        let width = 20 * scale;
+        let data = gpu.render(width, 32 * scale, scale as f32)?;
+        let at = |x, y| pixel(&data, width, x * scale, y * scale);
+        assert_eq!(at(0, 0), g); // Border box is painted, but tiling starts at the padding edge.
+        assert_eq!(at(1, 1), r);
+        assert_eq!(at(2, 1), g);
+        assert_eq!(at(1, 9), [0; 4]);
+        assert_eq!(at(2, 10), blue);
+        assert_eq!(at(8, 12), r);
+        assert_eq!(at(11, 13), g);
+        assert_eq!(at(2, 18), blue);
+        assert_eq!(at(2, 26), blue);
+        assert_eq!(at(3, 26), r);
+        assert_eq!(at(17, 26), g);
+    }
+    Ok(())
+}
+
+#[test]
+fn repeating_a_one_pixel_asset_uses_one_draw_across_the_viewport() -> silvan::Result<()> {
+    let ink = [32, 64, 128, 255];
+    let image = silvan::Image::from_rgba8(1, 1, ink.to_vec())?;
+    let view = App::new()
+        .size(128, 64)
+        .font(font()?)
+        .image("dot", std::sync::Arc::new(image))
+        .stylesheet(css!(
+            "main {width:128px;height:64px;background-image:url(dot)}"
+        ))
+        .mount(|| html! {<main/>})?;
+    let scene = view.scene(Color([0; 4]));
+    assert_eq!(
+        scene
+            .commands
+            .iter()
+            .filter(|c| matches!(c, PaintCommand::Background { .. }))
+            .count(),
+        1
+    );
+    let mut gpu = OffscreenRenderer::new(&scene)?;
+    let pixels = gpu.render(128, 64, 1.)?;
+    assert_eq!(gpu.last_frame.draw_calls, 1);
+    assert!(pixels.as_chunks::<4>().0.iter().all(|p| *p == ink));
+    Ok(())
+}
+
+#[test]
+fn axis_repeats_preserve_gaps_rescale_tiles_and_honor_edge_offsets() -> silvan::Result<()> {
+    let red = [255, 0, 0, 255];
+    let white = [255; 4];
+    let blue = [0, 0, 255, 255];
+    let tile = silvan::Image::from_rgba8(3, 1, [red, white, blue].concat())?;
+    let view = App::new()
+        .size(11, 10)
+        .font(font()?)
+        .image("tile", std::sync::Arc::new(tile))
+        .stylesheet(css!(
+            "div { width:10px; height:2px; background:black url(tile) scroll repeat-x }
+             #space { background-repeat:space no-repeat }
+             #round { width:11px; background-repeat:round no-repeat; background-size:3px 1px }
+             #edge { background-position:right 1px bottom 0; background-repeat:no-repeat }
+             #containRound { background-size:contain; background-repeat:round no-repeat }"
+        ))
+        .mount(|| html! {<main><div/><div id="space"/><div id="round"/><div id="edge"/><div id="containRound"/></main>})?;
+    let mut gpu = OffscreenRenderer::new(&view.scene(Color([0; 4])))?;
+    let frame = gpu.render(22, 20, 2.)?;
+    let at = |x, y| pixel(&frame, 22, x, y);
+    let black = [0, 0, 0, 255];
+    assert_eq!(at(6, 0), red);
+    assert_eq!(at(6, 2), black);
+    assert_eq!(at(6, 4), black);
+    assert_eq!(at(7, 4), red);
+    assert_eq!(at(17, 8), red);
+    assert_eq!(at(12, 14), red);
+    assert_eq!(at(18, 14), black);
+    assert_eq!(at(0, 19), red); // contain sets both sizes before horizontal rounding.
+    Ok(())
+}
+
+#[test]
+fn shadow_mask_matches_a_gaussian_convolution_at_two_scales() -> silvan::Result<()> {
+    // Integrate the *filled* silhouette on a 1/16 CSS pixel grid. Row-prefix
+    // sums make this independent reference inexpensive even in debug builds.
+    let w = 22usize;
+    let h = 16usize;
+    let samples = 16usize;
+    let mut peak = 0f64;
+    for (radius, blur) in [(0usize, 6usize), (6, 6), (8, 12), (4, 2)] {
+        let style = format!(
+            "position:absolute;left:2px;top:18px;width:{w}px;height:{h}px;border-radius:{radius}px;box-shadow:44px 0 {blur}px black"
+        );
+        let view = App::new()
+            .size(96, 56)
+            .font(font()?)
+            .mount(|| html! {<main><div style={style}/></main>})?;
+        let mut gpu = OffscreenRenderer::new(&view.scene(Color([0; 4])))?;
+        let sigma = blur as f64 * 0.5;
+        let density = |x: f64| {
+            (-0.5 * (x / sigma).powi(2)).exp()
+                / (sigma * (2. * std::f64::consts::PI).sqrt() * samples as f64)
+        };
+        let grid = |n: usize| (n as f64 + 0.5) / samples as f64;
+        let radius = radius as f64;
+        let rows: Vec<_> = (0..h * samples)
+            .map(|j| {
+                let y = grid(j);
+                let dy = (y - y.clamp(radius, h as f64 - radius)).abs();
+                let edge = radius - (radius * radius - dy * dy).max(0.).sqrt();
+                let start = ((edge * samples as f64 - 0.5).ceil() as usize).min(w * samples / 2);
+                (start, w * samples - start)
+            })
+            .collect();
+        for scale in [1u32, 2] {
+            let width = 96 * scale;
+            let frame = gpu.render(width, 56 * scale, scale as f32)?;
+            let center = |p: u32| (f64::from(p) + 0.5) / f64::from(scale);
+            let mut worst = 0f64;
+            let mut exceeded = false;
+            for x in 26 * scale..width {
+                let mut sum = vec![0.; w * samples + 1];
+                for i in 0..w * samples {
+                    sum[i + 1] = sum[i] + density(center(x) - 46. - grid(i));
+                }
+                for y in 0..56 * scale {
+                    let expected = 255.
+                        * rows
+                            .iter()
+                            .enumerate()
+                            .map(|(j, &(lo, hi))| {
+                                (sum[hi] - sum[lo]) * density(center(y) - 18. - grid(j))
+                            })
+                            .sum::<f64>();
+                    let error = (f64::from(pixel(&frame, width, x, y)[3]) - expected).abs();
+                    worst = worst.max(error);
+                    exceeded |= error > 0.05 * expected + 1.; // One code value for RGBA8 quantization.
+                }
+            }
+            eprintln!(
+                "radius={radius}, blur={blur}, scale={scale}, maximum alpha error={worst:.2}/255"
+            );
+            peak = peak.max(worst);
+            assert!(!exceeded, "Gaussian reference mismatch: peak {peak:.2}/255");
+        }
+    }
     Ok(())
 }

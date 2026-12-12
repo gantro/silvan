@@ -425,7 +425,8 @@ fn color_reaches_inheriting_text_and_transform_functions_use_box_coordinates() {
     let root=doc.mount(html!{<main class={move || if class.get() {"on"}else{""}}><p><span>"Ink"</span></p><div id="tile"/></main>});
     let tile = doc.find_id(root, "tile").unwrap();
     let sheet = css!(
-        "main {color:black;transition:color 100ms linear} main.on {color:white}
+        "main {color:black;background-color:#00f0;transition:color 100ms linear,background-color 100ms linear}
+        main.on {color:white;background-color:red}
         #tile {width:60px;height:20px;transition:transform 100ms linear}
         .on #tile {transform:translateX(50%) rotate(180deg) scale(2)}"
     );
@@ -449,16 +450,21 @@ fn color_reaches_inheriting_text_and_transform_functions_use_box_coordinates() {
         mid.x + mid.width * 0.5,
         initial.x + initial.width * 0.5 + 15.,
     );
-    let ink = tree
+    let commands = tree
         .display_list(Color([0; 4]), TextRenderMode::Slug)
-        .commands
+        .commands;
+    assert!(commands.iter().any(|cmd| matches!(
+        cmd,
+        silvan::PaintCommand::FillRect(_, Color([255, 0, 0, 128]))
+    )));
+    let ink = commands
         .into_iter()
         .find_map(|cmd| match cmd {
             silvan::PaintCommand::DrawGlyphRun { color, .. } => Some(color),
             _ => None,
         })
         .unwrap();
-    assert_eq!(ink, Color([188, 188, 188, 255]));
+    assert_eq!(ink, Color([128, 128, 128, 255]));
 }
 
 #[cfg(feature = "runtime-html")]
@@ -477,7 +483,31 @@ fn runtime_and_compiled_css_accept_the_same_box_effects() {
         assert_eq!(a.property, b.property);
         assert_eq!(a.value, b.value);
     }
+    let modern = css!("section {--Ink:hsla(.5turn,100%,50%,50%);color:var(--Ink);
+        background:rgb(10% 0 1 / .5) linear-gradient(currentColor,white) right bottom / contain round;
+        flex:12px;overflow:clip auto}");
+    let runtime = silvan::compile_css("section {--Ink:hsla(.5turn,100%,50%,50%);color:var(--Ink);
+        background:rgb(10% 0 1 / .5) linear-gradient(currentColor,white) right bottom / contain round;
+        flex:12px;overflow:clip auto}").unwrap();
+    assert_eq!(
+        modern.rules[0].declarations.len(),
+        runtime.rules[0].declarations.len()
+    );
+    for (a, b) in modern.rules[0]
+        .declarations
+        .iter()
+        .zip(&runtime.rules[0].declarations)
+    {
+        assert_eq!(a.property, b.property);
+        assert_eq!(a.value, b.value);
+    }
     for property in [
+        "background:red blue",
+        "background:url(icon) center / -1px",
+        "background-position:right left",
+        "background-repeat:repeat-x space",
+        "flex:2 -1 10px",
+        "overflow:hidden clip auto",
         "width:calc(50% * 2px)",
         "box-shadow:inset 0 1px red",
         "transition:width 1s",
@@ -490,4 +520,170 @@ fn runtime_and_compiled_css_accept_the_same_box_effects() {
             "{error}"
         );
     }
+}
+
+#[test]
+fn css_color_functions_and_nested_substitution_follow_the_element() {
+    use silvan_schema::css::Value;
+    let sheet = css!(
+        r#"
+        main { --cycle: var(--cycle); --channel: var(--cycle, 100%); --image: url(TileCase); color: navy }
+        main.hot { color: hsl(.5turn 100% 50% / 50%) }
+        p { color: currentColor; border: 1px solid currentColor; background: currentColor;
+            background-image: var(--image); box-shadow: 0 2px currentColor }
+        span { color: rgb(var(--channel) 0 50% / 200%); border-color: currentColor }
+        aside { background: linear-gradient(currentColor, rgba(300,-4,0,.5)) }
+    "#
+    );
+    let hot = signal(false);
+    let class = hot.clone();
+    let mut doc = Document::new();
+    let root = doc.mount(
+        html! {<main class={move || if class.get() {"hot"} else {""}}><p/><span/><aside/></main>},
+    );
+    let mut tree = layout(&[], &[sheet]);
+    for (active, ink) in [
+        (false, Color([0, 0, 128, 255])),
+        (true, Color([0, 255, 255, 128])),
+    ] {
+        hot.set(active);
+        doc.flush();
+        update(&mut tree, &doc, root, [200., 100.]);
+        let p = tree.style(child(&doc, root, 0)).unwrap();
+        assert_eq!(p.color(), ink);
+        assert_eq!(
+            p.get(&Property::BackgroundColor)
+                .unwrap()
+                .used_color(p.color()),
+            Some(ink)
+        );
+        assert_eq!(
+            p.get(&Property::BackgroundImage),
+            Some(&Value::Image("TileCase".into()))
+        );
+        let span = tree.style(child(&doc, root, 1)).unwrap();
+        assert_eq!(
+            p.get(&Property::BorderColor),
+            span.get(&Property::BorderColor)
+        );
+        assert_eq!(span.color(), Color([255, 0, 128, 255]));
+        assert_eq!(
+            p.get(&Property::BoxShadow)
+                .unwrap()
+                .outer_shadow()
+                .unwrap()
+                .color,
+            None
+        );
+        let Some(Value::GradientWithCurrentColor { stops, .. }) = tree
+            .style(child(&doc, root, 2))
+            .unwrap()
+            .get(&Property::BackgroundImage)
+        else {
+            panic!("expected gradient")
+        };
+        assert_eq!(stops[0].color, None);
+        assert_eq!(stops[1].color, Some(Color([255, 0, 0, 128])));
+    }
+    for source in [
+        "color:rgb(10%,0,0)",
+        "color:hsl(0,20,20)",
+        "color:rgb(1,2,3 / .5)",
+    ] {
+        assert!(
+            silvan_schema::css::inline_style(source).is_err(),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn variable_tokens_keep_calc_whitespace_and_invalid_substitution_unsets_the_winner() {
+    let sheet = css!(
+        "main { --n:4; --calculation:calc(50% - var(--offset, 2px)); color:navy }
+        section { width:var(--calculation); color:red; color:rgb(var(--n)px 0 0) }"
+    );
+    let mut doc = Document::new();
+    let root = doc.mount(html! {<main><section/></main>});
+    let section = child(&doc, root, 0);
+    let mut tree = layout(&[], &[sheet]);
+    update(&mut tree, &doc, root, [100., 40.]);
+    near(tree.bounds(section).unwrap().width, 48.);
+    assert_eq!(
+        tree.style(section).unwrap().color(),
+        Color([0, 0, 128, 255])
+    );
+    // A number and adjacent identifier stay separate tokens after substitution.
+    let mut invalid = layout(
+        &[],
+        &[css!("section {--n:4; width:10px; width:var(--n)px}")],
+    );
+    update(&mut invalid, &doc, root, [100., 40.]);
+    near(invalid.bounds(section).unwrap().width, 100.);
+}
+
+#[test]
+fn flex_basis_and_omitted_zero_in_indefinite_columns() {
+    let sheet=css!("section {display:flex;flex-direction:column} section div {flex:0;min-height:0}
+        #percent {flex:0 1 0%} i {display:block;height:30px}
+        aside {display:flex;flex-wrap:wrap;width:25px} b {display:block;flex:12px} #second {flex-grow:0;flex-shrink:0;flex-basis:20px}");
+    let mut doc = Document::new();
+    let root=doc.mount(html!{<main><section><div id="zero"><i/></div></section><section><div id="percent"><i/></div></section><aside><b/><b id="second"/></aside></main>});
+    let mut tree = layout(&[], &[sheet]);
+    update(&mut tree, &doc, root, [150., 150.]);
+    let bounds = |key| tree.bounds(doc.find_id(root, key).unwrap()).unwrap();
+    near(bounds("zero").height, 0.);
+    near(bounds("percent").height, 30.);
+    near(bounds("second").width, 20.);
+    let first = child(&doc, child(&doc, root, 2), 0);
+    near(tree.bounds(first).unwrap().width, 25.);
+    assert_eq!(
+        tree.style(first).unwrap().get(&Property::FlexBasis),
+        Some(&silvan_schema::css::Value::Length(
+            12.,
+            silvan_schema::css::Unit::Px
+        ))
+    );
+}
+
+#[test]
+fn overflow_axes_compute_before_inheritance_and_classic_gutters_follow_content() {
+    let sheet = css!(
+        "main {width:150px} section {width:50px;height:30px;overflow:hidden auto}
+        section div {height:65px} .small div {height:8px}
+        #clip {height:20px;overflow:clip visible} #clip b {display:block;height:40px}
+        aside {height:20px;overflow:clip scroll} footer {overflow:inherit;height:2px}"
+    );
+    let small = signal(false);
+    let toggle = small.clone();
+    let mut doc = Document::new();
+    let root=doc.mount(html!{<main><section class={move || if toggle.get() {"small"}else{""}}><div/></section><article id="clip"><b/></article><aside><footer/></aside></main>});
+    let section = child(&doc, root, 0);
+    let content = child(&doc, section, 0);
+    let clip = child(&doc, root, 1);
+    let aside = child(&doc, root, 2);
+    let mut tree = layout(&[], &[sheet]);
+    tree.set_scrollbar_metrics(8., false);
+    update(&mut tree, &doc, root, [150., 140.]);
+    near(tree.bounds(content).unwrap().width, 42.);
+    for node in [aside, child(&doc, aside, 0)] {
+        assert_eq!(
+            tree.style(node)
+                .unwrap()
+                .get(&Property::OverflowX)
+                .unwrap()
+                .word(),
+            Some("hidden")
+        );
+    }
+    assert!(!tree.scroll_to(clip, [0., 12.]));
+    assert_eq!(tree.scroll_limit(clip), Some([0., 0.]));
+    small.set(true);
+    doc.flush();
+    update(&mut tree, &doc, root, [150., 140.]);
+    near(tree.bounds(content).unwrap().width, 50.);
+    near(tree.bounds(child(&doc, aside, 0)).unwrap().width, 142.);
+    tree.set_scrollbar_metrics(8., true);
+    update(&mut tree, &doc, root, [150., 140.]);
+    near(tree.bounds(child(&doc, aside, 0)).unwrap().width, 150.);
 }

@@ -584,3 +584,56 @@ fn accesskit_tree_reports_labels_scale_focus_and_routes_actions() {
             .unwrap()
     );
 }
+
+#[cfg(feature = "accessibility")]
+#[test]
+fn accessibility_scroll_offsets_use_the_published_window_scale() {
+    use silvan::accesskit::{Action, ActionData, ActionRequest, Point, TreeId};
+    let mut view = view(
+        html! {<main><section id="scroll" style="overflow:hidden;height:30px"><div style="height:100px"/></section></main>},
+    );
+    let scroller = id(&view, "scroll");
+    let limit = view.layout.scroll_limit(scroller).unwrap()[1];
+    for scale in [1., 2.] {
+        let tree = view.accessibility_tree(scale);
+        let (target, node) = tree
+            .nodes
+            .iter()
+            .find(|(_, n)| n.scroll_y_max() == Some(f64::from(limit) * scale))
+            .unwrap();
+        assert_eq!(node.scroll_y(), Some(0.));
+        let request = ActionRequest {
+            action: Action::SetScrollOffset,
+            target_tree: TreeId::ROOT,
+            target_node: *target,
+            data: Some(ActionData::SetScrollOffset(Point::new(0., 15. * scale))),
+        };
+        assert!(view.accessibility_action(&request).unwrap());
+        assert_eq!(view.layout.scroll_offset(scroller), Some([0., 15.]));
+        view.layout.scroll_to(scroller, [0., 0.]);
+    }
+}
+
+#[test]
+fn hidden_scrolls_for_focus_but_passes_wheel_and_classic_thumb_drags() {
+    let mut v = view(
+        html! {<main><section id="scroll" style="width:120px;height:60px;overflow:hidden scroll;transform:translateX(20px)">
+        <div id="hidden" style="height:40px;overflow:hidden"><div style="height:70px"/><button id="focus">"go"</button></div>
+        <div style="height:180px"/></section></main>},
+    );
+    v.layout.set_scrollbar_metrics(10., false);
+    v.refresh().unwrap();
+    let scroller = id(&v, "scroll");
+    let hidden = id(&v, "hidden");
+    v.focus_node(id(&v, "focus")).unwrap();
+    assert!(v.layout.scroll_offset(hidden).unwrap()[1] > 0.);
+    v.layout.scroll_to(hidden, [0., 0.]);
+    assert!(v.layout.scroll_at([25., 10.], [0., 15.]));
+    assert_eq!(v.layout.scroll_offset(hidden), Some([0., 0.]));
+    assert_eq!(v.layout.scroll_offset(scroller), Some([0., 15.]));
+    assert_eq!(v.layout.hit_test([135., 10.]), Some(scroller));
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Down, [135., 10.]);
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Move, [135., 55.]);
+    pointer(&mut v, Pointer::Mouse, PointerPhase::Up, [135., 55.]);
+    assert!(v.layout.scroll_offset(scroller).unwrap()[1] > 100.);
+}

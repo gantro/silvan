@@ -20,6 +20,7 @@ pub(super) enum Step {
     Close,
     Backdrop,
     Shadow(usize),
+    Scrollbars(usize),
     Paint(usize),
 }
 
@@ -98,7 +99,33 @@ impl Order {
         // ancestor can close and reopen when another participant paints between its children.
         let mut active = vec![];
         let mut desired = vec![];
-        for &i in &order.indices {
+        // Paint each scrollbar after its last participating descendant, within
+        // the owner's transform and opacity but outside the scrollport clip.
+        let mut bars_after = HashMap::<usize, Vec<usize>>::new();
+        if tree.scrollbar_width > 0. {
+            let mut last = vec![0; boxes.len()];
+            for (rank, &i) in order.indices.iter().enumerate() {
+                last[i] = rank;
+            }
+            for i in (0..boxes.len()).rev() {
+                if let Some(parent) = parents[i] {
+                    last[parent] = last[parent].max(last[i]);
+                }
+                if tree.visible_bars(boxes[i].id).contains(&true) {
+                    bars_after.entry(last[i]).or_default().push(i);
+                }
+            }
+        }
+        let visits = order.indices.iter().enumerate().flat_map(|(rank, &i)| {
+            std::iter::once((i, false)).chain(
+                bars_after
+                    .get(&rank)
+                    .into_iter()
+                    .flatten()
+                    .map(|&j| (j, true)),
+            )
+        });
+        for (i, bars) in visits {
             path.clear();
             path.extend(std::iter::successors(Some(i), |&n| parents[n]));
             desired.clear();
@@ -122,13 +149,17 @@ impl Order {
             order
                 .steps
                 .extend((common..active.len()).map(|_| Step::Close));
-            if tree.modal == Some(boxes[i].id) {
+            if !bars && tree.modal == Some(boxes[i].id) {
                 order.steps.push(Step::Backdrop);
             }
             order
                 .steps
                 .extend(desired[common..].iter().map(|&(j, k)| Step::Open(j, k)));
             active.clone_from(&desired);
+            if bars {
+                order.steps.push(Step::Scrollbars(i));
+                continue;
+            }
             if matches!(
                 tree.nodes[&boxes[i].id].style.get(&P::BoxShadow),
                 Some(Value::List(_))
