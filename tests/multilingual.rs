@@ -25,7 +25,9 @@ fn preview(scene: &DisplayList, y: f32) -> Vec<(Vec<u32>, f32, f32, bool)> {
 }
 #[test]
 fn providers_share_wrapped_styled_clusters_and_reflow_retains_shaping() -> silvan::Result<()> {
-    let mut view = example::app(TextRenderMode::Raster, 300)?.mount(example::component)?;
+    let mut view = example::app(TextRenderMode::Raster, 300)?
+        .stylesheet(css!("#draft,#preview{letter-spacing:1px;word-spacing:2px}"))
+        .mount(example::component)?;
     let id = view.document.find_id(view.root, "preview").unwrap();
     let top = view.layout.bounds(id).unwrap().y;
     let snapshot = |mode| view.layout.display_list(example::PAPER, mode);
@@ -119,7 +121,9 @@ fn providers_share_wrapped_styled_clusters_and_reflow_retains_shaping() -> silva
 fn bidi_pointer_keyboard_ime_and_accessible_selection_agree() -> silvan::Result<()> {
     for mode in [TextRenderMode::Raster, TextRenderMode::Slug] {
         for scale in [1., 2.] {
-            let mut v = example::app(mode, 300)?.mount(example::component)?;
+            let mut v = example::app(mode, 300)?
+                .stylesheet(css!("#draft,#preview{letter-spacing:1px;word-spacing:2px}"))
+                .mount(example::component)?;
             let draft = v.document.find_id(v.root, "draft").unwrap();
             v.focus_node(draft)?;
             let tree = v.accessibility_tree(scale);
@@ -235,7 +239,7 @@ fn bidi_pointer_keyboard_ime_and_accessible_selection_agree() -> silvan::Result<
 #[test]
 fn headings_and_single_line_ellipsis_share_layout_and_semantics() -> silvan::Result<()> {
     let v=App::new().font_registry(example::fonts()?).stylesheet(css!(
-        "p { width:85px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }"
+        "p { width:85px;letter-spacing:1px;word-spacing:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }"
     )).mount(||html!{<main><h1>"A"</h1><h2>"B"</h2><h3>"C"</h3><h4>"D"</h4><h5>"E"</h5><h6>"F"</h6><p id="cut">"Supercalifragilisticexpialidocious"</p></main>})?;
     let levels: Vec<_> = v
         .accessibility_tree(1.)

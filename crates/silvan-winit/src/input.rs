@@ -5,7 +5,7 @@ use winit::{
     dpi::{LogicalPosition, LogicalSize},
     event::{ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent},
     keyboard::{Key, ModifiersState, NamedKey},
-    window::Window,
+    window::{CursorIcon, Window},
 };
 
 pub fn run_input_window(
@@ -54,6 +54,7 @@ pub(super) struct DesktopInput<'a> {
     pub view: InputView<'a>,
     clear: Option<Color>,
     cursor: Option<[f64; 2]>,
+    cursor_icon: Option<CursorIcon>,
     modifiers: ModifiersState,
     clipboard: Option<arboard::Clipboard>,
     ime_focus: Option<silvan_core::NodeId>,
@@ -64,6 +65,7 @@ impl<'a> DesktopInput<'a> {
             view,
             clear,
             cursor: None,
+            cursor_icon: Some(CursorIcon::Default),
             modifiers: ModifiersState::empty(),
             clipboard: None,
             ime_focus: None,
@@ -83,6 +85,20 @@ impl<'a> DesktopInput<'a> {
         self.clipboard.as_mut()
     }
     pub fn synchronize(&mut self, window: &Window) {
+        if let Some(point) = self.cursor {
+            let scale = window.scale_factor();
+            let cursor = self.view.cursor_at(point.map(|n| (n / scale) as f32));
+            let icon = (cursor != "none").then(|| cursor.parse().unwrap_or(CursorIcon::Default));
+            if self.cursor_icon != icon {
+                if self.cursor_icon.is_some() != icon.is_some() {
+                    window.set_cursor_visible(icon.is_some());
+                }
+                if let Some(icon) = icon {
+                    window.set_cursor(icon);
+                }
+                self.cursor_icon = icon;
+            }
+        }
         let area = self.view.ime_area();
         let focus = self.view.focused().filter(|_| self.view.accepts_ime());
         if self.ime_focus != focus {

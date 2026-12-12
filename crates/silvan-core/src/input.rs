@@ -235,8 +235,24 @@ impl<'a> InputView<'a> {
     fn inside(&self, root: NodeId, id: NodeId) -> bool {
         std::iter::successors(Some(id), |&n| self.document.node(n)?.parent()).any(|n| n == root)
     }
+    /// CSS cursor at a logical window point, including the text-editing default.
+    pub fn cursor_at(&self, point: [f32; 2]) -> &str {
+        let Some(id) = self.hit(point) else {
+            return "default";
+        };
+        match self
+            .layout
+            .style(id)
+            .and_then(|s| s.word(silvan_schema::css::Property::Cursor))
+        {
+            None | Some("auto") if self.editors.contains_key(&id) => "text",
+            None | Some("auto") => "default",
+            Some(cursor) => cursor,
+        }
+    }
     fn eligible(&self, id: NodeId) -> bool {
         self.document.node(id).is_some()
+            && self.layout.visible(id)
             && self.layout.bounds(id).is_some()
             && !self.disabled(id)
             && self.modal().is_none_or(|m| self.inside(m, id))
@@ -807,6 +823,9 @@ impl<'a> InputView<'a> {
                 phase,
                 position,
             } => {
+                if phase == PointerPhase::Down {
+                    self.layout.keyboard_focus = false;
+                }
                 if !self.pointer(pointer, phase, position)? {
                     return Ok(false);
                 }
@@ -856,7 +875,12 @@ impl<'a> InputView<'a> {
                 repeat,
                 modifiers,
                 text,
-            } => self.key(&key, pressed, repeat, modifiers, text.as_deref())?,
+            } => {
+                if pressed {
+                    self.layout.keyboard_focus = true;
+                }
+                self.key(&key, pressed, repeat, modifiers, text.as_deref())?
+            }
             InputEvent::Commit(s) => {
                 if let Some(id) = self.focused().filter(|id| self.editors.contains_key(id)) {
                     if self.editors[&id].composing() {

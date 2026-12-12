@@ -354,7 +354,7 @@ impl Renderer {
     fn begin_clip(&self, ctx: Context, shape: &ClipShape, plan: &mut Plan) -> (Context, bool) {
         let [a, b, c, d, _, _] = ctx.transform.as_coeffs();
         let rect = match shape {
-            ClipShape::Rect(r) | ClipShape::Rounded(r, _) => *r,
+            ClipShape::Rect(r) | ClipShape::Rounded(r, _) | ClipShape::Corners(r, _) => *r,
             ClipShape::Path(path) => path.bounds(),
         };
         let mask =
@@ -363,6 +363,71 @@ impl Renderer {
             plan.begin_layer();
         }
         (ctx.clipped(ctx.bounds(rect)), mask)
+    }
+    fn edge_sample(
+        &mut self,
+        rect: Rect,
+        radii: [[f32; 2]; 4],
+        widths: [f32; 4],
+        colors: [Color; 4],
+        styles: [silvan_schema::EdgeStyle; 4],
+    ) -> Sample {
+        self.edges.get_or_insert_with(|| {
+            quad_pipeline(
+                &self.device,
+                &self.layout,
+                &self.shader,
+                self.format,
+                "vertex",
+                "edge_fragment",
+            )
+        });
+        let binding = self.edge_binding(radii, widths, colors, styles);
+        let mut sample = Sample::new(Kind::Edges, binding);
+        sample.uv = [0., 0., rect.width, rect.height];
+        sample
+    }
+    fn edge_binding(
+        &mut self,
+        radii: [[f32; 2]; 4],
+        widths: [f32; 4],
+        colors: [Color; 4],
+        styles: [silvan_schema::EdgeStyle; 4],
+    ) -> wgpu::BindGroup {
+        let data = [
+            radii.map(|v| v[0]),
+            radii.map(|v| v[1]),
+            widths,
+            styles.map(|v| v as u8 as f32),
+            linear(colors[0]),
+            linear(colors[1]),
+            linear(colors[2]),
+            linear(colors[3]),
+        ];
+        let key = data.map(|v| v.map(f32::to_bits));
+        if let Some(b) = self.edge_styles.get(&key) {
+            b.clone()
+        } else {
+            let mut desc = texture_desc(
+                "CSS edge parameters",
+                [8, 1],
+                wgpu::TextureUsages::TEXTURE_BINDING,
+            );
+            desc.format = wgpu::TextureFormat::Rgba32Float;
+            let texture = self.device.create_texture_with_data(
+                &self.queue,
+                &desc,
+                TextureDataOrder::LayerMajor,
+                bytemuck::cast_slice(&data),
+            );
+            let b = binding(
+                &self.device,
+                &self.texture_layout,
+                &texture.create_view(&Default::default()),
+            );
+            self.edge_styles.put(key, b.clone());
+            b
+        }
     }
     fn composite(
         &mut self,
@@ -384,6 +449,16 @@ impl Renderer {
             ),
             Some(ClipShape::Rect(r)) => (*r, self.white_sample()),
             Some(ClipShape::Rounded(r, _)) => (*r, self.centered_sample(*r)),
+            Some(ClipShape::Corners(r, radii)) => (
+                *r,
+                self.edge_sample(
+                    *r,
+                    *radii,
+                    [0.; 4],
+                    [Color([0; 4]); 4],
+                    [silvan_schema::EdgeStyle::Solid; 4],
+                ),
+            ),
             Some(ClipShape::Path(p)) => (p.bounds(), self.path_sample(p)?),
         };
         plan.emit(
@@ -393,6 +468,7 @@ impl Renderer {
             &Brush {
                 color: [1., 1., 1., opacity],
                 gradient: match mask {
+                    Some(ClipShape::Corners(r, _)) => [r.width, r.height, 0., 1.],
                     Some(ClipShape::Rounded(r, radius)) => {
                         [r.width * 0.5, r.height * 0.5, *radius, 3.]
                     }
@@ -458,26 +534,52 @@ impl Renderer {
                         self.composite(plan, ctx, mask.as_ref(), 1.)?;
                     }
                 }
+                PaintCommand::BoxEdges {
+                    rect,
+                    radii,
+                    widths,
+                    colors,
+                    styles,
+                } => {
+                    let sample = self.edge_sample(*rect, *radii, *widths, *colors, *styles);
+                    let mut brush = Brush::solid(Color([255; 4]));
+                    brush.gradient = [rect.width, rect.height, 0., 0.];
+                    plan.emit(ctx, *rect, sample, &brush)?;
+                }
                 PaintCommand::FillRect(rect, c) => {
                     plan.emit(ctx, *rect, self.white_sample(), &Brush::solid(*c))?
                 }
                 PaintCommand::BoxShadow {
                     rect,
-                    radius,
                     offset: [x, y],
                     blur,
                     color,
+                    ..
+                }
+                | PaintCommand::CornerShadow {
+                    rect,
+                    offset: [x, y],
+                    blur,
+                    color,
+                    ..
                 } => {
                     if rect.is_empty() {
                         continue;
                     }
-                    if ![x, y, radius, blur].iter().all(|n| n.is_finite())
+                    let (radius, corners) = match command {
+                        PaintCommand::BoxShadow { radius, .. } => (*radius, None),
+                        PaintCommand::CornerShadow { radii, .. } => (0., Some(*radii)),
+                        _ => unreachable!(),
+                    };
+                    if ![x, y, blur].iter().all(|n| n.is_finite())
                         || *blur < 0.
-                        || *radius < 0.
+                        || !radius.is_finite()
+                        || radius < 0.
+                        || corners
+                            .is_some_and(|r| r.iter().flatten().any(|v| !v.is_finite() || *v < 0.))
                     {
                         return Err(
-                            "box shadow needs finite offsets and nonnegative radius and blur"
-                                .into(),
+                            "box shadow needs finite offsets and nonnegative radii and blur".into(),
                         );
                     }
                     let bounds = Rect::new(
@@ -487,24 +589,45 @@ impl Renderer {
                         rect.height + 4. * blur,
                     );
                     let mut brush = Brush::solid(*color);
-                    brush.gradient = [rect.width * 0.5, rect.height * 0.5, *radius, *blur];
+                    brush.gradient = [rect.width * 0.5, rect.height * 0.5, radius, *blur];
                     if ctx
                         .clip
                         .is_some_and(|clip| clip.intersect(ctx.bounds(bounds)).is_empty())
                     {
                         continue;
                     }
-                    self.shadow.get_or_insert_with(|| {
+                    let (pipeline, entry, kind, binding) = if let Some(r) = corners {
+                        let binding = self.edge_binding(
+                            r,
+                            [0.; 4],
+                            [Color([0; 4]); 4],
+                            [silvan_schema::EdgeStyle::Solid; 4],
+                        );
+                        (
+                            &mut self.corner_shadow,
+                            "corner_shadow_fragment",
+                            Kind::CornerShadow,
+                            binding,
+                        )
+                    } else {
+                        (
+                            &mut self.shadow,
+                            "shadow_fragment",
+                            Kind::Shadow,
+                            self.white.clone(),
+                        )
+                    };
+                    pipeline.get_or_insert_with(|| {
                         quad_pipeline(
                             &self.device,
                             &self.layout,
                             &self.shader,
                             self.format,
                             "vertex",
-                            "shadow_fragment",
+                            entry,
                         )
                     });
-                    let mut sample = Sample::new(Kind::Shadow, self.white.clone());
+                    let mut sample = Sample::new(kind, binding);
                     sample.uv = [
                         rect.x + rect.width * 0.5,
                         rect.y + rect.height * 0.5,

@@ -20,7 +20,7 @@ pub(super) enum Step {
     Close,
     Backdrop,
     Shadow(usize),
-    Scrollbars(usize),
+    AfterChildren(usize),
     Paint(usize),
 }
 
@@ -44,7 +44,7 @@ impl Order {
             let flex_or_grid = parent.is_some_and(|j| {
                 matches!(
                     tree.nodes[&boxes[j].id].style.word(P::Display),
-                    Some("flex" | "grid")
+                    Some("flex" | "inline-flex" | "grid")
                 )
             });
             let level = (positioned || flex_or_grid)
@@ -102,7 +102,14 @@ impl Order {
         // Paint each scrollbar after its last participating descendant, within
         // the owner's transform and opacity but outside the scrollport clip.
         let mut bars_after = HashMap::<usize, Vec<usize>>::new();
-        if tree.scrollbar_width > 0. {
+        if tree.scrollbar_width > 0.
+            || boxes.iter().any(|b| {
+                tree.nodes[&b.id]
+                    .style
+                    .word(P::OutlineStyle)
+                    .is_some_and(|s| s != "none")
+            })
+        {
             let mut last = vec![0; boxes.len()];
             for (rank, &i) in order.indices.iter().enumerate() {
                 last[i] = rank;
@@ -111,7 +118,12 @@ impl Order {
                 if let Some(parent) = parents[i] {
                     last[parent] = last[parent].max(last[i]);
                 }
-                if tree.visible_bars(boxes[i].id).contains(&true) {
+                if (tree.scrollbar_width > 0. && tree.visible_bars(boxes[i].id).contains(&true))
+                    || tree.nodes[&boxes[i].id]
+                        .style
+                        .word(P::OutlineStyle)
+                        .is_some_and(|s| s != "none")
+                {
                     bars_after.entry(last[i]).or_default().push(i);
                 }
             }
@@ -157,7 +169,7 @@ impl Order {
                 .extend(desired[common..].iter().map(|&(j, k)| Step::Open(j, k)));
             active.clone_from(&desired);
             if bars {
-                order.steps.push(Step::Scrollbars(i));
+                order.steps.push(Step::AfterChildren(i));
                 continue;
             }
             if matches!(

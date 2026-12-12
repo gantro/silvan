@@ -34,7 +34,7 @@ fn size(style: &ComputedStyle, area: [f32; 2], natural: Option<[f32; 2]>) -> [f3
         (Some(x), Some(y)) => [x, y],
     }
 }
-fn position(value: Option<&Value>, free: f32) -> f32 {
+pub(super) fn position(value: Option<&Value>, free: f32) -> f32 {
     match value {
         Some(Value::List(offset)) => free - geometry::length(&offset[0], free),
         Some(v) => geometry::length(v, free),
@@ -66,10 +66,7 @@ impl LayoutTree<'_> {
                 (p.rect.height - b.top - b.bottom).max(0.),
             )
         };
-        Region::new(
-            rect,
-            (p.region.radius - (rect.x - p.rect.x).min(rect.y - p.rect.y)).max(0.),
-        )
+        p.region.inset(rect)
     }
     pub(super) fn paint_background(&self, p: &Placed, out: &mut Vec<PaintCommand>) {
         let style = &self.nodes[&p.id].style;

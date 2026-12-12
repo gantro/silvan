@@ -166,7 +166,7 @@ impl InputView<'_> {
         if dom.attribute("aria-hidden") == Some("true") {
             return vec![];
         }
-        if dom.is_fragment() {
+        if dom.is_fragment() || !self.layout.visible(id) {
             return dom
                 .children()
                 .iter()

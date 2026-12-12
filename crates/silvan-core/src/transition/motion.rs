@@ -29,7 +29,7 @@ impl Motion {
         }
         if let (Self::List(a), Self::List(b)) = (self, other) {
             let list = (0..a.len().max(b.len()))
-                .map(|i| interpolate_op(a.get(i), b.get(i), t))
+                .map(|i| interpolate_op(a.get(i), b.get(i), t, r))
                 .collect::<Option<_>>();
             if let Some(ops) = list {
                 return Self::List(ops);
@@ -42,7 +42,7 @@ impl Motion {
         ))
     }
 }
-fn interpolate_op(a: Option<&Value>, b: Option<&Value>, t: f32) -> Option<Value> {
+fn interpolate_op(a: Option<&Value>, b: Option<&Value>, t: f32, r: Rect) -> Option<Value> {
     let lerp = |x: f32, y: f32| x + (y - x) * t;
     let op = a.or(b)?;
     match op {
@@ -53,6 +53,15 @@ fn interpolate_op(a: Option<&Value>, b: Option<&Value>, t: f32) -> Option<Value>
                 _ => None,
             };
             Some(Value::Rotate(lerp(angle(a)?, angle(b)?)))
+        }
+        Value::Skew(_) => {
+            let skew = |v: Option<&Value>| match v {
+                Some(Value::Skew(s)) => Some(*s),
+                None => Some([0.; 2]),
+                _ => None,
+            };
+            let (a, b) = (skew(a)?, skew(b)?);
+            Some(Value::Skew([lerp(a[0], b[0]), lerp(a[1], b[1])]))
         }
         Value::Scale(_) => {
             let scale = |v: Option<&Value>| match v {
@@ -69,7 +78,7 @@ fn interpolate_op(a: Option<&Value>, b: Option<&Value>, t: f32) -> Option<Value>
                     Value::Length(n, Unit::Percent) => (n, 0.),
                     Value::Calc { percent, px } => (percent, px),
                     Value::Length(n, Unit::Px) => (0., n),
-                    _ => (0., 0.),
+                    _ => (0., pair[i].resolve_length([r.width, r.height][i])),
                 }),
                 None => Some((0., 0.)),
                 _ => None,

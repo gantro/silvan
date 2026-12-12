@@ -71,13 +71,25 @@ fn updates() -> Result {
     metric("updates.paint_p95_ms", p95(paint));
     Ok(())
 }
-fn list() -> Result {
+fn list(decorated: bool) -> Result {
     let face = font()?;
     let before = heap::live();
     let (list, controller) = virtual_list(100_000, 20., 2, |index| html! {<p>{index}</p>})?;
     let mut doc = Document::new();
     let root = doc.mount(list);
-    let layout = LayoutTree::new(Cascade::new(&[], &[css!("p {height:20px}")]), face);
+    let (name, sheet) = if decorated {
+        (
+            "p1_list",
+            css!(
+                "p {height:20px; box-sizing:border-box; border-left:2px dashed teal;
+            border-radius:8px 0 / 50% 0; padding-inline-start:calc(1% + 3px);
+            text-decoration:underline dotted; letter-spacing:0.5px; cursor:pointer}"
+            ),
+        )
+    } else {
+        ("list", css!("p {height:20px}"))
+    };
+    let layout = LayoutTree::new(Cascade::new(&[], &[sheet]), face);
     let mut view = InputView::new(doc, root, layout, [360., 400.], TextRenderMode::Raster)?;
     view.bind_virtual_list(root, controller)?;
     let mut samples = vec![];
@@ -95,22 +107,40 @@ fn list() -> Result {
         peak_nodes = peak_nodes.max(view.document.subtree(root).len());
         peak_bytes = peak_bytes.max(heap::live().saturating_sub(before));
     }
-    metric("list.scroll_cpu_p95_ms", p95(samples));
-    metric("list.max_live_nodes", peak_nodes as f64);
-    metric("list.retained_heap_bytes", peak_bytes as f64);
+    metric(&format!("{name}.scroll_cpu_p95_ms"), p95(samples));
+    metric(&format!("{name}.max_live_nodes"), peak_nodes as f64);
+    metric(&format!("{name}.retained_heap_bytes"), peak_bytes as f64);
     let mut gpu = silvan::OffscreenRenderer::profiled(&view.scene(CLEAR))?;
     let mut frames = vec![];
+    let (mut paint, mut prepare, mut draw) = (vec![], vec![], vec![]);
     for _ in 0..32 {
         let start = Instant::now();
         view.handle(InputEvent::Scroll {
             position: [2., 2.],
             delta: [0., 20.],
         })?;
-        gpu.set_scene(&view.scene(CLEAR))?;
+        let scene_start = Instant::now();
+        let scene = view.scene(CLEAR);
+        paint.push(ms(scene_start));
+        let prepare_start = Instant::now();
+        gpu.set_scene(&scene)?;
+        prepare.push(ms(prepare_start));
         black_box(gpu.render(360, 400, 1.)?);
         frames.push(ms(start));
+        if let Some(time) = gpu.last_frame.gpu_time {
+            draw.push(time.as_secs_f64() * 1000.);
+        }
     }
-    metric("list.scroll_readback_p95_ms", p95(frames));
+    metric(&format!("{name}.scroll_readback_p95_ms"), p95(frames));
+    metric(&format!("{name}.paint_p95_ms"), p95(paint));
+    metric(&format!("{name}.prepare_p95_ms"), p95(prepare));
+    metric(
+        &format!("{name}.draw_calls"),
+        gpu.last_frame.draw_calls.into(),
+    );
+    if !draw.is_empty() {
+        metric(&format!("{name}.gpu_p95_ms"), p95(draw));
+    }
     Ok(())
 }
 fn main() -> Result {
@@ -128,7 +158,8 @@ fn main() -> Result {
     println!("meta\tdriver\t{} {}", info.driver, info.driver_info);
     drop(gpu);
     updates()?;
-    list()?;
+    list(false)?;
+    list(true)?;
     rendering::canvas()?;
     rendering::text()?;
     Ok(())

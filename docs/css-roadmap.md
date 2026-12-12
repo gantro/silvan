@@ -2,7 +2,7 @@
 
 **Goal.** A developer should be able to style a dialog, toolbar, form, document, or data grid using ordinary CSS. For every supported declaration, the contract covers the values it accepts, what it computes and inherits, and what appears on screen. A missing feature can produce a diagnostic. An accepted declaration that silently changes meaning is a higher priority to fix.
 
-**Baseline.** Silvan v0.3.0 at `062d792` recognizes 63 named properties, including shorthands, plus custom properties. Its standards review rates `box-sizing`, `flex-direction`, `flex-wrap`, `flex-grow`, `flex-shrink`, and `opacity` as aligned within the supported layout model. Preserve those behaviors, including compositing overlapping descendants once for group opacity. This is the pre-P0 baseline. P1 and P2 remain proposals. Priority reflects the needs of desktop components, existing workarounds, visible differences, and implementation cost. [Current coverage](web-standards-support.md#css-properties) · [CSS contract](css-support.md) · [Property registry](../crates/silvan-schema/src/css.rs)
+**Baseline.** Silvan v0.3.0 at `062d792` recognizes 63 named properties, including shorthands, plus custom properties. Its standards review rates `box-sizing`, `flex-direction`, `flex-wrap`, `flex-grow`, `flex-shrink`, and `opacity` as aligned within the supported layout model. Preserve those behaviors, including compositing overlapping descendants once for group opacity. This is the pre-P0 baseline. P0 and P1 are implemented. P2 remains proposed. Priority reflects the needs of desktop components, existing workarounds, visible differences, and implementation cost. [Current coverage](web-standards-support.md#css-properties) · [CSS contract](css-support.md) · [Property registry](../crates/silvan-schema/src/css.rs)
 
 | Order | Deliverable | Acceptance example |
 | --- | --- | --- |
@@ -10,7 +10,7 @@
 | P1 · Complete the desktop essentials | Standard control states, borders, text, spacing, and responsive layout | A keyboard-accessible form, toolbar, and multilingual note need no component-specific painting for these features. |
 | P2 · Extend layout and effects | Grid placement, pinned UI, richer backgrounds, shadows, and motion | A resizable inspector and scrolling data grid exercise the additions within the existing frame budgets. |
 
-P0 and P1 define the proposed minimum. Deliver each row below as a separately testable change. P2 can ship incrementally after its dependencies. Update the current support table when an implementation passes its fixtures.
+P0 and P1 define the desktop minimum. Deliver each row below as a separately testable change. P2 can ship incrementally after its dependencies. Update the current support table when an implementation passes its fixtures.
 
 ## P0 · Make existing declarations predictable
 
@@ -26,6 +26,8 @@ The six items below are implemented. The [support contract](css-support.md#p0-ve
 | **6. Qualify the existing outer shadow** | Compare the distance-based blur against the specified Gaussian reference on straight edges and rounded corners at 1× and 2×. CSS allows a different algorithm within its stated pixel tolerance. Keep the fast path if it passes, otherwise correct it or publish the measured deviation before claiming alignment. Verify the owner knockout, ancestor clipping, and unchanged layout and hit bounds. [Shadow blur requirement](https://www.w3.org/TR/css-backgrounds-3/#shadow-blur) · [Existing shadow fixture](../tests/vector_boxes.rs) |
 
 ## P1 · Support everyday desktop components
+
+The five items below are implemented. The [support contract](css-support.md#p1-verification-and-remaining-deviations) records their fixtures and remaining deviations.
 
 | Work in delivery order | Required scope | Acceptance fixture |
 | --- | --- | --- |

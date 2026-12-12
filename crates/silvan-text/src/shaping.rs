@@ -36,6 +36,34 @@ impl Font {
             FaceId(NEXT.fetch_add(1, Ordering::Relaxed)),
         ))
     }
+    pub(crate) fn generic(&self) -> &'static str {
+        let tables = self.inner.tables();
+        if tables.post().is_ok_and(|p| p.is_fixed_pitch() != 0) {
+            return "monospace";
+        }
+        if let Ok(os) = tables.os2() {
+            match os.s_family_class() >> 8 {
+                1..=7 => return "serif",
+                10 => return "cursive",
+                9 | 12 => return "fantasy",
+                _ => {}
+            }
+            if matches!(os.panose_10(), [2, 2..=10, ..]) {
+                return "serif";
+            }
+        }
+        "sans-serif"
+    }
+    pub(crate) fn underline(&self, size: f32) -> Option<f32> {
+        let thickness = self
+            .inner
+            .tables()
+            .post()
+            .ok()?
+            .underline_thickness()
+            .to_i16() as f32;
+        (thickness > 0.).then(|| thickness * size / f32::from(self.inner.units_per_em()))
+    }
     pub fn id(&self) -> FaceId {
         self.id
     }

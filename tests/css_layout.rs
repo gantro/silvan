@@ -563,8 +563,8 @@ fn css_color_functions_and_nested_substitution_follow_the_element() {
         );
         let span = tree.style(child(&doc, root, 1)).unwrap();
         assert_eq!(
-            p.get(&Property::BorderColor),
-            span.get(&Property::BorderColor)
+            p.get(&Property::BorderTopColor),
+            span.get(&Property::BorderTopColor)
         );
         assert_eq!(span.color(), Color([255, 0, 128, 255]));
         assert_eq!(
@@ -686,4 +686,199 @@ fn overflow_axes_compute_before_inheritance_and_classic_gutters_follow_content()
     tree.set_scrollbar_metrics(8., true);
     update(&mut tree, &doc, root, [150., 140.]);
     near(tree.bounds(child(&doc, aside, 0)).unwrap().width, 150.);
+}
+
+#[test]
+fn preserved_lines_emergency_wrap_spacing_and_relative_fonts_share_measurement() {
+    let mut doc = Document::new();
+    let root=doc.mount(html!{<main><div id="pre">"  a\n  b"</div><div id="one">"a b"</div>
+        <div id="long">"unbreakablefilename"</div><div id="plain">"unbreakablefilename"</div><div id="spaced">"a b"</div></main>});
+    let sheet=css!("main {font:normal 400 16px / 1.5 sans-serif}  #pre{white-space:pre} #one{white-space:nowrap}
+        #long,#plain{width:40px} #long{overflow-wrap:anywhere} #spaced{letter-spacing:2px;word-spacing:4px;font-weight:bolder}");
+    let mut tree = layout(&[], &[sheet]);
+    update(&mut tree, &doc, root, [300., 240.]);
+    let b = |n| tree.bounds(doc.find_id(root, n).unwrap()).unwrap();
+    let weight = tree
+        .style(doc.find_id(root, "spaced").unwrap())
+        .unwrap()
+        .get(&Property::FontWeight)
+        .and_then(|v| v.number());
+    assert_eq!(weight, Some(700.));
+    near(b("pre").height, 48.);
+    near(b("one").height, 24.);
+    assert!(b("long").height > b("plain").height);
+    assert!(
+        tree.bounds(child(&doc, doc.find_id(root, "spaced").unwrap(), 0))
+            .unwrap()
+            .width
+            > tree
+                .bounds(child(&doc, doc.find_id(root, "one").unwrap(), 0))
+                .unwrap()
+                .width
+                + 6.
+    );
+}
+
+#[test]
+fn logical_properties_follow_cascade_and_responsive_math_uses_the_layout_basis() {
+    let mut doc = Document::new();
+    let root=doc.mount(html!{<main><section id="box"/><aside id="rtl"/><article><b id="badge">"B"</b><i id="label">"label"</i></article><footer><b id="last"/><i id="first"/></footer></main>});
+    let sheet=css!("main{width:200px} section,aside{block-size:10px;inline-size:clamp(30px,calc(50% - 5px + 1px),120px);margin-inline-start:20px;margin-left:3px}
+        aside{direction:rtl;margin-inline-end:7px} article b, article i{display:inline-flex} footer{display:flex;flex-flow:row wrap;align-content:normal;gap:normal} footer b,footer i{width:12px;height:8px} footer i{order:-1}");
+    let mut tree = layout(&[], &[sheet]);
+    update(&mut tree, &doc, root, [240., 160.]);
+    let b = |s| tree.bounds(doc.find_id(root, s).unwrap()).unwrap();
+    near(b("box").width, 96.);
+    near(b("box").x, 3.);
+    near(b("rtl").x, 7.);
+    assert!(b("label").x >= b("badge").x + b("badge").width - 0.01);
+    near(b("label").y, b("badge").y);
+    assert!(b("first").x < b("last").x);
+}
+
+#[test]
+fn p1_grammars_reject_invalid_declarations_and_expand_per_longhand() {
+    use silvan_schema::css::{Property as P, inline_style};
+    for css in [
+        "border-width:thin medium thick 0",
+        "border-style:dashed dotted none solid",
+        "border-radius:80% 1em / 3px 50%",
+        "outline:medium dotted currentColor",
+        "font:italic bolder large/1.2 monospace, serif",
+        "text-decoration:underline line-through wavy currentColor 10%",
+        "width:max-content",
+        "width:calc(-1px)",
+        "aspect-ratio:16 / 0",
+        "grid-template-columns:min-content max-content 1fr",
+        "gap:normal",
+        "aspect-ratio:auto 16 / 9",
+        "padding-inline:calc(1em + 3%) max(1px,2vw)",
+        "transform-origin:right bottom",
+        "object-position:bottom 2em right 10%",
+        "transform:matrix(1,0,0,1,2,3) skew(10deg, -3deg)",
+    ] {
+        let ds = inline_style(css).unwrap_or_else(|e| panic!("{css}: {e}"));
+        assert!(ds[0].property.expand(&ds[0].value).is_some());
+    }
+    for css in [
+        "outline-offset:5%",
+        "border-radius:-1px",
+        "border-width:1px 2px 3px 4px 5px",
+        "border-left:solid dashed",
+        "visibility:collapse",
+        "pointer-events:painted",
+        "cursor:url(foo)",
+        "font:italic 12px",
+        "text-decoration:underline underline",
+        "width:clamp(2px,50%)",
+        "height:calc(1s + 2px)",
+        "margin:calc(1px+2px)",
+        "flex-flow:row row",
+        "order:1.5",
+        "object-fit:fit",
+        "object-position:right left",
+        "transform:matrix(1,2)",
+        "transform-origin:0 0 1em",
+    ] {
+        assert!(inline_style(css).is_err(), "{css}");
+    }
+    let d = inline_style("border-left:dashed 2px red")
+        .unwrap()
+        .remove(0);
+    let props: Vec<_> = d
+        .property
+        .expand(&d.value)
+        .unwrap()
+        .into_iter()
+        .map(|(p, _)| p)
+        .collect();
+    assert_eq!(
+        props,
+        [P::BorderLeftWidth, P::BorderLeftStyle, P::BorderLeftColor]
+    );
+}
+#[test]
+fn ratio_grid_intrinsics_and_math_in_padding_resolve_on_resize() {
+    let mut doc = Document::new();
+    let root=doc.mount(html!{<main><div id="ratio"/><section><b id="a">"Word"</b><b id="b"/></section><footer id="pad"><i id="child"/></footer></main>});
+    let sheet=css!("main{width:100%} #ratio{width:min(50%,100px);aspect-ratio:2 / 1} section{display:grid;width:150px;grid-template-columns:min-content 1fr}
+        footer{width:100%;box-sizing:border-box;padding-inline-start:calc(10% + 2px)} i{display:block;width:max(calc(50% - 2px),1px);height:2px}");
+    let mut t = layout(&[], &[sheet]);
+    for w in [160., 240.] {
+        update(&mut t, &doc, root, [w, 140.]);
+        let b = |n| t.bounds(doc.find_id(root, n).unwrap()).unwrap();
+        near(b("ratio").height, (w * 0.5f32).min(100.) * 0.5);
+        assert!(b("a").width > 10. && b("a").width < 75.);
+        near(b("b").x, b("a").width);
+        let left = w * 0.1 + 2.;
+        near(b("child").x, left);
+        near(b("child").width, (w - left) * 0.5 - 2.);
+    }
+}
+
+#[test]
+fn flex_auto_minimum_respects_emergency_wrap_and_zero_minimum() {
+    let mut doc = Document::new();
+    let root = doc.mount(html! {<main>
+    <section><p id="auto">"averylongfilename.ext"</p><b/></section>
+    <section><p id="zero">"averylongfilename.ext"</p><b/></section>
+    <section><p id="any">"averylongfilename.ext"</p><b/></section></main>});
+    let sheet = css!("section{display:flex;width:85px} b{flex:0 0 25px} p{flex:1 1 auto;overflow-wrap:break-word}
+        #zero{min-width:0} #any{overflow-wrap:anywhere}");
+    let mut t = layout(&[], &[sheet]);
+    update(&mut t, &doc, root, [280., 240.]);
+    let b = |n| t.bounds(doc.find_id(root, n).unwrap()).unwrap();
+    assert!(b("auto").width > 85.);
+    for name in ["zero", "any"] {
+        near(b(name).width, 60.);
+        assert!(b(name).height > b("auto").height);
+    }
+}
+
+#[test]
+fn preserved_tabs_terminal_breaks_and_inherited_line_height() {
+    let mut doc = Document::new();
+    let root = doc.mount(html!{<main><section><p id="pre">"a\tb\n"</p><p id="wrap">"a\tb"</p><p id="collapse">" a   b  \n "</p><p id="plain">"a b"</p></section>
+        <aside><p id="multiple">"a"</p></aside></main>});
+    let sheet=css!("section{font-size:16px;line-height:150%} aside{font-size:16px;line-height:1.5}
+        p{font-size:20px} #pre{white-space:pre} #wrap{white-space:pre-wrap} #collapse{white-space:pre-line}");
+    let mut tree = layout(&[], &[sheet]);
+    update(&mut tree, &doc, root, [280., 220.]);
+    let id = |name| doc.find_id(root, name).unwrap();
+    let bounds = |name| tree.bounds(id(name)).unwrap();
+    let text = |name| tree.bounds(child(&doc, id(name), 0)).unwrap().width;
+    near(bounds("multiple").height, 30.);
+    for n in ["pre", "wrap", "collapse", "plain"] {
+        near(bounds(n).height, 24.);
+    }
+    near(text("pre"), text("wrap"));
+    near(text("plain"), text("collapse"));
+    assert!(text("pre") > text("plain"));
+}
+
+#[test]
+fn transformed_containing_block_changes_only_relayout_on_entry_and_exit() {
+    let class = signal("plain");
+    let read = class.clone();
+    let mut doc = Document::new();
+    let root =
+        doc.mount(html! {<main><section class={move ||read.get()}><i id="abs"/></section></main>});
+    let css=css!("main{position:relative} section{margin-left:40px;width:40px;height:30px;transform-origin:0 0}
+        i{position:absolute;left:3px;top:6px;width:12px;height:4px} .identity{transform:matrix(1,0,0,1,0,0)}
+        .shear{transform:matrix(1,0,0,1,2,0) skewX(45deg)}");
+    let mut t = layout(&[], &[css]);
+    let abs = doc.find_id(root, "abs").unwrap();
+    for (name, x, width, dirty) in [
+        ("plain", 3., 12., true),
+        ("identity", 43., 12., true),
+        ("shear", 51., 16., false),
+        ("plain", 3., 12., true),
+    ] {
+        class.set(name);
+        doc.flush();
+        assert_eq!(update(&mut t, &doc, root, [140., 80.]), dirty, "{name}");
+        let r = t.bounds(abs).unwrap();
+        near(r.x, x);
+        near(r.width, width);
+    }
 }

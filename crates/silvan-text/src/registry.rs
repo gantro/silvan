@@ -31,6 +31,7 @@ impl Default for FontRequest {
 
 struct Face {
     family: String,
+    generic: &'static str,
     weight: u16,
     style: FontStyle,
     font: Font,
@@ -77,6 +78,7 @@ impl FontRegistry {
     ) -> FaceId {
         let id = font.id();
         self.faces.push(Face {
+            generic: font.generic(),
             family: family.into().to_lowercase(),
             weight,
             style,
@@ -84,6 +86,13 @@ impl FontRegistry {
             discovered: false,
         });
         id
+    }
+    pub fn underline_thickness(&self, face: FaceId, size: f32) -> Option<f32> {
+        self.faces
+            .iter()
+            .find(|f| f.font.id() == face)?
+            .font
+            .underline(size)
     }
     pub(crate) fn candidates(&self, request: &FontRequest) -> Vec<usize> {
         let mut order: Vec<_> = (0..self.faces.len())
@@ -94,7 +103,11 @@ impl FontRegistry {
             let family = request
                 .families
                 .iter()
-                .position(|s| s.eq_ignore_ascii_case(&face.family))
+                .position(|s| {
+                    s.eq_ignore_ascii_case(&face.family)
+                        || s == face.generic
+                        || (i == 0 && s == "system-ui")
+                })
                 .unwrap_or_else(|| {
                     request.families.len()
                         + self

@@ -24,6 +24,8 @@ fn tracks(v: Option<&Value>) -> Vec<GridTemplateComponent<String>> {
                 Value::Length(n, Unit::Fr) => fr(*n),
                 Value::Length(n, Unit::Percent) => percent(*n),
                 Value::Length(n, Unit::Px) => length(*n),
+                Value::Word(w) if w == "min-content" => min_content(),
+                Value::Word(w) if w == "max-content" => max_content(),
                 Value::Word(_) => auto(),
                 _ => length(0.),
             })
@@ -51,21 +53,62 @@ fn overflow(v: Option<&str>) -> Overflow {
         _ => Overflow::Visible,
     }
 }
+pub(crate) fn edge_width(value: Option<&Value>) -> f32 {
+    match value {
+        Some(v @ (Value::Math(..) | Value::Calc { .. })) => v.resolve_length(0.).max(0.),
+        Some(Value::Length(n, Unit::Px)) => *n,
+        Some(Value::Number(0.)) => 0.,
+        Some(v) if v.word() == Some("thin") => 1.,
+        Some(v) if v.word() == Some("thick") => 5.,
+        _ => 3.,
+    }
+}
+
 pub(crate) fn box_style(s: &ComputedStyle) -> Style {
     let len = |p| s.get(&p).map(lp).unwrap_or_else(zero);
     let optional = |p| lpa(s.get(&p), auto());
+    let dimension = |p: P| match s.word(p.clone()) {
+        Some("min-content") => Dimension::min_content(),
+        Some("max-content") => Dimension::max_content(),
+        Some("fit-content") => Dimension::fit_content(),
+        _ => optional(p).into(),
+    };
     let margin = |p| lpa(s.get(&p), zero());
-    let border = if s.word(P::BorderStyle) == Some("solid") {
-        s.get(&P::BorderWidth).map(lp).unwrap_or_else(|| length(3.))
-    } else {
-        zero()
+    let border = |kind, width| {
+        if matches!(s.word(kind), Some("solid" | "dashed" | "dotted")) {
+            length(edge_width(s.get(&width)))
+        } else {
+            zero()
+        }
     };
     let mut style = Style {
         display: match s.word(P::Display) {
-            Some("flex") => Display::Flex,
+            Some("flex" | "inline-flex") => Display::Flex,
+            Some("inline-block") => Display::FlowRoot,
             Some("grid") => Display::Grid,
             Some("none") => Display::None,
             _ => Display::Block,
+        },
+        direction: if s.word(P::Direction) == Some("rtl") {
+            taffy::style::Direction::Rtl
+        } else {
+            taffy::style::Direction::Ltr
+        },
+        aspect_ratio: match s.get(&P::AspectRatio) {
+            Some(Value::List(xs)) => xs[0].number(),
+            _ => None,
+        },
+        align_content: match s.word(P::AlignContent) {
+            Some("center") => AlignContent::CENTER,
+            Some("end") => AlignContent::END,
+            Some("start") => AlignContent::START,
+            Some("flex-start") => AlignContent::FLEX_START,
+            Some("flex-end") => AlignContent::FLEX_END,
+            Some("space-around") => AlignContent::SPACE_AROUND,
+            Some("space-between") => AlignContent::SPACE_BETWEEN,
+            Some("space-evenly") => AlignContent::SPACE_EVENLY,
+            Some("stretch") => AlignContent::STRETCH,
+            _ => AlignContent::NORMAL,
         },
         box_sizing: if s.word(P::BoxSizing) == Some("border-box") {
             BoxSizing::BorderBox
@@ -78,8 +121,8 @@ pub(crate) fn box_style(s: &ComputedStyle) -> Style {
             _ => Position::Static,
         },
         size: Size {
-            width: optional(P::Width).into(),
-            height: optional(P::Height).into(),
+            width: dimension(P::Width),
+            height: dimension(P::Height),
         },
         min_size: Size {
             width: optional(P::MinWidth),
@@ -102,10 +145,10 @@ pub(crate) fn box_style(s: &ComputedStyle) -> Style {
             left: len(P::PaddingLeft),
         },
         border: Rect {
-            top: border,
-            right: border,
-            bottom: border,
-            left: border,
+            top: border(P::BorderTopStyle, P::BorderTopWidth),
+            right: border(P::BorderRightStyle, P::BorderRightWidth),
+            bottom: border(P::BorderBottomStyle, P::BorderBottomWidth),
+            left: border(P::BorderLeftStyle, P::BorderLeftWidth),
         },
         margin: Rect {
             top: margin(P::MarginTop),
@@ -128,7 +171,7 @@ pub(crate) fn box_style(s: &ComputedStyle) -> Style {
             Some("wrap-reverse") => FlexWrap::WrapReverse,
             _ => FlexWrap::NoWrap,
         },
-        flex_basis: optional(P::FlexBasis).into(),
+        flex_basis: dimension(P::FlexBasis),
         flex_grow: s.get(&P::FlexGrow).and_then(Value::number).unwrap_or(0.),
         flex_shrink: s.get(&P::FlexShrink).and_then(Value::number).unwrap_or(1.),
         align_items: align(s.word(P::AlignItems)),

@@ -59,7 +59,10 @@ impl Sample {
                     .and_then(|v| v.used_color(style.color()))
                     .unwrap_or(Color([0; 4])),
             ),
-            Property::BorderColor => Self::Ink(
+            Property::BorderTopColor
+            | Property::BorderRightColor
+            | Property::BorderBottomColor
+            | Property::BorderLeftColor => Self::Ink(
                 style
                     .get(p)
                     .and_then(Value::color)
@@ -144,7 +147,10 @@ impl StyleTimeline {
         for (name, p) in [
             ("color", Property::Color),
             ("background-color", Property::BackgroundColor),
-            ("border-color", Property::BorderColor),
+            ("border-color", Property::BorderTopColor),
+            ("border-color", Property::BorderRightColor),
+            ("border-color", Property::BorderBottomColor),
+            ("border-color", Property::BorderLeftColor),
             ("opacity", Property::Opacity),
             ("transform", Property::Transform),
         ] {

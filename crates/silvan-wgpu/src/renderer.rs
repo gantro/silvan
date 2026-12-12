@@ -28,6 +28,8 @@ pub(crate) enum Kind {
     Image,
     FullLayer,
     Shadow,
+    CornerShadow,
+    Edges,
     Premultiplied,
     #[cfg(feature = "raster-text")]
     Raster,
@@ -93,6 +95,9 @@ pub(crate) struct Renderer {
     pub queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
     shadow: Option<wgpu::RenderPipeline>,
+    corner_shadow: Option<wgpu::RenderPipeline>,
+    edges: Option<wgpu::RenderPipeline>,
+    edge_styles: lru::LruCache<[[u32; 4]; 8], wgpu::BindGroup>,
     shader: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
     #[cfg(feature = "raster-text")]
@@ -368,6 +373,9 @@ impl Renderer {
             shader,
             layout,
             shadow: None,
+            corner_shadow: None,
+            edges: None,
+            edge_styles: lru::LruCache::new(std::num::NonZeroUsize::new(64).unwrap()),
             images: HashMap::new(),
             gradients: lru::LruCache::new(std::num::NonZeroUsize::new(64).unwrap()),
             layers: vec![],
@@ -514,7 +522,12 @@ impl Renderer {
                 pass.set_scissor_rect(x, y, w, h);
                 pass.set_pipeline(match batch.sample.kind {
                     Kind::Image => &self.pipeline,
+                    Kind::Edges => self.edges.as_ref().expect("prepared edge pipeline"),
                     Kind::Shadow => self.shadow.as_ref().expect("prepared shadow pipeline"),
+                    Kind::CornerShadow => self
+                        .corner_shadow
+                        .as_ref()
+                        .expect("prepared corner shadow pipeline"),
                     Kind::FullLayer => &self.full_layer,
                     Kind::Premultiplied => &self.premultiplied,
                     #[cfg(feature = "raster-text")]

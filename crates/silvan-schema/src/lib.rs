@@ -118,6 +118,14 @@ pub enum BackgroundSource {
     Gradient(canvas::LinearGradient),
 }
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum EdgeStyle {
+    Solid,
+    Dashed,
+    Dotted,
+    Wavy,
+}
+
 #[derive(Clone, Debug)]
 pub enum PaintCommand {
     DrawGlyphRun {
@@ -129,6 +137,15 @@ pub enum PaintCommand {
     /// Map the path's coordinate box to the destination rectangle.
     FillPath(Rect, Outline, Color),
     FillRect(Rect, Color),
+    /// Sides run clockwise from top, corners clockwise from top left.
+    BoxEdges {
+        rect: Rect,
+        radii: [[f32; 2]; 4],
+        widths: [f32; 4],
+        colors: [Color; 4],
+        styles: [EdgeStyle; 4],
+    },
+
     /// Fill the border box outside its rounded inner edge. The enclosing rounded clip supplies the outer edge.
     RoundedBorder {
         rect: Rect,
@@ -140,6 +157,14 @@ pub enum PaintCommand {
     BoxShadow {
         rect: Rect,
         radius: f32,
+        offset: [f32; 2],
+        blur: f32,
+        color: Color,
+    },
+    /// Outer shadow of a box with independently sized elliptical corners (TL, TR, BR, BL).
+    CornerShadow {
+        rect: Rect,
+        radii: [[f32; 2]; 4],
         offset: [f32; 2],
         blur: f32,
         color: Color,

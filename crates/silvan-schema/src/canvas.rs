@@ -103,6 +103,7 @@ impl From<LinearGradient> for Paint {
 pub enum ClipShape {
     Rect(Rect),
     Rounded(Rect, f32),
+    Corners(Rect, [[f32; 2]; 4]),
     Path(Outline),
 }
 #[derive(Clone, Debug)]

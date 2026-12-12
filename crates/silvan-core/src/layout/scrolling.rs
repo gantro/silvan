@@ -146,9 +146,9 @@ impl LayoutTree<'_> {
         }
         for step in self.order.steps.iter().rev() {
             match *step {
-                stacking::Step::Scrollbars(i) => {
+                stacking::Step::AfterChildren(i) => {
                     let p = &self.placed[i];
-                    if p.space.hit(p.region, point) {
+                    if self.pointer_eligible(p.id) && p.space.hit(p.region, point) {
                         for axis in 0..2 {
                             if let Some(b) = self.bar(p, axis)
                                 && p.space.hit(Region::new(b.track, 0.), point)
@@ -159,7 +159,8 @@ impl LayoutTree<'_> {
                     }
                 }
                 stacking::Step::Paint(i)
-                    if self.placed[i].space.hit(self.placed[i].region, point) =>
+                    if self.pointer_eligible(self.placed[i].id)
+                        && self.placed[i].space.hit(self.placed[i].region, point) =>
                 {
                     break;
                 }

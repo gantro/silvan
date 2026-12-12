@@ -15,7 +15,7 @@ input[type="checkbox"], input[type="radio"] { width: 23px; height: 23px; flex-sh
 input[type="range"] { width: 180px; height: 30px; }
 button:hover { background: #edf5f1; }
 button:active { background: #d6e8df; }
-button:focus, input:focus, select:focus, textarea:focus { border: 2px solid #176c88; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #176c88; outline-offset: 1px; }
 button:disabled, input:disabled, select:disabled, textarea:disabled { background: #e6e9e6; color: #667475; }
 dialog { position: absolute; left: 12%; top: 16%; width: 76%; padding: 24px; background: #ffffff; border: 1px solid #869c98; }
 
@@ -36,6 +36,6 @@ i, em { font-style: italic; }
     button, input, select, textarea, dialog { background: #262d31; color: #edf2f4; border-color: #84979e; }
     button:hover { background: #34444a; }
     button:active { background: #415359; }
-    button:focus, input:focus, select:focus, textarea:focus { border-color: #84cee4; }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline-color: #84cee4; }
     button:disabled, input:disabled, select:disabled, textarea:disabled { background: #25292b; color: #a1aaae; }
 }

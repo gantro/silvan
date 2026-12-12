@@ -46,9 +46,18 @@ impl SystemFonts {
                 .families
                 .iter()
                 .position(|s| {
+                    let family = match s.as_str() {
+                        "serif" => fontdb::Family::Serif,
+                        "sans-serif" | "system-ui" => fontdb::Family::SansSerif,
+                        "monospace" => fontdb::Family::Monospace,
+                        "fantasy" => fontdb::Family::Fantasy,
+                        "cursive" => fontdb::Family::Cursive,
+                        _ => fontdb::Family::Name(s),
+                    };
+                    let name = self.catalog.family_name(&family);
                     info.families
                         .iter()
-                        .any(|(name, _)| s.eq_ignore_ascii_case(name))
+                        .any(|(candidate, _)| name.eq_ignore_ascii_case(candidate))
                 })
                 .unwrap_or(usize::MAX);
             (
@@ -77,6 +86,7 @@ impl SystemFonts {
                 family: info.families.first()?.0.to_lowercase(),
                 weight: info.weight.0,
                 style: font_style(info.style),
+                generic: font.generic(),
                 font,
                 discovered: true,
             });

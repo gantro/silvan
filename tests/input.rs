@@ -637,3 +637,96 @@ fn hidden_scrolls_for_focus_but_passes_wheel_and_classic_thumb_drags() {
     pointer(&mut v, Pointer::Mouse, PointerPhase::Up, [135., 55.]);
     assert!(v.layout.scroll_offset(scroller).unwrap()[1] > 100.);
 }
+
+#[test]
+fn keyboard_outline_preserves_geometry_and_pointer_focus_modality() {
+    let mut v =
+        view(html! {<main><button id="a">"one"</button><button id="b">"two"</button></main>});
+    let a = id(&v, "a");
+    let b = id(&v, "b");
+    let before = v.layout.bounds(a).unwrap();
+    let hit = v.layout.hit_test([before.x + 1., before.y + 1.]);
+    key(&mut v, "Tab");
+    assert_eq!(v.focused(), Some(a));
+    assert_eq!(v.layout.bounds(a), Some(before));
+    assert_eq!(v.layout.hit_test([before.x + 1., before.y + 1.]), hit);
+    assert!(
+        v.layout
+            .style(a)
+            .unwrap()
+            .get(&silvan_schema::css::Property::OutlineWidth)
+            .is_some()
+    );
+    let r = v.layout.bounds(b).unwrap();
+    pointer(
+        &mut v,
+        Pointer::Mouse,
+        PointerPhase::Down,
+        [r.x + r.width / 2., r.y + r.height / 2.],
+    );
+    assert_eq!(v.focused(), Some(b));
+    assert!(
+        v.layout
+            .style(b)
+            .unwrap()
+            .get(&silvan_schema::css::Property::OutlineWidth)
+            .is_none()
+    );
+}
+
+#[test]
+fn pointer_and_visibility_overrides_preserve_layout_and_keyboard_focus() {
+    let mut v = view(
+        html! {<main><button id="base" style="position:absolute;left:0;top:0;width:100px;height:60px"/>
+        <section id="overlay" style="position:absolute;left:0;top:0;width:100px;height:60px;pointer-events:none">
+        <button id="through" style="width:20px;height:20px;pointer-events:auto;cursor:grab"/>
+        <button id="keys" style="width:20px;height:20px"/></section>
+        <section id="hidden" style="visibility:hidden;height:50px"><button id="off"/><button id="on" style="visibility:visible"/></section></main>},
+    );
+    assert_eq!(v.layout.hit_test([80., 45.]), Some(id(&v, "base")));
+    assert_eq!(v.layout.hit_test([8., 8.]), Some(id(&v, "through")));
+    assert_eq!(v.cursor_at([8., 8.]), "grab");
+    assert!(v.focus_node(id(&v, "keys")).unwrap());
+    assert!(!v.focus_node(id(&v, "off")).unwrap());
+    assert!(v.focus_node(id(&v, "on")).unwrap());
+    assert_eq!(v.layout.bounds(id(&v, "hidden")).unwrap().height, 50.);
+    #[cfg(feature = "accessibility")]
+    assert_eq!(
+        v.accessibility_tree(1.)
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.role() == silvan::accesskit::Role::Button)
+            .count(),
+        4
+    );
+}
+
+#[test]
+fn flipping_direction_moves_the_logical_inset_and_preserves_editor_selection() {
+    let dir = signal("direction:ltr;position:relative");
+    let read = dir.clone();
+    let mut v = view(
+        html! {<main style={move ||read.get()}><input id="field" value="abc" style="position:absolute;inset-inline-start:10px;width:60px"/></main>},
+    );
+    let field = id(&v, "field");
+    v.focus_node(field).unwrap();
+    key(&mut v, "Home");
+    key_event(
+        &mut v,
+        "ArrowRight",
+        true,
+        Modifiers {
+            shift: true,
+            ..Default::default()
+        },
+        None,
+    );
+    let bounds = v.layout.bounds(field).unwrap();
+    assert_eq!(v.editor(field).unwrap().selected_text(), "a");
+    dir.set("direction:rtl;position:relative");
+    v.refresh().unwrap();
+    let mirrored = v.layout.bounds(field).unwrap();
+    assert!((320. - mirrored.x - mirrored.width - bounds.x).abs() < 0.1);
+    assert_eq!(v.editor(field).unwrap().selected_text(), "a");
+    assert_eq!(v.focused(), Some(field));
+}

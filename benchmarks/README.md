@@ -16,7 +16,7 @@ python benchmarks/run.py --backend vulkan --output target/vulkan.json
 | 1,000 retained nodes and 100 distinct SVG paths | Time from document construction through first offscreen readback at 640 × 400, including a new device, pipelines and cold resources. Also measures mounting, draw calls, geometry upload bytes and the size of the release Canvas gallery executable with its embedded font. |
 | 10,000 visible glyphs | One 100-glyph line repeated on 100 baselines. Both providers use the same shaped run. Physical targets grow with scale to keep every glyph visible at 0.5×, 1×, 2×, 4× and 8×. Each provider/scale starts on a fresh device, followed by five warm re-preparations and frames. Reports CPU preparation and encoding, GPU draw duration, resident texture bytes, additional uploads and mean absolute alpha difference across the union of inked pixels. |
 | Reactive text and style updates plus resize | 64 updates of the bound label, CSS class and viewport. Samples cover effect flushing, the combined cascade/layout update, and display-list painting. |
-| 100,000-item fixed-height list | 360 × 400 viewport, 20-pixel rows, two overscan rows on each side. Mixes single-row scrolls and 6,000-row jumps over 64 input updates. Counts all live nodes and live Rust heap growth after loading the font. A separate 32-frame sequence measures synchronous scroll-to-readback latency. |
+| 100,000-item fixed-height list | 360 × 400 viewport, 20-pixel rows, two overscan rows on each side. Mixes single-row scrolls and 6,000-row jumps over 64 input updates. Counts all live nodes and live Rust heap growth after loading the font. A separate 32-frame sequence measures synchronous scroll-to-readback latency, display-list painting, preparation, GPU time and draw calls. The `p1_list` variant applies a dashed border, elliptical corners, logical padding with CSS math, dotted underlining and letter spacing to the same rows. |
 | Dynamic canvas | Sixteen frames each generate and encode 32 changing Bézier paths at 256 × 128. Records CPU construction and GPU preparation together, draw calls, nontransparent pixels, GPU duration and total synchronous frame time. |
 | Idle and multi-window | Two native windows share a device and external texture. After initial mapping settles, one invalidation must update only its target. The probe counts submissions during 350 ms of idle time and samples live Rust heap and backend-reported GPU allocation bytes. |
 
@@ -61,6 +61,17 @@ The final Windows DX12 run passed all release budgets on the Ryzen 5 5600X and R
 | List scroll through readback p95 | 0.83–2.40 ms | 1.72 ms | 16.7 ms |
 
 An intermediate implementation compiled the Gaussian shadow into the general paint pipeline and measured 1,266 ms for first paint. The renderer now creates a dedicated shadow pipeline on first use. The static scene retained its 101 draw calls. A separate offscreen fixture verifies that repeating a one-pixel image 8,192 times costs one draw. The timings above describe individual launches with ordinary OS and driver cache behavior. [Prior release runs](results/v0.3-release-dx12.json) · [Tiling and shadow fixtures](../tests/vector_boxes.rs)
+
+## CSS P1 reference run
+
+On the Windows DX12 reference desktop, the flat and styled workloads each retained 52 live nodes. The styled list adds dashed borders, elliptical corners, logical padding and dotted text decorations. The table reports p95 over 32 scroll-to-readback frames, except draw calls, which count the last frame. [P1 measurements and machine details](results/css-p1-windows-dx12.json)
+
+| List workload | Paint | GPU preparation | GPU draw | Scroll through readback | Draw calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Flat | 0.021 ms | 0.113 ms | 0.004 ms | 1.27 ms | 1 |
+| P1 styles | 0.051 ms | 0.094 ms | 0.070 ms | 2.93 ms | 80 |
+
+The P0 flat-list readback measured 1.72 ms. P1 measured 0.030 ms for update style/layout and 0.0013 ms for update paint. Static first paint took 495 ms with 101 draws. The cold and warm editor color changes each presented one editor frame, shaped zero paragraphs and ran zero layouts. The idle probe submitted zero frames. All release budgets passed. [P0 comparison](results/css-p0-windows-dx12.json) · [Release budgets](budgets.json)
 
 ## Recorded results
 

@@ -20,6 +20,30 @@ pub(crate) fn aligned_offset(align: Option<&str>, rtl: bool, space: f32) -> f32 
     }
 }
 
+pub(crate) fn text_options(s: &ComputedStyle) -> silvan_text::paragraph::TextOptions {
+    use silvan_text::paragraph::{EmergencyWrap, TextOptions};
+    let ws = s.word(P::WhiteSpace);
+    let spacing = |p| {
+        s.get(&p)
+            .and_then(|v| match v {
+                Value::Length(n, Unit::Px) => Some(*n),
+                _ => None,
+            })
+            .unwrap_or(0.)
+    };
+    TextOptions {
+        letter_spacing: spacing(P::LetterSpacing),
+        word_spacing: spacing(P::WordSpacing),
+        preserve_spaces: matches!(ws, Some("pre" | "pre-wrap")),
+        preserve_breaks: matches!(ws, Some("pre" | "pre-wrap" | "pre-line")),
+        wrap: match s.word(P::OverflowWrap) {
+            Some("anywhere") => EmergencyWrap::Anywhere,
+            Some("break-word") => EmergencyWrap::BreakWord,
+            _ => EmergencyWrap::Normal,
+        },
+        rtl: Some(s.word(P::Direction) == Some("rtl")),
+    }
+}
 pub(crate) fn text_style(s: &ComputedStyle) -> TextStyle {
     let size = s.font_size();
     let weight = match s.get(&P::FontWeight) {
@@ -61,6 +85,7 @@ pub(crate) struct Source {
     pub id: NodeId,
     pub text: String,
     pub style: TextStyle,
+    pub options: silvan_text::paragraph::TextOptions,
 }
 pub(crate) struct Paragraph {
     pub sources: Vec<Source>,
@@ -85,10 +110,17 @@ impl Paragraph {
         let normalized: Vec<String> = sources
             .iter()
             .map(|s| {
-                s.text
-                    .chars()
+                let text = s.text.replace("\r\n", "\n").replace('\r', "\n");
+                if s.options.preserve_spaces {
+                    space = text.ends_with(' ');
+                    return text;
+                }
+                text.chars()
                     .filter_map(|c| {
-                        if collapsible_space(c) {
+                        if c == '\n' && s.options.preserve_breaks {
+                            space = true;
+                            Some(c)
+                        } else if collapsible_space(c) {
                             let emit = !space;
                             space = true;
                             emit.then_some(' ')
@@ -108,7 +140,8 @@ impl Paragraph {
                 style: &s.style,
             })
             .collect();
-        let shaped = ShapedParagraph::new(fonts, &spans, ellipsis)?;
+        let options: Vec<_> = sources.iter().map(|s| s.options).collect();
+        let shaped = ShapedParagraph::styled(fonts, &spans, &options, ellipsis)?;
         Ok(Self {
             sources,
             nowrap,
@@ -136,7 +169,11 @@ impl Paragraph {
             AvailableSpace::MinContent => 0.,
             AvailableSpace::MaxContent => f32::INFINITY,
         });
-        let lines = self.lines(width);
+        let lines = if known.width.is_none() && available.width == AvailableSpace::MinContent {
+            self.shaped.min_content(!self.nowrap).into()
+        } else {
+            self.lines(width)
+        };
         Size {
             width: known
                 .width

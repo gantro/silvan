@@ -677,9 +677,17 @@ fn shadow_mask_matches_a_gaussian_convolution_at_two_scales() -> silvan::Result<
     let h = 16usize;
     let samples = 16usize;
     let mut peak = 0f64;
-    for (radius, blur) in [(0usize, 6usize), (6, 6), (8, 12), (4, 2)] {
+    for (radii, blur) in [
+        ([[0, 0]; 4], 6),
+        ([[6, 6]; 4], 6),
+        ([[8, 8]; 4], 12),
+        ([[4, 4]; 4], 2),
+        ([[12, 8], [2, 6], [6, 1], [0, 0]], 6),
+    ] {
+        let axis = |i: usize| radii.map(|r| format!("{}px", r[i])).join(" ");
+        let radius = format!("{} / {}", axis(0), axis(1));
         let style = format!(
-            "position:absolute;left:2px;top:18px;width:{w}px;height:{h}px;border-radius:{radius}px;box-shadow:44px 0 {blur}px black"
+            "position:absolute;left:2px;top:18px;width:{w}px;height:{h}px;border-radius:{radius};box-shadow:44px 0 {blur}px black"
         );
         let view = App::new()
             .size(96, 56)
@@ -692,14 +700,20 @@ fn shadow_mask_matches_a_gaussian_convolution_at_two_scales() -> silvan::Result<
                 / (sigma * (2. * std::f64::consts::PI).sqrt() * samples as f64)
         };
         let grid = |n: usize| (n as f64 + 0.5) / samples as f64;
-        let radius = radius as f64;
+        let inset = |y: f64, [rx, ry]: [usize; 2]| {
+            if y >= ry as f64 {
+                return 0.;
+            }
+            let t = 1. - y / ry as f64;
+            rx as f64 * (1. - (1. - t * t).sqrt())
+        };
         let rows: Vec<_> = (0..h * samples)
             .map(|j| {
                 let y = grid(j);
-                let dy = (y - y.clamp(radius, h as f64 - radius)).abs();
-                let edge = radius - (radius * radius - dy * dy).max(0.).sqrt();
-                let start = ((edge * samples as f64 - 0.5).ceil() as usize).min(w * samples / 2);
-                (start, w * samples - start)
+                let left = inset(y, radii[0]).max(inset(h as f64 - y, radii[3]));
+                let right = inset(y, radii[1]).max(inset(h as f64 - y, radii[2]));
+                let index = |v: f64| ((v * samples as f64 - 0.5).ceil() as usize).min(w * samples);
+                (index(left), index(w as f64 - right))
             })
             .collect();
         for scale in [1u32, 2] {
@@ -733,6 +747,152 @@ fn shadow_mask_matches_a_gaussian_convolution_at_two_scales() -> silvan::Result<
             peak = peak.max(worst);
             assert!(!exceeded, "Gaussian reference mismatch: peak {peak:.2}/255");
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn physical_divider_outline_and_asymmetric_percentage_corners() -> silvan::Result<()> {
+    let view=App::new().size(60,48).font(font()?).stylesheet(css!("div{position:absolute;top:3px;left:3px;width:20px;height:16px;background:red;
+        border-left:thick solid lime;outline:1px solid blue;outline-offset:1px} aside{position:absolute;left:30px;top:2px;width:24px;height:18px;overflow:hidden;border-radius:100% 0 0 0 / 100% 0 0 0} b{display:block;background:red;height:18px}
+        p{position:absolute;left:2px;top:28px;width:28px;height:12px;background:blue;border-radius:100% / 200%}
+        i{position:absolute;left:34px;top:28px;width:24px;height:8px;border-top:2px dashed red;border-bottom:2px dotted blue}"))
+        .mount(||html!{<main><div/><aside id="corner"><b/></aside><p/><i id="dashes"/></main>})?;
+    let mut gpu = OffscreenRenderer::new(&view.scene(Color([0; 4])))?;
+    for scale in [1, 2] {
+        let width = 60 * scale;
+        let frame = gpu.render(width, 48 * scale, scale as f32)?;
+        let at = |x, y| pixel(&frame, width, x * scale, y * scale);
+        assert_eq!(at(1, 9), [0, 0, 255, 255]);
+        assert_eq!(at(5, 9), [0, 255, 0, 255]);
+        assert_eq!(at(9, 9), [255, 0, 0, 255]);
+        assert_eq!(at(31, 3), [0; 4]);
+        assert_eq!(at(51, 7), [255, 0, 0, 255]);
+        assert_eq!(at(2, 28), [0; 4]);
+        assert_eq!(at(16, 28), [0, 0, 255, 255]);
+        assert_eq!(at(3, 34), [0, 0, 255, 255]);
+        assert_eq!(at(36, 28), [255, 0, 0, 255]);
+        assert_eq!(at(42, 28), [0; 4]);
+        let edges = view
+            .layout
+            .bounds(view.document.find_id(view.root, "dashes").unwrap())
+            .unwrap();
+        let bottom = (edges.y + edges.height - 1.) as u32;
+        assert!(at(35, bottom)[2] > 120);
+        assert_eq!(at(37, bottom), [0; 4]);
+    }
+    Ok(())
+}
+
+#[test]
+fn replaced_image_fit_and_position_crop_at_the_content_edge() -> silvan::Result<()> {
+    let r = [255, 0, 0, 255];
+    let g = [0, 255, 0, 255];
+    let b = [0, 0, 255, 255];
+    let w = [255; 4];
+    let image = silvan::Image::from_rgba8(4, 1, [r, g, b, w].concat())?;
+    let view=App::new().size(28,10).font(font()?).image("strip",std::sync::Arc::new(image)).stylesheet(css!("img {position:absolute;width:8px;height:8px;top:0;background:black}
+        #crop{object-fit:cover;object-position:right center} #letter{left:10px;object-fit:contain}
+        #small{left:20px;object-fit:scale-down;object-position:left bottom}
+        #natural,#ratio{height:auto;top:8px;aspect-ratio:auto 1/1} #ratio{left:10px;aspect-ratio:1/1}")).mount(||html!{<main><img id="crop" src="strip"/><img id="letter" src="strip"/><img id="small" src="strip"/><img id="natural" src="strip"/><img id="ratio" src="strip"/></main>})?;
+    let mut gpu = OffscreenRenderer::new(&view.scene(Color([0; 4])))?;
+    for scale in [1, 2] {
+        let height = |id| {
+            view.layout
+                .bounds(view.document.find_id(view.root, id).unwrap())
+                .unwrap()
+                .height
+        };
+        close(height("natural"), 2.);
+        close(height("ratio"), 8.);
+        let width = 28 * scale;
+        let f = gpu.render(width, 10 * scale, scale as f32)?;
+        let at = |x, y| pixel(&f, width, x * scale, y * scale);
+        assert_eq!(at(1, 2), w);
+        assert_eq!(at(8, 2), [0; 4]);
+        assert_eq!(at(10, 0), [0, 0, 0, 255]);
+        assert_eq!(at(10, 3), r);
+        assert_eq!(at(17, 4), w);
+        assert_eq!(at(20, 7), r);
+        assert_eq!(at(23, 7), w);
+        assert_eq!(at(24, 7), [0, 0, 0, 255]);
+    }
+    Ok(())
+}
+
+#[test]
+fn top_left_rotation_and_transformed_containing_block_share_input_and_pixel_geometry()
+-> silvan::Result<()> {
+    let view=App::new().size(112,92).font(font()?).stylesheet(css!("main{width:112px;height:92px;position:relative}
+        section{margin-left:45px;margin-top:10px;width:50px;height:60px;transform:matrix(1,0,0,1,0,0)}
+        input{position:absolute;left:20px;top:12px;width:42px;height:18px;border:none;background:red;transform-origin:top left;transform:rotate(90deg) skewX(0deg)}"))
+        .mount(||html!{<main><section id="parent"><input id="field" value="x"/></section></main>})?;
+    let mut view = view;
+    let field = view.document.find_id(view.root, "field").unwrap();
+    let parent = view
+        .layout
+        .bounds(view.document.find_id(view.root, "parent").unwrap())
+        .unwrap();
+    let bounds = view.layout.bounds(field).unwrap();
+    close(bounds.x, parent.x + 20. - 18.);
+    close(bounds.y, parent.y + 12.);
+    close(bounds.width, 18.);
+    close(bounds.height, 42.);
+    view.focus_node(field)?;
+    let caret = view.ime_area().unwrap();
+    assert_eq!(
+        view.layout.hit_test([caret.x + 0.5, caret.y + 0.5]),
+        Some(field)
+    );
+    let node = view
+        .accessibility_tree(2.)
+        .nodes
+        .into_iter()
+        .find(|(_, n)| n.role() == Role::TextInput)
+        .unwrap()
+        .1;
+    close(node.bounds().unwrap().x0 as f32, bounds.x * 2.);
+    let mut gpu = OffscreenRenderer::new(&view.scene(Color([0; 4])))?;
+    assert_eq!(
+        pixel(
+            &gpu.render(112, 92, 1.)?,
+            112,
+            (bounds.x + 2.) as u32,
+            (bounds.y + 35.) as u32
+        ),
+        [255, 0, 0, 255]
+    );
+    Ok(())
+}
+
+#[test]
+fn decoration_propagates_through_bidi_spans_in_both_text_providers() -> silvan::Result<()> {
+    let view=App::new().size(160,42).font(font()?).stylesheet(css!("p{margin:0;color:black;font:16px / 24px sans-serif;text-decoration:underline line-through red solid 2px} span{color:blue;letter-spacing:1px}"))
+        .mount(||html!{<main><p>"ab "<span>"אב"</span>" cd"<span id="atom" style="display:inline-block">"A"</span></p></main>})?;
+    for mode in [TextRenderMode::Raster, TextRenderMode::Slug] {
+        let list = view.layout.display_list(Color([0; 4]), mode);
+        let decorations = list
+            .commands
+            .iter()
+            .filter(|cmd| matches!(cmd, PaintCommand::FillRect(_, Color([255, 0, 0, 255]))))
+            .count();
+        assert!(decorations >= 6);
+        let atom = view
+            .layout
+            .bounds(view.document.find_id(view.root, "atom").unwrap())
+            .unwrap();
+        assert!(!list.commands.iter().any(|c|matches!(c,PaintCommand::FillRect(r,Color([255,0,0,255])) if r.x>=atom.x && r.x<atom.x+atom.width)));
+        let mut gpu = OffscreenRenderer::new(&list)?;
+        let frame = gpu.render(160, 42, 1.)?;
+        assert!(
+            frame
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|c| **c == [255, 0, 0, 255])
+                .count()
+                > 30
+        );
     }
     Ok(())
 }

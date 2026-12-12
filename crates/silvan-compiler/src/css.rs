@@ -61,6 +61,9 @@ impl parser::PseudoElement for NoElement {
 struct Pseudo(State);
 impl ToCss for Pseudo {
     fn to_css<W: fmt::Write>(&self, w: &mut W) -> fmt::Result {
+        if self.0 == State::FocusVisible {
+            return w.write_str(":focus-visible");
+        }
         write!(w, ":{}", format!("{:?}", self.0).to_ascii_lowercase())
     }
 }
@@ -70,7 +73,7 @@ impl parser::NonTSPseudoClass for Pseudo {
         matches!(self.0, State::Active | State::Hover)
     }
     fn is_user_action_state(&self) -> bool {
-        self.is_active_or_hover() || self.0 == State::Focus
+        self.is_active_or_hover() || matches!(self.0, State::Focus | State::FocusVisible)
     }
 }
 impl<'i> parser::Parser<'i> for Grammar {
@@ -84,6 +87,7 @@ impl<'i> parser::Parser<'i> for Grammar {
         Ok(Pseudo(match name.to_ascii_lowercase().as_str() {
             "hover" => State::Hover,
             "focus" => State::Focus,
+            "focus-visible" => State::FocusVisible,
             "active" => State::Active,
             "checked" => State::Checked,
             "disabled" => State::Disabled,
@@ -243,12 +247,12 @@ mod tests {
             "[kind^=x] {color:red}",
             "p {float:left}",
             "p {display:table}",
-            "p {width:calc(1px + 2%)}",
+            "p {width:calc(1px + 2)}",
             "p {width:calc(50%+ 2px)}",
-            "p {width:calc(50% - 1em)}",
+            "p {width:calc(50% - 1s)}",
             "p {width:calc(50% * 2px)}",
-            "p {height:calc(20% + 2px - 1px)}",
-            "p {padding:calc(50% + 1px)}",
+            "p {height:clamp(20%, 2px)}",
+            "p {padding:min(50%, auto)}",
             "p {box-shadow:inset 1px 2px red}",
             "p {box-shadow:0 0 -1px red}",
             "p {box-shadow:0 2px red, 0 3px blue}",

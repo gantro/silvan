@@ -1,25 +1,20 @@
 use crate::ComputedStyle;
-use kurbo::{Affine, PathEl, Point, RoundedRect, Shape};
+use kurbo::{Affine, PathEl, Point};
 use silvan_schema::{
     Rect,
     canvas::{ClipShape, LinearGradient},
-    css::{Property, Unit, Value},
+    css::{Property, Value},
 };
 use std::sync::Arc;
 
 pub(super) fn length(v: &Value, extent: f32) -> f32 {
-    match v {
-        Value::Length(n, Unit::Percent) => n * extent,
-        Value::Length(n, Unit::Px) => *n,
-        Value::Calc { percent, px } => percent * extent + px,
-        _ => 0.,
-    }
+    v.resolve_length(extent)
 }
 pub(super) fn transform(style: &ComputedStyle, r: Rect) -> Affine {
     let Some(Value::List(ops)) = style.get(&Property::Transform) else {
         return Affine::IDENTITY;
     };
-    around_center(transform_list(ops, r), r)
+    around_origin(transform_list(ops, r), r, style)
 }
 pub(crate) fn transform_list(ops: &[Value], r: Rect) -> Affine {
     let mut m = Affine::IDENTITY;
@@ -30,14 +25,24 @@ pub(crate) fn transform_list(ops: &[Value], r: Rect) -> Affine {
                 f64::from(length(&v[1], r.height)),
             )),
             Value::Rotate(a) => Affine::rotate(f64::from(*a)),
+            Value::Matrix(m) => Affine::new(m.map(f64::from)),
+            Value::Skew([x, y]) => {
+                Affine::new([1., f64::from(*y).tan(), f64::from(*x).tan(), 1., 0., 0.])
+            }
             Value::Scale([x, y]) => Affine::scale_non_uniform(f64::from(*x), f64::from(*y)),
             _ => continue,
         };
     }
     m
 }
-pub(crate) fn around_center(m: Affine, r: Rect) -> Affine {
-    let center = kurbo_rect(r).center().to_vec2();
+pub(crate) fn around_origin(m: Affine, r: Rect, s: &ComputedStyle) -> Affine {
+    let center = match s.get(&Property::TransformOrigin) {
+        Some(Value::List(v)) => kurbo::Vec2::new(
+            f64::from(r.x + length(&v[0], r.width)),
+            f64::from(r.y + length(&v[1], r.height)),
+        ),
+        _ => kurbo_rect(r).center().to_vec2(),
+    };
     Affine::translate(center) * m * Affine::translate(-center)
 }
 pub(super) fn gradient(
@@ -71,6 +76,30 @@ pub(super) fn gradient(
     .ok()
     .map(LinearGradient::with_srgb_interpolation)
 }
+pub(super) fn object_rect(s: &ComputedStyle, area: Rect, natural: [f32; 2]) -> Rect {
+    let [w, h] = natural;
+    if w <= 0. || h <= 0. || area.is_empty() {
+        return area;
+    }
+    let sx = area.width / w;
+    let sy = area.height / h;
+    let scale = match s.word(Property::ObjectFit) {
+        Some("cover") => sx.max(sy),
+        Some("contain") => sx.min(sy),
+        Some("scale-down") => sx.min(sy).min(1.),
+        Some("none") => 1.,
+        _ => return area,
+    };
+    let (w, h) = (w * scale, h * scale);
+    let free = [area.width - w, area.height - h];
+    let offset = match s.get(&Property::ObjectPosition) {
+        Some(Value::List(v)) => {
+            std::array::from_fn(|i| super::background::position(Some(&v[i]), free[i]))
+        }
+        _ => free.map(|f| f * 0.5),
+    };
+    Rect::new(area.x + offset[0], area.y + offset[1], w, h)
+}
 fn kurbo_rect(r: Rect) -> kurbo::Rect {
     kurbo::Rect::from_origin_size(
         (f64::from(r.x), f64::from(r.y)),
@@ -99,27 +128,82 @@ pub(super) fn mapped(r: Rect, m: Affine) -> Rect {
 pub(super) struct Region {
     pub rect: Rect,
     pub radius: f32,
+    pub corners: [[f32; 2]; 4],
 }
 impl Region {
     pub fn new(rect: Rect, radius: f32) -> Self {
+        Self::with_corners(rect, [[radius; 2]; 4])
+    }
+    pub fn with_corners(rect: Rect, mut corners: [[f32; 2]; 4]) -> Self {
+        let mut scale = 1f32;
+        for (a, b, axis, extent) in [
+            (0, 1, 0, rect.width),
+            (3, 2, 0, rect.width),
+            (0, 3, 1, rect.height),
+            (1, 2, 1, rect.height),
+        ] {
+            let sum = corners[a][axis] + corners[b][axis];
+            if sum > 0. {
+                scale = scale.min(extent.max(0.) / sum);
+            }
+        }
+        for r in &mut corners {
+            if r.contains(&0.) {
+                *r = [0.; 2];
+            } else {
+                *r = r.map(|n| n * scale);
+            }
+        }
         Self {
             rect,
-            radius: radius.min(rect.width * 0.5).min(rect.height * 0.5).max(0.),
+            radius: corners.iter().flatten().copied().fold(0., f32::max),
+            corners,
         }
     }
     pub fn for_style(rect: Rect, style: &ComputedStyle) -> Self {
-        Self::new(
+        use Property::*;
+        Self::with_corners(
             rect,
-            style
-                .get(&Property::BorderRadius)
-                .map_or(0., |v| length(v, 0.)),
+            [
+                BorderTopLeftRadius,
+                BorderTopRightRadius,
+                BorderBottomRightRadius,
+                BorderBottomLeftRadius,
+            ]
+            .map(|p| match style.get(&p) {
+                Some(Value::List(v)) => [length(&v[0], rect.width), length(&v[1], rect.height)],
+                _ => [0.; 2],
+            }),
+        )
+    }
+    pub fn inset(self, rect: Rect) -> Self {
+        let [left, top, right, bottom] = [
+            rect.x - self.rect.x,
+            rect.y - self.rect.y,
+            self.rect.x + self.rect.width - rect.x - rect.width,
+            self.rect.y + self.rect.height - rect.y - rect.height,
+        ];
+        let edges = [[left, top], [right, top], [right, bottom], [left, bottom]];
+        Self::with_corners(
+            rect,
+            std::array::from_fn(|i| {
+                std::array::from_fn(|j| {
+                    if self.corners[i][j] == 0. {
+                        0.
+                    } else {
+                        (self.corners[i][j] - edges[i][j]).max(0.)
+                    }
+                })
+            }),
         )
     }
     pub fn clip(self) -> ClipShape {
-        if self.radius > 0. {
+        if self.radius == 0. {
+            ClipShape::Rect(self.rect)
+        } else if self.corners == [[self.radius; 2]; 4] {
             ClipShape::Rounded(self.rect, self.radius)
         } else {
-            ClipShape::Rect(self.rect)
+            ClipShape::Corners(self.rect, self.corners)
         }
     }
     pub fn contains(self, p: Point) -> bool {
@@ -127,10 +211,21 @@ impl Region {
         if !r.contains(p) {
             return false;
         }
-        let k = f64::from(self.radius);
-        let dx = p.x - p.x.clamp(r.x0 + k, r.x1 - k);
-        let dy = p.y - p.y.clamp(r.y0 + k, r.y1 - k);
-        dx * dx + dy * dy <= k * k
+        for (i, (x, y)) in [
+            (p.x - r.x0, p.y - r.y0),
+            (r.x1 - p.x, p.y - r.y0),
+            (r.x1 - p.x, r.y1 - p.y),
+            (p.x - r.x0, r.y1 - p.y),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let [rx, ry] = self.corners[i].map(f64::from);
+            if x < rx && y < ry && (1. - x / rx).powi(2) + (1. - y / ry).powi(2) > 1. {
+                return false;
+            }
+        }
+        true
     }
     fn polygon(self, m: Affine) -> Vec<Point> {
         let r = kurbo_rect(self.rect);
@@ -142,7 +237,35 @@ impl Region {
                 m * Point::new(r.x0, r.y1),
             ];
         }
-        let path = m * RoundedRect::from_rect(r, f64::from(self.radius)).to_path(0.01);
+        let mut path = kurbo::BezPath::new();
+        // A quarter ellipse uses the standard tangent-matched cubic approximation.
+        let k = 0.5522847498307936;
+        for (i, (x, y, sx, sy)) in [
+            (r.x0, r.y0, 1., 1.),
+            (r.x1, r.y0, -1., 1.),
+            (r.x1, r.y1, -1., -1.),
+            (r.x0, r.y1, 1., -1.),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let [rx, ry] = self.corners[i].map(f64::from);
+            let (a, b) = ((x, y + sy * ry), (x + sx * rx, y));
+            let (ca, cb) = ((x, y + sy * ry * (1. - k)), (x + sx * rx * (1. - k), y));
+            if i % 2 == 0 {
+                if i == 0 {
+                    path.move_to(a)
+                } else {
+                    path.line_to(a)
+                }
+                path.curve_to(ca, cb, b);
+            } else {
+                path.line_to(b);
+                path.curve_to(cb, ca, a);
+            }
+        }
+        path.close_path();
+        let path = m * path;
         let mut polygon = vec![];
         kurbo::flatten(path, 0.01, |el| {
             if let PathEl::MoveTo(p) | PathEl::LineTo(p) = el {

@@ -1,5 +1,7 @@
 # Building and checking a Silvan release
 
+P1 changes the control theme’s keyboard focus border to an outline. Custom themes can use `:focus-visible` and `outline-offset` to preserve control geometry. A transformed static container now anchors its absolute descendants, including when its transform is an explicit identity. [P1 behavior and limits](css-support.md#p1-verification-and-remaining-deviations)
+
 The [P0 CSS migration notes](css-support.md#p0-verification-and-migration) cover changed background defaults, gradient and transition midpoints, flex bases, scrollbars and shadow edges.
 
 Use Rust 1.95 or newer and Python 3.12 or newer. Silvan is a library distributed as nine Cargo archives and a source kit with runnable examples. The public application dependency is `silvan`.

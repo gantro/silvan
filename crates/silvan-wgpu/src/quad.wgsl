@@ -139,3 +139,85 @@ fn sampled_image(q:Quad)->vec4<f32>{
     let alpha=coverage*clamp(0.5+box_edge/max(fwidth(box_edge),0.0001),0.,1.);
     return vec4(q.color.rgb*q.color.a,q.color.a)*alpha;
 }
+
+// Evaluate each corner in its own elliptical coordinate system.
+fn corner_distance(p:vec2<f32>, size:vec2<f32>, rx:vec4<f32>, ry:vec4<f32>)->f32{
+    let edges=vec4(p.y,size.x-p.x,size.y-p.y,p.x);
+    var d=-min(min(edges.x,edges.y),min(edges.z,edges.w));
+    for(var i=0u;i<4u;i++){
+        let delta=vec2(select(edges.w,edges.y,i==1u || i==2u),select(edges.x,edges.z,i>=2u));
+        let radius=vec2(rx[i],ry[i]);
+        if all(radius>vec2(0.)) && all(delta<radius){
+            d=max(d,(length((radius-delta)/radius)-1.)*min(radius.x,radius.y));
+        }
+    }
+    return d;
+}
+// Horizontal inset of an elliptical corner at a given distance from its top or bottom.
+fn cap_inset(y: f32, rx: f32, ry: f32) -> f32 {
+    if y >= ry || ry == 0. { return 0.; }
+    let t = 1. - y / ry;
+    return rx * (1. - sqrt(max(0., 1. - t*t)));
+}
+@fragment fn corner_shadow_fragment(q: Quad) -> @location(0) vec4<f32> {
+    let rx = textureLoad(image, vec2(0,0), 0);
+    let ry = textureLoad(image, vec2(1,0), 0);
+    let size = q.gradient.xy * 2.;
+    let p = q.local - q.center + q.gradient.xy;
+    let owner = corner_distance(q.local - q.uv + q.gradient.xy, size, rx, ry);
+    let edge = corner_distance(p, size, rx, ry);
+    var coverage = clamp(0.5 - edge / max(fwidth(edge), 0.0001), 0., 1.);
+    let sigma = q.gradient.w * 0.5;
+    if sigma > 0. {
+        // Convolve horizontal silhouette spans analytically, integrating vertically over ±4σ.
+        let lo = max(-4., -p.y / sigma);
+        let hi = min(4., (size.y - p.y) / sigma);
+        let step = max(0., hi - lo) / 32.;
+        var sum = 0.;
+        for (var i = 0u; i < 32u; i++) {
+            let z = lo + (f32(i) + 0.5) * step;
+            let y = p.y + z * sigma;
+            let left = max(cap_inset(y, rx.x, ry.x), cap_inset(size.y-y, rx.w, ry.w));
+            let right = size.x - max(cap_inset(y, rx.y, ry.y), cap_inset(size.y-y, rx.z, ry.z));
+            let span = gaussian_span(p.x - (right+left)*0.5, (right-left)*0.5, sigma);
+            sum += exp(-0.5*z*z) * span;
+        }
+        coverage = sum * step * 0.39894228;
+    }
+    let outside = clamp(0.5 + owner / max(fwidth(owner), 0.0001), 0., 1.);
+    return vec4(q.color.rgb * q.color.a, q.color.a) * coverage * outside;
+}
+@fragment fn edge_fragment(q:Quad)->@location(0) vec4<f32>{
+    let rx=textureLoad(image,vec2(0,0),0);
+    let ry=textureLoad(image,vec2(1,0),0);
+    let w=textureLoad(image,vec2(2,0),0);
+    let size=q.gradient.xy;
+    let d=corner_distance(q.uv,size,rx,ry);
+    let outer=clamp(0.5-d/max(fwidth(d),0.0001),0.,1.);
+    if q.gradient.w==1.{return textureLoad(brush_texture,vec2<i32>(q.position.xy),0)*outer;}
+    let inner_size=size-vec2(w.y+w.w,w.x+w.z);
+    let inside=corner_distance(q.uv-w.wx,inner_size,max(vec4(0.),rx-w.wyyw),max(vec4(0.),ry-w.xxzz));
+    let ring=outer*select(1.,clamp(0.5+inside/max(fwidth(inside),0.0001),0.,1.),all(inner_size>vec2(0.)));
+    let dist=vec4(q.uv.y,size.x-q.uv.x,size.y-q.uv.y,q.uv.x);
+    let relative=select(vec4(1e20),dist/max(w,vec4(0.00001)),w>vec4(0.));
+    var side=0u;
+    for(var i=1u;i<4u;i++){if relative[i]<relative[side]{side=i;}}
+    let c=textureLoad(image,vec2(i32(side)+4,0),0);
+    let style=textureLoad(image,vec2(3,0),0)[side];
+    let width=max(w[side],0.001);
+    let along=select(q.uv.x,q.uv.y,side%2u==1u);
+    var ink=1.;
+    if style==3.{
+        let curve=1.5*width+sin(q.local.x*1.57/width)*width;
+        let wave=abs(q.uv.y-curve)-width*0.5;
+        return vec4(c.rgb*c.a,c.a)*clamp(0.5-wave/max(fwidth(wave),0.0001),0.,1.);
+    }
+    if style==1.{ink=select(0.,1.,fract(along/(6.*width))<0.5);}
+    if style==2.{
+        let x=(fract(along/(2.*width)+0.25)-0.5)*2.*width;
+        let depth=select(dist[side],clamp(-d/max(inside-d,0.0001),0.,1.)*width,all(inner_size>vec2(0.)));
+        let dot=length(vec2(x,depth-width*0.5))-width*0.5;
+        ink=clamp(0.5-dot/max(fwidth(dot),0.0001),0.,1.);
+    }
+    return vec4(c.rgb*c.a,c.a)*ring*ink;
+}

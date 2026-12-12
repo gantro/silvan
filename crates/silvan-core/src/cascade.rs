@@ -54,7 +54,13 @@ fn previous_element(doc: &Document, mut id: NodeId) -> Option<NodeId> {
         id = parent;
     }
 }
-fn matches(doc: &Document, id: NodeId, tests: &[Test], state: Interaction) -> bool {
+fn matches(
+    doc: &Document,
+    id: NodeId,
+    tests: &[Test],
+    state: Interaction,
+    keyboard_focus: bool,
+) -> bool {
     let Some(node) = doc.node(id) else {
         return false;
     };
@@ -73,21 +79,40 @@ fn matches(doc: &Document, id: NodeId, tests: &[Test], state: Interaction) -> bo
             Test::State(s) => match s {
                 State::Hover => ancestor(doc, id, state.hovered),
                 State::Active => ancestor(doc, id, state.active),
+                State::FocusVisible => {
+                    state.focused == Some(id)
+                        && (keyboard_focus
+                            || node.tag() == Some("textarea")
+                            || (node.tag() == Some("input")
+                                && matches!(
+                                    node.attribute("type"),
+                                    None | Some(
+                                        "text"
+                                            | "email"
+                                            | "search"
+                                            | "password"
+                                            | "url"
+                                            | "tel"
+                                            | "number"
+                                    )
+                                )))
+                }
                 State::Focus => state.focused == Some(id),
                 State::Disabled => node.attribute("disabled").is_some(),
                 State::Checked => node.attribute("checked").is_some(),
             },
             Test::Adjacent => {
                 return previous_element(doc, id)
-                    .is_some_and(|p| matches(doc, p, &tests[i + 1..], state));
+                    .is_some_and(|p| matches(doc, p, &tests[i + 1..], state, keyboard_focus));
             }
             Test::Child => {
-                return parent(doc, id).is_some_and(|p| matches(doc, p, &tests[i + 1..], state));
+                return parent(doc, id)
+                    .is_some_and(|p| matches(doc, p, &tests[i + 1..], state, keyboard_focus));
             }
             Test::Descendant => {
                 let mut up = parent(doc, id);
                 while let Some(p) = up {
-                    if matches(doc, p, &tests[i + 1..], state) {
+                    if matches(doc, p, &tests[i + 1..], state, keyboard_focus) {
                         return true;
                     }
                     up = parent(doc, p);
@@ -189,13 +214,26 @@ fn variables(raw: &Vars) -> Vars {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ComputedStyle {
+    pub(crate) decorated: bool,
+    pub(crate) has_layout_math: bool,
     #[cfg(any(feature = "animations", feature = "canvas"))]
     pub(crate) inherits_color: bool,
     scheme: ColorScheme,
     values: HashMap<Property, Value>,
     custom: Vars,
 }
+// CSS Text Decoration propagates through in-flow boxes except atomic inline boxes.
+fn receives_decoration(values: &HashMap<Property, Value>) -> bool {
+    values.get(&Property::Position).and_then(Value::word) != Some("absolute")
+        && !matches!(
+            values.get(&Property::Display).and_then(Value::word),
+            Some("inline-block" | "inline-flex")
+        )
+}
 impl ComputedStyle {
+    pub(crate) fn receives_decoration(&self) -> bool {
+        receives_decoration(&self.values)
+    }
     pub fn opacity(&self) -> f32 {
         match self.get(&Property::Opacity) {
             Some(Value::Length(n, Unit::Percent) | Value::Number(n)) => n.clamp(0., 1.),
@@ -203,7 +241,32 @@ impl ComputedStyle {
         }
     }
     pub fn get(&self, property: &Property) -> Option<&Value> {
-        self.values.get(property)
+        use Property::*;
+        let values = &self.values;
+        match property {
+            BorderWidth | BorderColor | BorderStyle | BorderRadius => {
+                let sides = property.longhands();
+                let first = values.get(&sides[0])?;
+                if !sides[1..].iter().all(|p| values.get(p) == Some(first)) {
+                    return None;
+                }
+                if *property == BorderRadius
+                    && let Value::List(pair) = first
+                    && pair[0] == pair[1]
+                {
+                    return Some(&pair[0]);
+                }
+                Some(first)
+            }
+            MarginInlineStart | MarginInlineEnd | MarginBlockStart | MarginBlockEnd
+            | PaddingInlineStart | PaddingInlineEnd | PaddingBlockStart | PaddingBlockEnd
+            | InsetInlineStart | InsetInlineEnd | InsetBlockStart | InsetBlockEnd | InlineSize
+            | BlockSize | MinInlineSize | MinBlockSize | MaxInlineSize | MaxBlockSize => values
+                .get(
+                    &property.physical(values.get(&Direction).and_then(Value::word) == Some("rtl")),
+                ),
+            _ => values.get(property),
+        }
     }
     pub fn font_size(&self) -> f32 {
         self.get(&Property::FontSize).and_then(px).unwrap_or(16.)
@@ -238,6 +301,10 @@ fn absolute(v: &Value, em: f32, rem: f32, viewport: [f32; 2]) -> Value {
         Value::Translate(pair) => Value::Translate(Box::new(
             pair.each_ref().map(|v| absolute(v, em, rem, viewport)),
         )),
+        Value::Math(op, xs) => Value::Math(
+            *op,
+            xs.iter().map(|v| absolute(v, em, rem, viewport)).collect(),
+        ),
         Value::List(xs) => Value::List(xs.iter().map(|v| absolute(v, em, rem, viewport)).collect()),
         _ => v.clone(),
     }
@@ -252,6 +319,13 @@ fn inherited(p: &Property) -> bool {
             | Property::FontWeight
             | Property::LineHeight
             | Property::TextAlign
+            | Property::Visibility
+            | Property::PointerEvents
+            | Property::Cursor
+            | Property::Direction
+            | Property::OverflowWrap
+            | Property::LetterSpacing
+            | Property::WordSpacing
             | Property::WhiteSpace
     )
 }
@@ -372,6 +446,7 @@ impl<'a> Cascade<'a> {
             viewport,
             rem,
             interaction,
+            keyboard_focus,
             scheme,
         } = env;
         let node = doc.node(id).unwrap();
@@ -388,7 +463,7 @@ impl<'a> Cascade<'a> {
                     Media::MaxWidth(n) => viewport[0] <= n,
                     Media::MinHeight(n) => viewport[1] >= n,
                     Media::MaxHeight(n) => viewport[1] <= n,
-                }) && matches(doc, id, &sel.parts, interaction)
+                }) && matches(doc, id, &sel.parts, interaction, keyboard_focus)
                 {
                     for d in &rule.declarations {
                         matched.push((
@@ -437,6 +512,20 @@ impl<'a> Cascade<'a> {
             .collect();
         #[cfg(any(feature = "animations", feature = "canvas"))]
         let mut inherits_color = true;
+        let mut rtl = parent.word(Property::Direction) == Some("rtl");
+        for (_, d) in matched
+            .iter()
+            .filter(|(_, d)| d.property == Property::Direction)
+        {
+            let v = substitute(&d.value, &mut |k| custom.get(k).cloned())
+                .and_then(|v| d.property.expand(&v))
+                .and_then(|v| v.into_iter().next());
+            rtl = match v.as_ref().and_then(|(_, v)| v.word()) {
+                Some("rtl") => true,
+                Some("ltr" | "initial") => false,
+                _ => parent.word(Property::Direction) == Some("rtl"),
+            };
+        }
         for (_, d) in matched {
             if matches!(d.property, Property::Custom(_)) {
                 continue;
@@ -451,6 +540,7 @@ impl<'a> Cascade<'a> {
                         .collect()
                 });
             for (k, v) in expanded {
+                let k = k.physical(rtl);
                 let v = if k == Property::Color && v.word() == Some("currentcolor") {
                     Value::Word("inherit".into())
                 } else {
@@ -502,9 +592,47 @@ impl<'a> Cascade<'a> {
             let v2 = absolute(v, parent.font_size(), rem, viewport);
             font_size = match v2 {
                 Value::Length(n, Unit::Percent) => n * parent.font_size(),
+                Value::Math(..) | Value::Calc { .. } => {
+                    v2.resolve_length(parent.font_size()).max(0.)
+                }
+                Value::Word(ref w) => match w.as_str() {
+                    "xx-small" => 9.,
+                    "x-small" => 10.,
+                    "small" => 13.,
+                    "large" => 18.,
+                    "x-large" => 24.,
+                    "xx-large" => 32.,
+                    "xxx-large" => 48.,
+                    "smaller" => parent.font_size() / 1.2,
+                    "larger" => parent.font_size() * 1.2,
+                    _ => 16.,
+                },
                 _ => px(&v2).unwrap_or(16.),
             };
             *v = Value::Length(font_size, Unit::Px);
+        }
+        if let Some(v) = values.get_mut(&Property::FontWeight)
+            && matches!(v.word(), Some("bolder" | "lighter"))
+        {
+            let w = parent.get(&Property::FontWeight).map_or(400., |v| {
+                v.number()
+                    .unwrap_or(if v.word() == Some("bold") { 700. } else { 400. })
+            });
+            *v = Value::Number(if v.word() == Some("bolder") {
+                if w < 350. {
+                    400.
+                } else if w < 550. {
+                    700.
+                } else {
+                    w.max(900.)
+                }
+            } else if w < 550. {
+                w.min(100.)
+            } else if w < 750. {
+                400.
+            } else {
+                700.
+            });
         }
         let root_rem = if node.parent().is_none() {
             font_size
@@ -513,13 +641,38 @@ impl<'a> Cascade<'a> {
         };
         for (p, v) in &mut values {
             *v = absolute(v, font_size, root_rem, viewport);
+            if matches!(
+                p,
+                Property::LineHeight | Property::LetterSpacing | Property::WordSpacing
+            ) && matches!(v, Value::Calc { .. } | Value::Math(..))
+            {
+                let length = v.resolve_length(font_size);
+                *v = Value::Length(
+                    if *p == Property::LineHeight {
+                        length.max(0.)
+                    } else {
+                        length
+                    },
+                    Unit::Px,
+                );
+            }
             if *p == Property::LineHeight
                 && let Value::Length(n, Unit::Percent) = v
             {
                 *v = Value::Length(*n * font_size, Unit::Px);
             }
         }
+        let math = |v: &Value| matches!(v, Value::Calc { .. } | Value::Math(..));
+        let has_layout_math = values
+            .values()
+            .any(|v| math(v) || matches!(v, Value::List(xs) if xs.iter().any(math)));
+        let decorated = matches!(
+            values.get(&Property::TextDecorationLine),
+            Some(Value::List(_))
+        ) || (parent.decorated && receives_decoration(&values));
         ComputedStyle {
+            has_layout_math,
+            decorated,
             #[cfg(any(feature = "animations", feature = "canvas"))]
             inherits_color,
             values,
@@ -533,5 +686,6 @@ pub(crate) struct StyleEnv {
     pub viewport: [f32; 2],
     pub rem: f32,
     pub interaction: Interaction,
+    pub keyboard_focus: bool,
     pub scheme: ColorScheme,
 }

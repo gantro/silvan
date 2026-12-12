@@ -16,6 +16,14 @@ fn value(v: &Value) -> TokenStream {
             let bits = n.to_bits();
             quote!(Value::Rotate(f32::from_bits(#bits)))
         }
+        Value::Skew(s) => {
+            let bits = s.map(f32::to_bits);
+            quote!(Value::Skew([#(f32::from_bits(#bits)),*]))
+        }
+        Value::Matrix(m) => {
+            let bits = m.map(f32::to_bits);
+            quote!(Value::Matrix([#(f32::from_bits(#bits)),*]))
+        }
         Value::Scale(s) => quote!(Value::Scale([#(#s),*])),
         Value::Translate(pair) => {
             let p = pair.iter().map(value);
@@ -55,6 +63,11 @@ fn value(v: &Value) -> TokenStream {
             let secs = duration.as_secs();
             let nanos = duration.subsec_nanos();
             quote!(Value::Time(::std::time::Duration::new(#secs,#nanos)))
+        }
+        Value::Math(op, args) => {
+            let name = variant(op);
+            let xs = args.iter().map(value);
+            quote!(Value::Math(MathOp::#name,vec![#(#xs),*]))
         }
         Value::Calc { percent, px } => quote!(Value::Calc {percent:#percent, px:#px}),
         Value::Length(n, u) => {

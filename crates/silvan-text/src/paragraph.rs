@@ -18,6 +18,22 @@ pub struct TextStyle {
     pub size: f32,
     pub line_height: f32,
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EmergencyWrap {
+    #[default]
+    Normal,
+    Anywhere,
+    BreakWord,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TextOptions {
+    pub letter_spacing: f32,
+    pub word_spacing: f32,
+    pub preserve_spaces: bool,
+    pub preserve_breaks: bool,
+    pub wrap: EmergencyWrap,
+    pub rtl: Option<bool>,
+}
 pub struct Span<'a> {
     pub text: &'a str,
     pub style: &'a TextStyle,
@@ -33,7 +49,18 @@ struct Piece {
     blank: bool,
     collapsible: bool,
     break_after: bool,
+    emergency: EmergencyWrap,
+    tab_size: f32,
     line_height: f32,
+}
+impl Piece {
+    fn width_at(&self, x: f32) -> f32 {
+        if self.tab_size > 0. {
+            self.tab_size - x.rem_euclid(self.tab_size)
+        } else {
+            self.run.advance[0]
+        }
+    }
 }
 /// One positioned fragment. Stops are logical UTF-8 boundaries and visual x coordinates.
 pub struct Fragment {
@@ -99,9 +126,23 @@ impl ShapedParagraph {
         spans: &[Span<'_>],
         ellipsize: bool,
     ) -> Result<Self, String> {
+        Self::styled(fonts, spans, &[], ellipsize)
+    }
+    pub fn styled(
+        fonts: &mut FontRegistry,
+        spans: &[Span<'_>],
+        options: &[TextOptions],
+        ellipsize: bool,
+    ) -> Result<Self, String> {
         silvan_schema::profile::Counter::ParagraphsShaped.add(1);
         let text: String = spans.iter().map(|s| s.text).collect();
-        let bidi = BidiInfo::new(&text, None);
+        let bidi = BidiInfo::new(
+            &text,
+            options
+                .first()
+                .and_then(|o| o.rtl)
+                .map(|rtl| if rtl { Level::rtl() } else { Level::ltr() }),
+        );
         if spans.iter().any(|s| {
             ![s.style.size, s.style.line_height]
                 .iter()
@@ -127,13 +168,17 @@ impl ShapedParagraph {
         let mut script = Script::Common;
         for (i, g) in text.grapheme_indices(true) {
             let span = boundaries.partition_point(|&end| end <= i);
-            let (face, missing) = fonts.resolve(&candidates[span], &spans[span].style.font, g);
             let hard_break = matches!(
                 g,
                 "\n" | "\r" | "\r\n" | "\u{b}" | "\u{c}" | "\u{85}" | "\u{2028}" | "\u{2029}"
             );
+            let display = if hard_break || g == "\t" { " " } else { g };
+            let (face, missing) =
+                fonts.resolve(&candidates[span], &spans[span].style.font, display);
             let paragraph = bidi.paragraphs.partition_point(|p| p.range.end <= i);
             let key = SegmentKey {
+                tab: g == "\t",
+                options: options.get(span).copied().unwrap_or_default(),
                 hard_break,
                 base: bidi.paragraphs[paragraph].level,
                 span,
@@ -154,6 +199,9 @@ impl ShapedParagraph {
                     || hard_break
                     || old.missing
                     || missing
+                    || old.tab
+                    || key.tab
+                    || old.options != key.options
                     || spans[old.span].style != spans[span].style
                     || breaks.contains(&i)
                     || current_script.is_some_and(|s| script != Script::Common && s != script))
@@ -208,6 +256,12 @@ impl ShapedParagraph {
     }
 
     pub fn layout(&self, width: f32, wrap: bool, preserve_spaces: bool) -> Vec<Line> {
+        self.lines(width, wrap, preserve_spaces, false)
+    }
+    pub fn min_content(&self, wrap: bool) -> Vec<Line> {
+        self.lines(0., wrap, false, true)
+    }
+    fn lines(&self, width: f32, wrap: bool, preserve_spaces: bool, min_content: bool) -> Vec<Line> {
         let mut lines = vec![];
         let mut start = 0;
         let mut group = 0;
@@ -217,10 +271,13 @@ impl ShapedParagraph {
             if !self.pieces[i].break_after && i + 1 < self.pieces.len() {
                 continue;
             }
-            let group_width: f32 = self.pieces[group..=i]
-                .iter()
-                .map(|p| p.run.advance[0])
-                .sum();
+            let group_extent = |start: f32| {
+                self.pieces[group..=i]
+                    .iter()
+                    .fold(start, |x, p| x + p.width_at(x))
+                    - start
+            };
+            let mut group_width = group_extent(used);
             let trailing: f32 = self.pieces[group..=i]
                 .iter()
                 .rev()
@@ -231,8 +288,27 @@ impl ShapedParagraph {
                 lines.push(self.line(start..group, width, preserve_spaces));
                 start = group;
                 used = 0.;
+                group_width = group_extent(used);
             }
-            used += group_width;
+            if wrap
+                && group_width - trailing > width
+                && self.pieces[group..=i].iter().any(|p| {
+                    p.emergency == EmergencyWrap::Anywhere
+                        || (!min_content && p.emergency == EmergencyWrap::BreakWord)
+                })
+            {
+                for j in group..=i {
+                    let p = &self.pieces[j];
+                    if j > start && used + p.width_at(used) > width && !p.blank {
+                        lines.push(self.line(start..j, width, preserve_spaces));
+                        start = j;
+                        used = 0.;
+                    }
+                    used += p.width_at(used);
+                }
+            } else {
+                used += group_width;
+            }
             group = i + 1;
             if self.pieces[i].hard_break {
                 lines.push(self.line(start..group, width, preserve_spaces));
@@ -240,7 +316,11 @@ impl ShapedParagraph {
                 used = 0.;
             }
         }
-        lines.push(self.line(start..self.pieces.len(), width, preserve_spaces));
+        // A terminal preserved break ends the last CSS line. Editors also need
+        // an empty line for the insertion point after that break.
+        if preserve_spaces || start < self.pieces.len() || lines.is_empty() {
+            lines.push(self.line(start..self.pieces.len(), width, preserve_spaces));
+        }
         lines
     }
 
@@ -277,14 +357,27 @@ impl ShapedParagraph {
         let mut fragments = vec![];
         for i in BidiInfo::reorder_visual(&levels) {
             let p = &pieces[i];
+            let advance = p.width_at(x);
+            let run = if p.tab_size > 0. {
+                let mut run = (*p.run).clone();
+                run.advance[0] = advance;
+                Arc::new(run)
+            } else {
+                p.run.clone()
+            };
             let stops = p
                 .stops
                 .iter()
                 .map(|&(byte, dx)| {
+                    let dx = if p.tab_size > 0. && p.run.advance[0] > 0. {
+                        dx * advance / p.run.advance[0]
+                    } else {
+                        dx
+                    };
                     (
                         byte,
                         x + if levels[i].is_rtl() != p.run.rtl {
-                            p.run.advance[0] - dx
+                            advance - dx
                         } else {
                             dx
                         },
@@ -293,14 +386,14 @@ impl ShapedParagraph {
                 .collect();
             fragments.push(Fragment {
                 span: p.span,
-                run: p.run.clone(),
+                run,
                 x,
                 baseline,
                 stops,
                 blank: p.blank,
                 rtl: levels[i].is_rtl(),
             });
-            x += p.run.advance[0];
+            x += advance;
         }
         let mut line = Line {
             start,
@@ -321,6 +414,8 @@ impl ShapedParagraph {
 
 #[derive(Clone, Copy)]
 struct SegmentKey {
+    tab: bool,
+    options: TextOptions,
     hard_break: bool,
     base: Level,
     span: usize,
@@ -340,6 +435,8 @@ fn shape_segment(
     breaks: &HashSet<usize>,
 ) -> Result<Vec<Piece>, String> {
     let SegmentKey {
+        options,
+        tab,
         hard_break,
         base,
         span,
@@ -351,7 +448,7 @@ fn shape_segment(
     let style = spans[span].style;
     let source = &text[range.clone()];
     let mut run = fonts.instance(face, style.font.weight).shape_directed(
-        if hard_break {
+        if hard_break || tab {
             " "
         } else if missing {
             "�"
@@ -371,6 +468,32 @@ fn shape_segment(
             run.descent = 0.;
         }
     }
+    if !hard_break && (options.letter_spacing != 0. || options.word_spacing != 0.) {
+        let mut extra = 0.;
+        let mut boundaries: Vec<_> = run.glyphs.iter().map(|g| g.cluster as usize).collect();
+        boundaries.sort_unstable();
+        boundaries.dedup();
+        boundaries.push(source.len());
+        for cluster in run.glyphs.chunk_by_mut(|a, b| a.cluster == b.cluster) {
+            let first = cluster[0].cluster as usize;
+            let end = boundaries[boundaries.partition_point(|&n| n <= first)];
+            let subset = &source[first..end];
+            let spacing = options.letter_spacing * subset.graphemes(true).count() as f32
+                + options.word_spacing
+                    * subset
+                        .chars()
+                        .filter(|c| matches!(c, ' ' | '\u{a0}'))
+                        .count() as f32;
+            let advance = cluster.iter().map(|g| g.advance[0]).sum::<f32>();
+            let spacing = spacing.max(-advance);
+            for g in cluster.iter_mut() {
+                g.origin[0] += extra;
+            }
+            cluster.last_mut().unwrap().advance[0] += spacing;
+            extra += spacing;
+        }
+        run.advance[0] += extra;
+    }
     let stops = cluster_stops(source, &run, range.start);
     for glyph in &mut run.glyphs {
         glyph.cluster += range.start as u32;
@@ -378,6 +501,7 @@ fn shape_segment(
     // Split the already shaped run at paint boundaries. Kerning and ligatures
     // survive adjacent spans; a cluster inherits the paint of its first grapheme.
     let owner = |byte| boundaries.partition_point(|&end| end <= byte);
+    let tab_width = run.advance[0] * 8.;
     let piece = |span, run, stops, break_after| Piece {
         hard_break,
         base,
@@ -386,11 +510,15 @@ fn shape_segment(
         run: Arc::new(run),
         stops,
         blank,
-        collapsible: hard_break || source.chars().all(|c| c == ' '),
+        collapsible: !options.preserve_spaces && (hard_break || source.chars().all(|c| c == ' ')),
+        emergency: options.wrap,
+        tab_size: if tab { tab_width } else { 0. },
         break_after,
         line_height: style.line_height,
     };
-    if owner(range.start) == owner(range.end - 1) || run.glyphs.is_empty() {
+    if (owner(range.start) == owner(range.end - 1) && options.wrap == EmergencyWrap::Normal)
+        || run.glyphs.is_empty()
+    {
         return Ok(vec![piece(
             owner(range.start),
             run,
@@ -400,7 +528,10 @@ fn shape_segment(
     }
     let mut groups: Vec<_> = run
         .glyphs
-        .chunk_by(|a, b| owner(a.cluster as usize) == owner(b.cluster as usize))
+        .chunk_by(|a, b| {
+            (options.wrap == EmergencyWrap::Normal || a.cluster == b.cluster)
+                && owner(a.cluster as usize) == owner(b.cluster as usize)
+        })
         .collect();
     if run.rtl {
         groups.reverse();

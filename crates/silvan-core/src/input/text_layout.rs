@@ -9,6 +9,7 @@ use silvan_text::{
 pub(super) struct EditorParagraphs {
     text: String,
     style: TextStyle,
+    options: silvan_text::paragraph::TextOptions,
     paragraphs: Vec<(usize, ShapedParagraph)>,
 }
 
@@ -19,18 +20,24 @@ pub(super) struct Segment {
 }
 
 impl EditorParagraphs {
-    fn new(text: String, style: TextStyle, fonts: &mut FontRegistry) -> Result<Self, String> {
+    fn new(
+        text: String,
+        style: TextStyle,
+        options: silvan_text::paragraph::TextOptions,
+        fonts: &mut FontRegistry,
+    ) -> Result<Self, String> {
         let mut start = 0;
         let mut paragraphs = vec![];
         for line in text.split('\n') {
             paragraphs.push((
                 start,
-                ShapedParagraph::new(
+                ShapedParagraph::styled(
                     fonts,
                     &[Span {
                         text: line,
                         style: &style,
                     }],
+                    &[options],
                     false,
                 )?,
             ));
@@ -39,6 +46,7 @@ impl EditorParagraphs {
         Ok(Self {
             text,
             style,
+            options,
             paragraphs,
         })
     }
@@ -61,6 +69,7 @@ impl InputView<'_> {
         } else {
             0..0
         };
+        let options = crate::paragraph::text_options(self.layout.style(id).unwrap());
         let mut style = text_style(self.layout.style(id).unwrap());
         style.size = style.size.max(1.);
         if self
@@ -80,11 +89,11 @@ impl InputView<'_> {
         if !self
             .shaped_editors
             .get(&id)
-            .is_some_and(|p| p.text == shown && p.style == style)
+            .is_some_and(|p| p.text == shown && p.style == style && p.options == options)
         {
             self.shaped_editors.insert(
                 id,
-                EditorParagraphs::new(shown, style.clone(), &mut self.layout.fonts())?,
+                EditorParagraphs::new(shown, style.clone(), options, &mut self.layout.fonts())?,
             );
         }
         let shaped = &self.shaped_editors[&id];
@@ -103,7 +112,18 @@ impl InputView<'_> {
         let mut y = clip.y;
         for (index, (start, para)) in shaped.paragraphs.iter().enumerate() {
             let segment_start = v.segments.len();
-            for line in para.layout(clip.width, multiline, true) {
+            for line in para.layout(
+                clip.width,
+                multiline
+                    && !matches!(
+                        self.layout
+                            .style(id)
+                            .unwrap()
+                            .word(silvan_schema::css::Property::WhiteSpace),
+                        Some("pre" | "nowrap")
+                    ),
+                true,
+            ) {
                 if !multiline {
                     y = r.y + (r.height - line.height) / 2.;
                 }
@@ -132,7 +152,7 @@ impl InputView<'_> {
                         .map(|&(byte, dx)| (start + byte, Rect::new(x + dx, y, 1.5, line.height)))
                         .collect();
                     segments.push(Segment { points, rtl: f.rtl });
-                    if !f.blank {
+                    if !f.blank || self.layout.style(id).unwrap().decorated {
                         glyphs.push((f.run, [x + f.x, y + f.baseline], color));
                     }
                 }
@@ -219,12 +239,13 @@ impl InputView<'_> {
             translate(r);
         }
         if let Some(label) = placeholder {
-            let para = ShapedParagraph::new(
+            let para = ShapedParagraph::styled(
                 &mut self.layout.fonts(),
                 &[Span {
                     text: label.lines().next().unwrap_or(""),
                     style: &style,
                 }],
+                &[options],
                 false,
             )?;
             for line in para.layout(clip.width, false, false) {
@@ -234,6 +255,8 @@ impl InputView<'_> {
             }
         }
         for (run, [x, y], color) in glyphs {
+            self.layout
+                .paint_decoration(id, &run, [x - scroll[0], y - scroll[1]], &mut v.commands);
             v.commands.push(PaintCommand::DrawGlyphRun {
                 run,
                 baseline: [x - scroll[0], y - scroll[1]],

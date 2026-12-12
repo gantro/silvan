@@ -12,8 +12,8 @@ pub(super) struct Engine {
     tree: TaffyTree<Leaf>,
     layouts: HashMap<NodeId, Layout>,
     grids: HashMap<NodeId, DetailedLayoutInfo>,
-    handles: HashMap<(NodeId, usize), usize>,
-    expressions: HashMap<usize, (f32, f32)>,
+    handles: HashMap<NodeId, HashMap<(P, usize), usize>>,
+    expressions: HashMap<usize, (Value, bool)>,
     next_handle: usize,
 }
 
@@ -43,37 +43,104 @@ impl DerefMut for Engine {
 
 impl Engine {
     pub fn apply_calc(&mut self, node: NodeId, css: &ComputedStyle, style: &mut Style) {
-        for (axis, (prop, dim)) in [
+        if !css.has_layout_math && !self.handles.contains_key(&node) {
+            return;
+        }
+        let mut old = self.handles.remove(&node).unwrap_or_default();
+        let mut keep = HashMap::new();
+        let mut assign = |p: P, index: usize, v: &Value, nonnegative: bool| {
+            let key = (p, index);
+            let handle = old.remove(&key).unwrap_or_else(|| {
+                self.next_handle = self.next_handle.checked_add(8).unwrap();
+                self.next_handle
+            });
+            if self
+                .expressions
+                .get(&handle)
+                .is_none_or(|(prev, _)| prev != v)
+            {
+                self.expressions.insert(handle, (v.clone(), nonnegative));
+                self.tree.mark_dirty(node).unwrap();
+            }
+            keep.insert(key, handle);
+            std::ptr::without_provenance(handle)
+        };
+        for (prop, slot) in [
             (P::Width, &mut style.size.width),
             (P::Height, &mut style.size.height),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if let Some(Value::Calc { percent, px }) = css.get(&prop) {
-                let handle = *self.handles.entry((node, axis)).or_insert_with(|| {
-                    // Taffy reserves the low three bits. This is an opaque index, never dereferenced.
-                    self.next_handle = self
-                        .next_handle
-                        .checked_add(8)
-                        .expect("calc handle exhausted");
-                    self.next_handle
-                });
-                if self.expressions.insert(handle, (*percent, *px)) != Some((*percent, *px)) {
-                    self.tree.mark_dirty(node).unwrap();
-                }
-                *dim = Dimension::calc(std::ptr::without_provenance(handle));
-            } else if let Some(handle) = self.handles.remove(&(node, axis)) {
-                self.expressions.remove(&handle);
+            (P::FlexBasis, &mut style.flex_basis),
+        ] {
+            if let Some(v @ (Value::Math(..) | Value::Calc { .. })) = css.get(&prop) {
+                *slot = Dimension::calc(assign(prop, 0, v, true));
             }
+        }
+        for (prop, slot) in [
+            (P::MinWidth, &mut style.min_size.width),
+            (P::MinHeight, &mut style.min_size.height),
+            (P::MaxWidth, &mut style.max_size.width),
+            (P::MaxHeight, &mut style.max_size.height),
+            (P::MarginLeft, &mut style.margin.left),
+            (P::MarginRight, &mut style.margin.right),
+            (P::MarginTop, &mut style.margin.top),
+            (P::MarginBottom, &mut style.margin.bottom),
+            (P::Left, &mut style.inset.left),
+            (P::Right, &mut style.inset.right),
+            (P::Top, &mut style.inset.top),
+            (P::Bottom, &mut style.inset.bottom),
+        ] {
+            if let Some(v @ (Value::Math(..) | Value::Calc { .. })) = css.get(&prop) {
+                let clamp = !matches!(
+                    prop,
+                    P::Left
+                        | P::Right
+                        | P::Top
+                        | P::Bottom
+                        | P::MarginLeft
+                        | P::MarginRight
+                        | P::MarginTop
+                        | P::MarginBottom
+                );
+                *slot = LengthPercentageAuto::calc(assign(prop, 0, v, clamp));
+            }
+        }
+        for (prop, slot) in [
+            (P::PaddingLeft, &mut style.padding.left),
+            (P::PaddingRight, &mut style.padding.right),
+            (P::PaddingTop, &mut style.padding.top),
+            (P::PaddingBottom, &mut style.padding.bottom),
+            (P::RowGap, &mut style.gap.height),
+            (P::ColumnGap, &mut style.gap.width),
+        ] {
+            if let Some(v @ (Value::Math(..) | Value::Calc { .. })) = css.get(&prop) {
+                *slot = LengthPercentage::calc(assign(prop, 0, v, true));
+            }
+        }
+        for (prop, tracks) in [
+            (P::GridTemplateRows, &mut style.grid_template_rows),
+            (P::GridTemplateColumns, &mut style.grid_template_columns),
+        ] {
+            if let Some(Value::List(xs)) = css.get(&prop) {
+                for (i, (v, slot)) in xs.iter().zip(tracks.iter_mut()).enumerate() {
+                    if matches!(v, Value::Math(..) | Value::Calc { .. }) {
+                        let dim = LengthPercentage::calc(assign(prop.clone(), i, v, true));
+                        *slot = taffy::style_helpers::minmax(dim.into(), dim.into());
+                    }
+                }
+            }
+        }
+        for h in old.values() {
+            self.expressions.remove(h);
+        }
+        if !keep.is_empty() {
+            self.handles.insert(node, keep);
         }
     }
     pub fn remove(&mut self, node: NodeId) -> tree::TaffyResult<NodeId> {
         self.layouts.remove(&node);
         self.grids.remove(&node);
-        for axis in 0..2 {
-            if let Some(handle) = self.handles.remove(&(node, axis)) {
-                self.expressions.remove(&handle);
+        if let Some(handles) = self.handles.remove(&node) {
+            for h in handles.values() {
+                self.expressions.remove(h);
             }
         }
         self.tree.remove(node)
@@ -195,8 +262,9 @@ impl LayoutPartialTree for Engine {
         self.layouts.insert(node, *layout);
     }
     fn resolve_calc_value(&self, handle: *const (), basis: f32) -> f32 {
-        let (percent, px) = self.expressions[&handle.addr()];
-        percent.mul_add(basis, px).max(0.)
+        let (expr, positive) = &self.expressions[&handle.addr()];
+        let result = expr.resolve_length(basis);
+        if *positive { result.max(0.) } else { result }
     }
     fn compute_child_layout(&mut self, node: NodeId, input: LayoutInput) -> LayoutOutput {
         self.child_layout(node, input, None)

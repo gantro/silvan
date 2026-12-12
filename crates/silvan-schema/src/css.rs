@@ -3,6 +3,7 @@ use crate::Color;
 pub use crate::canvas::ColorStop;
 use cssparser::{Delimiter, ParseError, Parser, ParserInput, Token};
 mod background;
+mod math;
 mod paint;
 mod variables;
 
@@ -60,6 +61,7 @@ pub enum State {
     Hover,
     Active,
     Focus,
+    FocusVisible,
     Disabled,
     Checked,
 }
@@ -80,6 +82,7 @@ pub enum Value {
         radians: f32,
         stops: Vec<CssColorStop>,
     },
+    Math(MathOp, Vec<Value>),
     Calc {
         percent: f32,
         px: f32,
@@ -87,6 +90,8 @@ pub enum Value {
     Translate(Box<[Value; 2]>),
     Scale([f32; 2]),
     Rotate(f32),
+    Skew([f32; 2]),
+    Matrix([f32; 6]),
     Angle(f32),
     Quoted(String),
     Comma,
@@ -99,6 +104,14 @@ pub enum Value {
     Color(Color),
     Var(String, Option<Vec<Value>>),
     List(Vec<Value>),
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MathOp {
+    Add,
+    Subtract,
+    Min,
+    Max,
+    Clamp,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unit {
@@ -180,6 +193,75 @@ pub enum Property {
     BorderColor,
     BorderStyle,
     ZIndex,
+    Outline,
+    OutlineWidth,
+    OutlineStyle,
+    OutlineColor,
+    OutlineOffset,
+    BorderTop,
+    BorderRight,
+    BorderBottom,
+    BorderLeft,
+    BorderTopWidth,
+    BorderRightWidth,
+    BorderBottomWidth,
+    BorderLeftWidth,
+    BorderTopStyle,
+    BorderRightStyle,
+    BorderBottomStyle,
+    BorderLeftStyle,
+    BorderTopColor,
+    BorderRightColor,
+    BorderBottomColor,
+    BorderLeftColor,
+    BorderTopLeftRadius,
+    BorderTopRightRadius,
+    BorderBottomRightRadius,
+    BorderBottomLeftRadius,
+    Visibility,
+    PointerEvents,
+    Cursor,
+    Font,
+    OverflowWrap,
+    LetterSpacing,
+    WordSpacing,
+    TextDecoration,
+    TextDecorationLine,
+    TextDecorationColor,
+    TextDecorationStyle,
+    TextDecorationThickness,
+    AspectRatio,
+    FlexFlow,
+    Order,
+    AlignContent,
+    Direction,
+    MarginInline,
+    MarginInlineStart,
+    MarginInlineEnd,
+    MarginBlock,
+    MarginBlockStart,
+    MarginBlockEnd,
+    PaddingInline,
+    PaddingInlineStart,
+    PaddingInlineEnd,
+    PaddingBlock,
+    PaddingBlockStart,
+    PaddingBlockEnd,
+    InsetInline,
+    InsetInlineStart,
+    InsetInlineEnd,
+    InsetBlock,
+    InsetBlockStart,
+    InsetBlockEnd,
+    InlineSize,
+    BlockSize,
+    MinInlineSize,
+    MinBlockSize,
+    MaxInlineSize,
+    MaxBlockSize,
+    ObjectFit,
+    ObjectPosition,
+    TransformOrigin,
     Custom(String),
 }
 impl Property {
@@ -255,6 +337,75 @@ impl Property {
             "border-width" => Self::BorderWidth,
             "border-color" => Self::BorderColor,
             "border-style" => Self::BorderStyle,
+            "outline" => Self::Outline,
+            "outline-width" => Self::OutlineWidth,
+            "outline-style" => Self::OutlineStyle,
+            "outline-color" => Self::OutlineColor,
+            "outline-offset" => Self::OutlineOffset,
+            "border-top" => Self::BorderTop,
+            "border-right" => Self::BorderRight,
+            "border-bottom" => Self::BorderBottom,
+            "border-left" => Self::BorderLeft,
+            "border-top-width" => Self::BorderTopWidth,
+            "border-right-width" => Self::BorderRightWidth,
+            "border-bottom-width" => Self::BorderBottomWidth,
+            "border-left-width" => Self::BorderLeftWidth,
+            "border-top-style" => Self::BorderTopStyle,
+            "border-right-style" => Self::BorderRightStyle,
+            "border-bottom-style" => Self::BorderBottomStyle,
+            "border-left-style" => Self::BorderLeftStyle,
+            "border-top-color" => Self::BorderTopColor,
+            "border-right-color" => Self::BorderRightColor,
+            "border-bottom-color" => Self::BorderBottomColor,
+            "border-left-color" => Self::BorderLeftColor,
+            "border-top-left-radius" => Self::BorderTopLeftRadius,
+            "border-top-right-radius" => Self::BorderTopRightRadius,
+            "border-bottom-right-radius" => Self::BorderBottomRightRadius,
+            "border-bottom-left-radius" => Self::BorderBottomLeftRadius,
+            "visibility" => Self::Visibility,
+            "pointer-events" => Self::PointerEvents,
+            "cursor" => Self::Cursor,
+            "font" => Self::Font,
+            "overflow-wrap" => Self::OverflowWrap,
+            "letter-spacing" => Self::LetterSpacing,
+            "word-spacing" => Self::WordSpacing,
+            "text-decoration" => Self::TextDecoration,
+            "text-decoration-line" => Self::TextDecorationLine,
+            "text-decoration-color" => Self::TextDecorationColor,
+            "text-decoration-style" => Self::TextDecorationStyle,
+            "text-decoration-thickness" => Self::TextDecorationThickness,
+            "aspect-ratio" => Self::AspectRatio,
+            "flex-flow" => Self::FlexFlow,
+            "order" => Self::Order,
+            "align-content" => Self::AlignContent,
+            "direction" => Self::Direction,
+            "margin-inline" => Self::MarginInline,
+            "margin-inline-start" => Self::MarginInlineStart,
+            "margin-inline-end" => Self::MarginInlineEnd,
+            "margin-block" => Self::MarginBlock,
+            "margin-block-start" => Self::MarginBlockStart,
+            "margin-block-end" => Self::MarginBlockEnd,
+            "padding-inline" => Self::PaddingInline,
+            "padding-inline-start" => Self::PaddingInlineStart,
+            "padding-inline-end" => Self::PaddingInlineEnd,
+            "padding-block" => Self::PaddingBlock,
+            "padding-block-start" => Self::PaddingBlockStart,
+            "padding-block-end" => Self::PaddingBlockEnd,
+            "inset-inline" => Self::InsetInline,
+            "inset-inline-start" => Self::InsetInlineStart,
+            "inset-inline-end" => Self::InsetInlineEnd,
+            "inset-block" => Self::InsetBlock,
+            "inset-block-start" => Self::InsetBlockStart,
+            "inset-block-end" => Self::InsetBlockEnd,
+            "inline-size" => Self::InlineSize,
+            "block-size" => Self::BlockSize,
+            "min-inline-size" => Self::MinInlineSize,
+            "min-block-size" => Self::MinBlockSize,
+            "max-inline-size" => Self::MaxInlineSize,
+            "max-block-size" => Self::MaxBlockSize,
+            "object-fit" => Self::ObjectFit,
+            "object-position" => Self::ObjectPosition,
+            "transform-origin" => Self::TransformOrigin,
             "z-index" => Self::ZIndex,
             _ => return None,
         })
@@ -348,16 +499,120 @@ impl Value {
         let (r, g, b) = cssparser::color::parse_named_color(word).ok()?;
         Some(Color([r, g, b, 255]))
     }
+    pub fn resolve_length(&self, basis: f32) -> f32 {
+        match self {
+            Self::Length(n, Unit::Percent) => n * basis,
+            Self::Length(n, Unit::Px) => *n,
+            Self::Calc { percent, px } => percent.mul_add(basis, *px),
+            Self::Math(op, args) => {
+                let mut xs = args.iter().map(|v| v.resolve_length(basis));
+                let a = xs.next().unwrap_or(0.);
+                match op {
+                    MathOp::Add => a + xs.sum::<f32>(),
+                    MathOp::Subtract => a - xs.sum::<f32>(),
+                    MathOp::Min => xs.fold(a, f32::min),
+                    MathOp::Max => xs.fold(a, f32::max),
+                    MathOp::Clamp => {
+                        let b = xs.next().unwrap_or(a);
+                        a.max(b.min(xs.next().unwrap_or(b)))
+                    }
+                }
+            }
+            _ => 0.,
+        }
+    }
+    fn has_percentage(&self) -> bool {
+        match self {
+            Self::Length(_, Unit::Percent) | Self::Calc { .. } => true,
+            Self::Math(_, xs) => xs.iter().any(Value::has_percentage),
+            _ => false,
+        }
+    }
     fn length(&self, negative: bool) -> bool {
-        matches!(self,Self::Number(n) if *n==0.)
+        matches!(self, Self::Math(..) | Self::Calc { .. })
+            || matches!(self,Self::Number(n) if *n==0.)
             || matches!(self,Self::Length(n,u) if *u!=Unit::Fr && (negative || *n>=0.))
     }
 }
 
 impl Property {
+    pub fn physical(&self, rtl: bool) -> Self {
+        use Property::*;
+        match self {
+            MarginInlineStart => {
+                if rtl {
+                    MarginRight
+                } else {
+                    MarginLeft
+                }
+            }
+            MarginInlineEnd => {
+                if rtl {
+                    MarginLeft
+                } else {
+                    MarginRight
+                }
+            }
+            MarginBlockStart => MarginTop,
+            MarginBlockEnd => MarginBottom,
+            PaddingInlineStart => {
+                if rtl {
+                    PaddingRight
+                } else {
+                    PaddingLeft
+                }
+            }
+            PaddingInlineEnd => {
+                if rtl {
+                    PaddingLeft
+                } else {
+                    PaddingRight
+                }
+            }
+            PaddingBlockStart => PaddingTop,
+            PaddingBlockEnd => PaddingBottom,
+            InsetInlineStart => {
+                if rtl {
+                    Right
+                } else {
+                    Left
+                }
+            }
+            InsetInlineEnd => {
+                if rtl {
+                    Left
+                } else {
+                    Right
+                }
+            }
+            InsetBlockStart => Top,
+            InsetBlockEnd => Bottom,
+            InlineSize => Width,
+            BlockSize => Height,
+            MinInlineSize => MinWidth,
+            MinBlockSize => MinHeight,
+            MaxInlineSize => MaxWidth,
+            MaxBlockSize => MaxHeight,
+            _ => self.clone(),
+        }
+    }
     pub fn longhands(&self) -> Vec<Self> {
         use Property::*;
         match self {
+            MarginInline => vec![MarginInlineStart, MarginInlineEnd],
+            MarginBlock => vec![MarginBlockStart, MarginBlockEnd],
+            PaddingInline => vec![PaddingInlineStart, PaddingInlineEnd],
+            PaddingBlock => vec![PaddingBlockStart, PaddingBlockEnd],
+            InsetInline => vec![InsetInlineStart, InsetInlineEnd],
+            InsetBlock => vec![InsetBlockStart, InsetBlockEnd],
+            FlexFlow => vec![FlexDirection, FlexWrap],
+            Font => vec![FontStyle, FontWeight, FontSize, LineHeight, FontFamily],
+            TextDecoration => vec![
+                TextDecorationLine,
+                TextDecorationStyle,
+                TextDecorationColor,
+                TextDecorationThickness,
+            ],
             Margin => vec![MarginTop, MarginRight, MarginBottom, MarginLeft],
             Padding => vec![PaddingTop, PaddingRight, PaddingBottom, PaddingLeft],
             Inset => vec![Top, Right, Bottom, Left],
@@ -373,7 +628,39 @@ impl Property {
                 BackgroundOrigin,
                 BackgroundClip,
             ],
-            Border => vec![BorderWidth, BorderStyle, BorderColor],
+            Outline => vec![OutlineWidth, OutlineStyle, OutlineColor],
+            Border => [BorderWidth, BorderStyle, BorderColor]
+                .iter()
+                .flat_map(Property::longhands)
+                .collect(),
+            BorderWidth => vec![
+                BorderTopWidth,
+                BorderRightWidth,
+                BorderBottomWidth,
+                BorderLeftWidth,
+            ],
+            BorderStyle => vec![
+                BorderTopStyle,
+                BorderRightStyle,
+                BorderBottomStyle,
+                BorderLeftStyle,
+            ],
+            BorderColor => vec![
+                BorderTopColor,
+                BorderRightColor,
+                BorderBottomColor,
+                BorderLeftColor,
+            ],
+            BorderTop => vec![BorderTopWidth, BorderTopStyle, BorderTopColor],
+            BorderRight => vec![BorderRightWidth, BorderRightStyle, BorderRightColor],
+            BorderBottom => vec![BorderBottomWidth, BorderBottomStyle, BorderBottomColor],
+            BorderLeft => vec![BorderLeftWidth, BorderLeftStyle, BorderLeftColor],
+            BorderRadius => vec![
+                BorderTopLeftRadius,
+                BorderTopRightRadius,
+                BorderBottomRightRadius,
+                BorderBottomLeftRadius,
+            ],
             other => vec![other.clone()],
         }
     }
@@ -384,14 +671,45 @@ impl Property {
                 .is_some_and(|w| words.split_whitespace().any(|a| a == w))
         };
         match self {
+            Direction => one_of("ltr rtl"),
+            Order => v.number().is_some_and(|n| n.fract() == 0.),
+            AspectRatio => {
+                one_of("auto")
+                    || matches!(v,Value::List(xs) if xs.iter().any(|v|v.number().is_some_and(|n|n>0.)))
+            }
+            AlignContent => one_of(
+                "normal start end flex-start flex-end center stretch space-between space-around space-evenly",
+            ),
+            Width | Height | FlexBasis if one_of("min-content max-content fit-content") => true,
+            RowGap | ColumnGap if one_of("normal") => true,
             Width | Height if matches!(v, Value::Calc { .. }) => true,
             Width | Height | MinWidth | MinHeight | FlexBasis => one_of("auto") || v.length(false),
             MaxWidth | MaxHeight => one_of("none") || v.length(false),
             MarginTop | MarginRight | MarginBottom | MarginLeft | Top | Right | Bottom | Left => {
                 one_of("auto") || v.length(true)
             }
-            PaddingTop | PaddingRight | PaddingBottom | PaddingLeft | RowGap | ColumnGap
-            | FontSize => v.length(false),
+            PaddingTop | PaddingRight | PaddingBottom | PaddingLeft | RowGap | ColumnGap => {
+                v.length(false)
+            }
+            FontSize => {
+                v.length(false)
+                    || one_of(
+                        "xx-small x-small small medium large x-large xx-large xxx-large smaller larger",
+                    )
+            }
+            LetterSpacing | WordSpacing => {
+                one_of("normal") || (v.length(true) && !v.has_percentage())
+            }
+            TextDecorationLine => {
+                one_of("none")
+                    || matches!(v,Value::List(xs) if !xs.is_empty() && xs.iter().all(|v| matches!(v.word(),Some("underline"|"line-through"))))
+            }
+            TextDecorationColor => v.is_color(),
+            TextDecorationStyle => one_of("solid double dotted dashed wavy"),
+            TextDecorationThickness => one_of("auto from-font") || v.length(false),
+            OverflowWrap => one_of("normal anywhere break-word"),
+            ObjectFit => one_of("fill contain cover none scale-down"),
+            ObjectPosition | TransformOrigin => matches!(v,Value::List(xs) if xs.len()==2),
             BackgroundOrigin | BackgroundClip => background::is_box(v),
             BackgroundSize | BackgroundPosition | BackgroundRepeat => {
                 matches!(v, Value::List(_)) || (*self == BackgroundSize && one_of("cover contain"))
@@ -407,21 +725,36 @@ impl Property {
             }
             Transform => {
                 one_of("none")
-                    || matches!(v,Value::List(xs) if !xs.is_empty() && xs.iter().all(|v| matches!(v,Value::Translate(_) | Value::Rotate(_) | Value::Scale(_))))
+                    || matches!(v,Value::List(xs) if !xs.is_empty() && xs.iter().all(|v| matches!(v,Value::Translate(_) | Value::Rotate(_) | Value::Scale(_) | Value::Skew(_) | Value::Matrix(_))))
             }
-            BorderRadius | BorderWidth => {
-                v.length(false) && !matches!(v, Value::Length(_, Unit::Percent))
+            OutlineWidth | BorderTopWidth | BorderRightWidth | BorderBottomWidth
+            | BorderLeftWidth => {
+                one_of("thin medium thick") || (v.length(false) && !v.has_percentage())
             }
-            Display => one_of("block inline flex grid none"),
+            OutlineOffset => v.length(true) && !v.has_percentage(),
+            BorderTopLeftRadius
+            | BorderTopRightRadius
+            | BorderBottomRightRadius
+            | BorderBottomLeftRadius => {
+                matches!(v, Value::List(xs) if xs.len()==2 && xs.iter().all(|x| x.length(false)))
+            }
+            Display => one_of("block inline inline-block inline-flex flex grid none"),
+            Visibility => one_of("visible hidden"),
+            PointerEvents => one_of("auto none"),
+            Cursor => one_of(
+                "auto none default context-menu help pointer progress wait cell crosshair text vertical-text alias copy move no-drop not-allowed grab grabbing e-resize n-resize ne-resize nw-resize s-resize se-resize sw-resize w-resize ew-resize ns-resize nesw-resize nwse-resize col-resize row-resize all-scroll zoom-in zoom-out",
+            ),
             Position => one_of("static relative absolute"),
             BoxSizing => one_of("content-box border-box"),
             FlexDirection => one_of("row column row-reverse column-reverse"),
             FlexWrap => one_of("wrap nowrap wrap-reverse"),
             FlexGrow | FlexShrink => v.number().is_some_and(|n| n >= 0.),
-            AlignItems => one_of("start end center stretch baseline flex-start flex-end"),
-            AlignSelf => one_of("auto start end center stretch baseline flex-start flex-end"),
+            AlignItems => one_of("normal start end center stretch baseline flex-start flex-end"),
+            AlignSelf => {
+                one_of("auto normal start end center stretch baseline flex-start flex-end")
+            }
             JustifyContent => one_of(
-                "start end flex-start flex-end center space-between space-around space-evenly",
+                "normal start end flex-start flex-end center space-between space-around space-evenly",
             ),
             OverflowX | OverflowY => one_of("visible hidden clip auto scroll"),
             Opacity => matches!(v, Value::Number(_) | Value::Length(_, Unit::Percent)),
@@ -431,26 +764,34 @@ impl Property {
                     || matches!(v, Value::List(parts) if
                 parts.split(|v| *v == Value::Comma).all(valid_transition))
             }
-            Color | BackgroundColor | BorderColor => v.is_color(),
-            BorderStyle => one_of("solid none"),
+            Color | BackgroundColor | OutlineColor | BorderTopColor | BorderRightColor
+            | BorderBottomColor | BorderLeftColor => v.is_color(),
+            OutlineStyle => one_of("auto solid dashed dotted none"),
+            BorderTopStyle | BorderRightStyle | BorderBottomStyle | BorderLeftStyle => {
+                one_of("solid dashed dotted none hidden")
+            }
             TextAlign => one_of("left right center start end"),
-            WhiteSpace => one_of("normal nowrap"),
+            WhiteSpace => one_of("normal nowrap pre pre-wrap pre-line"),
             FontFamily => {
                 matches!(v,Value::List(xs) if !xs.is_empty() && xs.iter().all(|v|v.word().is_some()))
             }
             FontStyle => one_of("normal italic oblique"),
             TextOverflow => one_of("clip ellipsis"),
             FontWeight => {
-                one_of("normal bold") || v.number().is_some_and(|n| (1. ..=1000.).contains(&n))
+                one_of("normal bold bolder lighter")
+                    || v.number().is_some_and(|n| (1. ..=1000.).contains(&n))
             }
             LineHeight => {
                 one_of("normal") || v.length(false) || v.number().is_some_and(|n| n >= 0.)
             }
             ZIndex => one_of("auto") || v.number().is_some_and(|n| n.fract() == 0.),
             GridTemplateColumns | GridTemplateRows => {
-                matches!(v,Value::List(tracks) if tracks.iter().all(|v|v.length(false) || matches!(v,Value::Length(n,Unit::Fr) if *n>=0.) || v.word()==Some("auto")))
+                matches!(v,Value::List(tracks) if tracks.iter().all(|v|v.length(false) || matches!(v,Value::Length(n,Unit::Fr) if *n>=0.) || matches!(v.word(),Some("auto"|"min-content"|"max-content"))))
             }
-            _ => false,
+            _ => {
+                let physical = self.physical(false);
+                physical != *self && physical.accepts(v)
+            }
         }
     }
 
@@ -475,6 +816,98 @@ impl Property {
             vec![values[0].clone(); props.len()]
         } else {
             match self {
+                TextDecorationLine if !matches!(values,[v] if v.word()==Some("none")) => {
+                    if values
+                        .iter()
+                        .enumerate()
+                        .any(|(i, v)| values[..i].contains(v))
+                    {
+                        return None;
+                    }
+                    vec![Value::List(values.to_vec())]
+                }
+                TextDecoration => {
+                    let mut line = vec![];
+                    let mut style = None;
+                    let mut color = None;
+                    let mut thickness = None;
+                    for v in values {
+                        if matches!(v.word(), Some("underline" | "line-through" | "none")) {
+                            if line.contains(v) {
+                                return None;
+                            }
+                            line.push(v.clone());
+                        } else {
+                            let slot = if TextDecorationStyle.accepts(v) {
+                                &mut style
+                            } else if v.is_color() {
+                                &mut color
+                            } else if TextDecorationThickness.accepts(v) {
+                                &mut thickness
+                            } else {
+                                return None;
+                            };
+                            if slot.replace(v.clone()).is_some() {
+                                return None;
+                            }
+                        }
+                    }
+                    if line.len() > 1 && line.iter().any(|v| v.word() == Some("none")) {
+                        return None;
+                    }
+                    vec![
+                        if line.is_empty() || line[0].word() == Some("none") {
+                            Value::Word("none".into())
+                        } else {
+                            Value::List(line)
+                        },
+                        style.unwrap_or(Value::Word("solid".into())),
+                        color.unwrap_or(Value::Word("currentcolor".into())),
+                        thickness.unwrap_or(Value::Word("auto".into())),
+                    ]
+                }
+                Font => {
+                    let mut rest = values;
+                    let mut weight = None;
+                    let mut style = None;
+                    while let [first, tail @ ..] = rest {
+                        if FontSize.accepts(first) {
+                            break;
+                        }
+                        if first.word() == Some("normal") {
+                            rest = tail;
+                            continue;
+                        }
+                        let slot = if FontStyle.accepts(first) {
+                            &mut style
+                        } else if FontWeight.accepts(first) {
+                            &mut weight
+                        } else {
+                            return None;
+                        };
+                        if slot.replace(first.clone()).is_some() {
+                            return None;
+                        }
+                        rest = tail;
+                    }
+                    // Style, variant, weight and stretch each admit one pre-size value.
+                    if values.len() - rest.len() > 4 {
+                        return None;
+                    }
+                    let (size, tail) = rest.split_first()?;
+                    let (height, family) = match tail {
+                        [Value::Slash, height, rest @ ..] => (height.clone(), rest),
+                        _ => (Value::Word("normal".into()), tail),
+                    };
+                    let family = FontFamily.expand(family)?.pop()?.1;
+                    vec![
+                        style.unwrap_or(Value::Word("normal".into())),
+                        weight.unwrap_or(Value::Word("normal".into())),
+                        size.clone(),
+                        height,
+                        family,
+                    ]
+                }
                 FontFamily => {
                     let mut names = vec![];
                     for group in values.split(|v| matches!(v, Value::Comma)) {
@@ -493,23 +926,74 @@ impl Property {
                 }
                 Background => background::shorthand(values)?,
                 BackgroundSize => vec![background::size(values)?],
-                BackgroundPosition => vec![background::position(values)?],
+                BackgroundPosition | ObjectPosition => vec![background::position(values)?],
+                TransformOrigin => {
+                    let pos = match values {
+                        [a, b, Value::Number(0.) | Value::Length(0., Unit::Px)] => {
+                            [a, b].map(|v| v.clone()).to_vec()
+                        }
+                        xs if xs.len() <= 2 => xs.to_vec(),
+                        _ => return None,
+                    };
+                    vec![background::position(&pos)?]
+                }
                 BackgroundRepeat => vec![background::repeat(values)?],
                 Transform if !matches!(values,[v] if v.word()==Some("none")) => {
                     vec![Value::List(values.to_vec())]
                 }
                 BoxShadow | Transition if values.len() > 1 => vec![Value::List(values.to_vec())],
-                Margin | Padding | Inset => match values {
-                    [a] => vec![a, a, a, a],
-                    [a, b] => vec![a, b, a, b],
-                    [a, b, c] => vec![a, b, c, b],
-                    [a, b, c, d] => vec![a, b, c, d],
-                    _ => return None,
+                Margin | Padding | Inset | BorderWidth | BorderStyle | BorderColor => {
+                    four_sides(values)?.into_iter().cloned().collect()
                 }
-                .into_iter()
-                .cloned()
-                .collect(),
-                Overflow | Gap => match values {
+                AspectRatio if !matches!(values,[v] if v.word()==Some("auto")) => {
+                    let (auto, rest) = match values {
+                        [a, rest @ ..] if a.word() == Some("auto") => (true, rest),
+                        [rest @ .., a] if a.word() == Some("auto") => (true, rest),
+                        _ => (false, values),
+                    };
+                    let (width, height) = match rest {
+                        [n] => (n.number()?, 1.),
+                        [n, Value::Slash, d] => (n.number()?, d.number()?),
+                        _ => return None,
+                    };
+                    if width < 0. || height < 0. {
+                        return None;
+                    }
+                    // A degenerate preferred ratio behaves as auto.
+                    if width == 0. || height == 0. {
+                        return Some(vec![(AspectRatio, Value::Word("auto".into()))]);
+                    }
+                    let ratio = width / height;
+                    if !ratio.is_finite() {
+                        return None;
+                    }
+                    let mut v = vec![Value::Number(ratio)];
+                    if auto {
+                        v.push(Value::Word("auto".into()));
+                    }
+                    vec![Value::List(v)]
+                }
+                FlexFlow => {
+                    let (mut dir, mut wrap) = (None, None);
+                    for v in values {
+                        let slot = if FlexDirection.accepts(v) {
+                            &mut dir
+                        } else if FlexWrap.accepts(v) {
+                            &mut wrap
+                        } else {
+                            return None;
+                        };
+                        if slot.replace(v.clone()).is_some() {
+                            return None;
+                        }
+                    }
+                    vec![
+                        dir.unwrap_or(Value::Word("row".into())),
+                        wrap.unwrap_or(Value::Word("nowrap".into())),
+                    ]
+                }
+                MarginInline | MarginBlock | PaddingInline | PaddingBlock | InsetInline
+                | InsetBlock | Overflow | Gap => match values {
                     [a] => vec![a.clone(), a.clone()],
                     [a, b] => vec![a.clone(), b.clone()],
                     _ => return None,
@@ -532,21 +1016,57 @@ impl Property {
                     [b, g, s] => vec![g.clone(), s.clone(), b.clone()],
                     _ => return None,
                 },
-                Border => {
+                Border | BorderTop | BorderRight | BorderBottom | BorderLeft | Outline => {
+                    let rules = if *self == Outline {
+                        [OutlineWidth, OutlineStyle, OutlineColor]
+                    } else {
+                        [BorderTopWidth, BorderTopStyle, BorderTopColor]
+                    };
                     let mut parts = [None, None, None];
                     for v in values {
-                        let i = props.iter().position(|p| p.accepts(v))?;
+                        let i = rules.iter().position(|p| p.accepts(v))?;
                         if parts[i].replace(v.clone()).is_some() {
                             return None;
                         }
                     }
-                    vec![
-                        parts[0].take().unwrap_or(Value::Length(3., Unit::Px)),
+                    let triple = [
+                        parts[0].take().unwrap_or(Value::Word("medium".into())),
                         parts[1].take().unwrap_or(Value::Word("none".into())),
                         parts[2]
                             .take()
                             .unwrap_or(Value::Word("currentcolor".into())),
-                    ]
+                    ];
+                    if *self == Border {
+                        triple.into_iter().flat_map(|v| vec![v; 4]).collect()
+                    } else {
+                        triple.to_vec()
+                    }
+                }
+                BorderRadius => {
+                    let mut axes = values.split(|v| *v == Value::Slash);
+                    let x = four_sides(axes.next()?)?;
+                    let y = match axes.next() {
+                        Some(xs) => four_sides(xs)?,
+                        None => x,
+                    };
+                    if axes.next().is_some() {
+                        return None;
+                    }
+                    x.into_iter()
+                        .zip(y)
+                        .map(|(x, y)| Value::List(vec![x.clone(), y.clone()]))
+                        .collect()
+                }
+                BorderTopLeftRadius
+                | BorderTopRightRadius
+                | BorderBottomRightRadius
+                | BorderBottomLeftRadius => {
+                    let pair = match values {
+                        [a] => vec![a.clone(); 2],
+                        [a, b] => vec![a.clone(), b.clone()],
+                        _ => return None,
+                    };
+                    vec![Value::List(pair)]
                 }
                 GridTemplateColumns | GridTemplateRows if !values.is_empty() => {
                     vec![Value::List(values.to_vec())]
@@ -558,6 +1078,16 @@ impl Property {
         let result: Vec<_> = props.into_iter().zip(parts).collect();
         (wide || result.iter().all(|(p, v)| p.accepts(v))).then_some(result)
     }
+}
+
+fn four_sides(xs: &[Value]) -> Option<[&Value; 4]> {
+    Some(match xs {
+        [a] => [a, a, a, a],
+        [a, b] => [a, b, a, b],
+        [a, b, c] => [a, b, c, b],
+        [a, b, c, d] => [a, b, c, d],
+        _ => return None,
+    })
 }
 
 type CssError<'i> = ParseError<'i, String>;
@@ -586,29 +1116,14 @@ fn values<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Value>, CssError<'i>> {
             Token::Function(f) if f.eq_ignore_ascii_case("url") => {
                 p.parse_nested_block(|p| Ok(Value::Image(p.expect_string_cloned()?.to_string())))?
             }
-            Token::Function(f) if f.eq_ignore_ascii_case("calc") => p.parse_nested_block(|p| {
-                let percent = p.expect_percentage()?;
-                p.expect_whitespace()?;
-                let sign = match p.next()? {
-                    Token::Delim('+') => 1.,
-                    Token::Delim('-') => -1.,
-                    _ => return Err(p.new_custom_error("expected + or - in calc()")),
-                };
-                p.expect_whitespace()?;
-                match p.next()? {
-                    Token::Dimension { value, unit, .. }
-                        if percent.is_finite()
-                            && value.is_finite()
-                            && unit.eq_ignore_ascii_case("px") =>
-                    {
-                        Ok(Value::Calc {
-                            percent,
-                            px: sign * value,
-                        })
-                    }
-                    _ => Err(p.new_custom_error("expected a pixel length in calc()")),
-                }
-            })?,
+            Token::Function(f)
+                if matches!(
+                    f.to_ascii_lowercase().as_str(),
+                    "calc" | "min" | "max" | "clamp"
+                ) =>
+            {
+                p.parse_nested_block(|p| math::parse(&f.to_ascii_lowercase(), p))?
+            }
             Token::Function(f) if !f.eq_ignore_ascii_case("var") => p.parse_nested_block(|p| {
                 let args = values(p)?;
                 paint::function(&f.to_ascii_lowercase(), &args)
