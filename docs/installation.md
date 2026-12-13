@@ -1,6 +1,24 @@
 # Installing Silvan 0.4.0
 
-Use Rust 1.95 or newer. The [first window guide](getting-started.md) uses the GitHub source kit and includes a font, a complete application and desktop setup instructions. The library crates themselves contain no fonts.
+Use Rust 1.95 or newer. For a desktop app, check the [platform requirements](getting-started.md#1-check-desktop-requirements) and supply a licensed font. Library crates contain no fonts.
+
+## Using crates.io
+
+Create a new binary project and add [Silvan](https://crates.io/crates/silvan/0.4.0).
+
+```sh
+cargo new --bin first-window
+cd first-window
+cargo add silvan@0.4.0
+```
+
+For an existing project, add `silvan = "0.4.0"` under `[dependencies]`. Cargo resolves the other eight Silvan packages automatically with the default features. If you previously used local archives, remove the Silvan overrides from `[patch.crates-io]` when switching to the registry.
+
+Follow the [desktop counter](../README.md#build-a-small-app) to open a window or [test a binding](../README.md#test-state-without-a-window) without a font, display or GPU. See the [feature guide](features.md) for headless rendering and smaller builds.
+
+## Using the source kit
+
+The [source kit walkthrough](getting-started.md) includes a complete counter, example fonts and license notices. Use it to run the bundled examples or work with all nine crates locally.
 
 ## Using a checkout
 
@@ -11,10 +29,6 @@ silvan = { path = "../silvan/crates/silvan", version = "=0.4.0" }
 ```
 
 Cargo follows the local dependencies between the nine crates. Keep the workspace together. Run `cargo run --locked -p silvan --example counter` inside the checkout to try the bundled fonts and controls.
-
-## Using crates.io
-
-After the registry release is available, use `silvan = "0.4.0"` under `[dependencies]`. For a specific build, see the [feature guide](features.md). When moving from local archives to the registry, remove the Silvan overrides from `[patch.crates-io]`.
 
 ## Archive-only installation
 

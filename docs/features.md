@@ -18,10 +18,10 @@ Start with the default `silvan` dependency for a desktop app. Cargo combines fea
 | `headless` | No | `silvan-wgpu/headless` and `OffscreenRenderer` | Render to pixels without a window. Requires a GPU adapter or software driver. Readback synchronizes with the GPU. |
 | `devtools` | No | Core counters and optional desktop presentation diagnostics | Inspect work per frame. Enable during measurement when counters are needed. |
 
-For an offscreen text app using the [extracted kit](getting-started.md), replace the dependency line with this one.
+For an offscreen text app, add this [crates.io](https://crates.io/crates/silvan/0.4.0) dependency with the desktop defaults disabled.
 
 ```toml
-silvan = { path = "../silvan-0.4.0/crates/silvan", default-features = false, features = ["headless", "macros", "raster-text"] }
+silvan = { version = "0.4.0", default-features = false, features = ["headless", "macros", "raster-text"] }
 ```
 
 Both text providers consume the same positioned glyphs. Without either, leave text out of rendered scenes.
@@ -38,4 +38,4 @@ See the [text comparison](../examples/README.md#text-and-svg) and [font licenses
 
 ## API reference
 
-From a checkout or source kit, run `cargo doc --locked -p silvan --no-deps --all-features --open` and start with `silvan::prelude`.
+Browse [Silvan 0.4.0 on docs.rs](https://docs.rs/silvan/0.4.0/silvan/). From a checkout or source kit, run `cargo doc --locked -p silvan --no-deps --all-features --open` and start with `silvan::prelude`.
