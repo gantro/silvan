@@ -55,8 +55,16 @@ struct BoxNode {
     offset: [f32; 2],
     limit: [f32; 2],
     auto_bars: [bool; 2],
+    table_scroll: Option<TableScroll>,
     mirror_gutter: f32,
 }
+
+#[derive(Clone, Copy)]
+enum TableScroll {
+    Columns,
+    Rows { tracks: f32 },
+}
+
 #[derive(Debug, Copy, Clone, PartialEq)]
 enum Item {
     Box(NodeId),
@@ -728,6 +736,7 @@ impl<'a> LayoutTree<'a> {
             offset: [0.; 2],
             limit: [0.; 2],
             auto_bars: [false; 2],
+            table_scroll: None,
             mirror_gutter: 0.,
         });
         let inline = if let Some(compiled) = dom.inline_style {
@@ -761,25 +770,25 @@ impl<'a> LayoutTree<'a> {
         } else {
             self.scrollbar_width
         };
-        // The table owns horizontal scrolling. Reserve a classic vertical
-        // scrollbar outside the fixed tracks so the body cannot scroll a
-        // gutter's width independently of its header.
-        if geometry.scrollbar_width > 0.
-            && dom.tag() == Some("tbody")
+        node.table_scroll = if doc.tables.contains_key(&id) {
+            Some(TableScroll::Columns)
+        } else if dom.tag() == Some("tbody")
             && parent.is_some_and(|id| doc.tables.contains_key(&id))
             && let Some(width) = style.get(&P::MinWidth)
         {
-            geometry.min_size.width =
-                tf::length(width.resolve_length(0.) + geometry.scrollbar_width);
-        }
+            Some(TableScroll::Rows {
+                tracks: width.resolve_length(0.),
+            })
+        } else {
+            None
+        };
         for (i, axis) in [&mut geometry.overflow.x, &mut geometry.overflow.y]
             .into_iter()
             .enumerate()
         {
-            if style.word([P::OverflowX, P::OverflowY][i].clone()) == Some("auto")
-                && node.auto_bars[i]
-                && geometry.scrollbar_width > 0.
-            {
+            node.auto_bars[i] &= geometry.scrollbar_width > 0.
+                && style.word([P::OverflowX, P::OverflowY][i].clone()) == Some("auto");
+            if node.auto_bars[i] {
                 *axis = Overflow::Scroll;
             }
         }
@@ -818,6 +827,7 @@ impl<'a> LayoutTree<'a> {
                 *edge = tf::length(border + node.mirror_gutter);
             }
         }
+        node.apply_table_gutter(&mut geometry);
         self.tree
             .apply_calc(node.key, &style, &mut geometry, node.mirror_gutter);
         let active_popover = self.popup.is_some_and(|p| p.panel == id);

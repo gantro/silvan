@@ -8,6 +8,21 @@ pub(crate) struct Bar {
     pub thumb: Rect,
 }
 
+impl BoxNode {
+    // Keep a classic vertical gutter outside the fixed tracks. Only the
+    // table can scroll the columns, so the header and rows stay aligned.
+    pub(super) fn apply_table_gutter(&self, style: &mut tf::Style) {
+        if let Some(TableScroll::Rows { tracks }) = self.table_scroll {
+            let gutter = if style.overflow.y == Overflow::Scroll {
+                style.scrollbar_width
+            } else {
+                0.
+            };
+            style.min_size.width = tf::length(tracks + gutter);
+        }
+    }
+}
+
 impl LayoutTree<'_> {
     // A host can accumulate an absolute wheel destination only when a
     // vertical delta has one untransformed recipient. Leave chaining,
@@ -64,29 +79,49 @@ impl LayoutTree<'_> {
         })
     }
 
-    // Start dirty layouts without conditional gutters. Adding a gutter can
-    // cause overflow on the other axis. Each axis can be added once per solve.
+    fn reset_auto_bars(&mut self, keep_tables: bool) {
+        for n in self.nodes.values_mut() {
+            if !n.auto_bars.contains(&true) || (keep_tables && n.table_scroll.is_some()) {
+                continue;
+            }
+            let mut s = self.tree.style(n.key).unwrap().clone();
+            if n.auto_bars[0] {
+                s.overflow.x = Overflow::Hidden;
+            }
+            if n.auto_bars[1] {
+                s.overflow.y = Overflow::Hidden;
+                n.apply_table_gutter(&mut s);
+            }
+            n.auto_bars = [false; 2];
+            self.tree.set_style(n.key, s).unwrap();
+        }
+    }
+
+    fn redundant_auto_bars(&self) -> bool {
+        self.nodes.values().any(|n| {
+            if (0..2).any(|i| n.auto_bars[i] && n.limit[i] == 0.) {
+                return true;
+            }
+            // At an exact fit the two gutters can sustain each other. Check
+            // the fixed rows and columns against the space without either.
+            matches!(n.table_scroll, Some(TableScroll::Rows { .. }))
+                && n.auto_bars[1]
+                && n.limit[1] <= self.scrollbar_width
+                && n.parent.is_some_and(|id| {
+                    let table = &self.nodes[&id];
+                    table.auto_bars[0] && table.limit[0] <= self.scrollbar_width
+                })
+        })
+    }
+
     pub(super) fn layout_scrollbars(&mut self, mut dirty: bool) -> bool {
         let classic = self.scrollbar_width > 0. && !self.overlay_bars;
+        // Swapping a virtual row window leaves its fixed tracks and total
+        // extent unchanged. Reuse those gutters to avoid relayout per tick.
         if classic && dirty {
-            for n in self.nodes.values_mut() {
-                if !n.auto_bars.contains(&true) {
-                    continue;
-                }
-                let mut s = self.tree.style(n.key).unwrap().clone();
-                for (axis, p) in [P::OverflowX, P::OverflowY].into_iter().enumerate() {
-                    if n.style.word(p) == Some("auto") {
-                        if axis == 0 {
-                            s.overflow.x = Overflow::Hidden;
-                        } else {
-                            s.overflow.y = Overflow::Hidden;
-                        }
-                    }
-                }
-                n.auto_bars = [false; 2];
-                self.tree.set_style(n.key, s).unwrap();
-            }
+            self.reset_auto_bars(true);
         }
+        let mut reuse = true;
         loop {
             if dirty {
                 Counter::LayoutPasses.add(1);
@@ -120,16 +155,15 @@ impl LayoutTree<'_> {
             if !classic {
                 break;
             }
-            // A transform-only change can cross a classic gutter threshold.
-            // Restart once without conditional gutters if a bar disappeared.
-            if !dirty
-                && self
-                    .nodes
-                    .values()
-                    .any(|n| (0..2).any(|i| n.auto_bars[i] && n.limit[i] == 0.))
-            {
-                return self.layout_scrollbars(true);
+            // After a resize, row edit or transform, restart at most once
+            // without cached gutters. Each axis can then be added once.
+            if reuse && self.redundant_auto_bars() {
+                self.reset_auto_bars(false);
+                reuse = false;
+                dirty = true;
+                continue;
             }
+            reuse = false;
             let mut added = false;
             for n in self.nodes.values_mut() {
                 let overflow = n.limit;
@@ -149,6 +183,7 @@ impl LayoutTree<'_> {
                             s.overflow.x = Overflow::Scroll;
                         } else {
                             s.overflow.y = Overflow::Scroll;
+                            n.apply_table_gutter(&mut s);
                         }
                         self.tree.set_style(n.key, s).unwrap();
                         added = true;

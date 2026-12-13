@@ -98,6 +98,8 @@ The Windows 11 build 26300 machine with a Ryzen 5 5600X and Rust 1.100.1 produce
 
 The outer table reported about 0.000061 px of vertical overflow. An automatic second scrollbar reserved 16 px and triggered a second layout pass. The body now owns vertical scrolling. Row changes invalidate the affected branch, and partial-row moves reuse existing geometry when viewport bindings leave the DOM unchanged.
 
+With automatic table scrollbars, the columns fit and the body gains 16 px of height. Repeating the same CPU profile on this machine gave 80 layout passes for 80 changes to the mounted row range at 36 px and 8 passes for 8 changes at 3 px. The table reuses its vertical gutter during scrolling. Median / p95 times were 7.92 / 9.27 ms and 3.68 / 7.98 ms respectively.
+
 A separate temporary Windows harness used the 40-task example on a GeForce RTX 4060 at 1.5× and 60 Hz, with the first frame already presented. It sent wheel messages to its own window and suppressed cursor exits caused by the stationary physical cursor. A single notch moved 36 px over several frames. Next, 240 fractional wheel messages at 4 ms intervals moved the body another 720 px. Both backends ended at the expected offset and stopped presenting for at least 350 ms before the check ended.
 
 | Backend | Presentations during the burst and settling | Callback interval p50 / p95 (ms) |

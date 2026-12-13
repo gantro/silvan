@@ -163,6 +163,27 @@ fn drag_profile() {
 }
 
 #[test]
+fn adding_and_undoing_an_overflowing_task_restores_the_full_chart() {
+    let (mut v, table) = mount();
+    let full = table.viewport().body;
+    v.layout.set_scrollbar_metrics(16., false);
+    v.refresh().unwrap();
+    assert_eq!(table.viewport().body, full);
+    for _ in 1..4 {
+        click(&mut v, "add");
+    }
+    assert_eq!(table.viewport().body, full);
+    click(&mut v, "add");
+    let scrolling = table.viewport();
+    assert_eq!(scrolling.body.width, full.width - 16.);
+    assert_eq!(scrolling.body.height, full.height);
+    assert!(scrolling.offset[1] > 0.);
+    click(&mut v, "undo");
+    assert_eq!(table.viewport().body, full);
+    assert_eq!(table.viewport().offset, [0., 0.]);
+}
+
+#[test]
 fn overflow_wheel_keeps_the_task_and_bar_together_without_a_second_gutter() {
     let (mut v, table) = mount();
     v.layout.set_scrollbar_metrics(16., false);

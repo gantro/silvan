@@ -147,6 +147,55 @@ fn partial_scroll_updates_a_bound_overlay_without_rebuilding_cells() {
 }
 
 #[test]
+fn scrollbars_follow_overflow_when_rows_or_available_space_change() {
+    fn tracks(commands: &[PaintCommand]) -> usize {
+        commands
+            .iter()
+            .map(|command| match command {
+                PaintCommand::FillRect(_, Color([190, 190, 190, 220])) => 1,
+                PaintCommand::Group(_, children) => tracks(children),
+                _ => 0,
+            })
+            .sum()
+    }
+
+    for overlay in [false, true] {
+        let (grid, table) = tasks((1..=4).collect(), Rc::default());
+        let mut v = app().size(580, 120).mount(|| grid).unwrap();
+        v.layout.set_scrollbar_metrics(10., overlay);
+        v.refresh().unwrap();
+        let check = |v: &InputView<'_>, x: bool, y: bool| {
+            assert_eq!(v.layout.scroll_limit(v.root).unwrap()[0] > 0., x);
+            assert_eq!(v.layout.scroll_limit(body(v)).unwrap()[1] > 0., y);
+            assert_eq!(
+                tracks(&v.scene(Color([255; 4])).commands),
+                x as usize + y as usize
+            );
+        };
+        // Four rows and the header fit exactly. A fifth row needs a vertical
+        // bar, which only pushes the tracks out of view with classic gutters.
+        check(&v, false, false);
+        assert_eq!(table.viewport().body, Rect::new(0., 24., 580., 96.));
+        table.replace_keys((1..=5).collect()).unwrap();
+        v.refresh().unwrap();
+        check(&v, !overlay, true);
+        scroll(&mut v, [100., 100.]);
+        table.replace_keys((1..=4).collect()).unwrap();
+        v.refresh().unwrap();
+        check(&v, false, false);
+        assert_eq!(table.viewport().offset, [0., 0.]);
+        assert_eq!(table.viewport().body, Rect::new(0., 24., 580., 96.));
+
+        v.handle(InputEvent::Resize([579., 150.])).unwrap();
+        check(&v, true, false);
+        v.handle(InputEvent::Resize([620., 119.])).unwrap();
+        check(&v, false, true);
+        v.handle(InputEvent::Resize([580., 120.])).unwrap();
+        check(&v, false, false);
+    }
+}
+
+#[test]
 fn viewport_tracks_both_scroll_axes_touch_scrollbars_reveal_sort_and_resize() {
     let (grid, table) = tasks((1..=1_000).collect(), Rc::default());
     let mut v = app().size(260, 120).mount(|| grid).unwrap();

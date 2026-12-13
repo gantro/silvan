@@ -79,6 +79,8 @@ Refresh the owning view after changing the model outside input dispatch. The ref
 
 A duplicate ID or non-finite total height returns an error before changing the table. Application data remains the caller's responsibility. Keep the previous data available until the table accepts an import.
 
+The table shows a vertical scrollbar only when the rows exceed the body height and a horizontal scrollbar only when the columns exceed the available width. Classic scrollbars reserve space while visible. Overlay scrollbars leave the body size unchanged.
+
 ### Align an overlay to a row
 
 Read `table.viewport()` inside a reactive binding to follow partial-row scrolling. It returns one `TableViewport` for the last settled layout. Before the first refresh it is empty.
