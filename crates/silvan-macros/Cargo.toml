@@ -1,12 +1,15 @@
 [package]
 name = "silvan-macros"
-description = "Procedural macro entry points for Silvan"
+description = "Procedural macros for Silvan components, HTML templates, CSS and SVG"
+categories = ["gui"]
+keywords = ["gui", "macros", "html", "css", "svg"]
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
+readme = "README.md"
+include.workspace = true
 
 [lib]
 proc-macro = true

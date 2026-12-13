@@ -1,12 +1,15 @@
 [package]
 name = "silvan-compiler"
-description = "Host-side template, stylesheet and vector asset compiler"
+description = "HTML template, CSS and SVG compilation for Silvan"
+categories = ["gui", "parsing"]
+keywords = ["gui", "html", "css", "svg"]
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
+readme = "README.md"
+include = ["/src/**/*.rs", "/tests/fixtures/inline_separators.html", "/LICENSE", "/README.md"]
 
 [dependencies]
 cssparser.workspace = true

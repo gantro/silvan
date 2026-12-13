@@ -1,12 +1,15 @@
 [package]
 name = "silvan-schema"
-description = "Shared types for templates, geometry, typed CSS and display lists"
+description = "Shared types for Silvan templates, CSS, layout geometry and display lists"
+categories = ["gui"]
+keywords = ["gui", "css", "geometry"]
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
+readme = "README.md"
+include.workspace = true
 
 [lints]
 workspace = true

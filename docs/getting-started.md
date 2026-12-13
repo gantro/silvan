@@ -1,10 +1,20 @@
-# A window in five minutes
+# Your first Silvan window
 
-Download `silvan-0.4.0-source.zip` and `SHA256SUMS` from the [v0.4.0 GitHub Release](https://github.com/gantro/silvan/releases/tag/v0.4.0). Choose the named kit from the assets. This installation uses the local facade and all eight sibling crates. You need repository access to download the files. Silvan is distributed through GitHub while the crates.io name is pending. Allow extra time for a first dependency build.
+Build a desktop counter with a button, a signal and a label. This guide uses the [GitHub source kit](https://github.com/gantro/silvan/releases/tag/v0.4.0), which includes all nine crates, example assets and font notices. For other layouts, see [installation options](installation.md).
 
-## Prepare the desktop
+## 1. Check desktop requirements
 
-Install Rust 1.95 or newer with Cargo, a native linker and a working graphics driver. Run in a graphical session. Windows needs the MSVC C++ build tools and Windows SDK. On Linux use a C toolchain, pkg-config, X11 or Wayland, xkbcommon and Vulkan or EGL drivers. File dialogs need a working desktop portal. On macOS install Xcode Command Line Tools and use Metal.
+Install Rust 1.95 or newer with Cargo and a native linker. Run in a graphical session with a working graphics driver. Allow time for dependencies to compile on the first run.
+
+| Platform | Requirements |
+| --- | --- |
+| Windows | MSVC C++ build tools and the Windows SDK |
+| macOS | Xcode Command Line Tools and Metal |
+| Linux | A C toolchain, pkg-config, X11 or Wayland, xkbcommon and Vulkan or EGL drivers. File dialogs also need a desktop portal. |
+
+## 2. Create the project
+
+Download `silvan-0.4.0-source.zip` and `SHA256SUMS` from the [0.4.0 release assets](https://github.com/gantro/silvan/releases/tag/v0.4.0). Choose the named ZIP with the example assets. You need access to the repository.
 
 Verify `silvan-0.4.0-source.zip` against `SHA256SUMS` from the distribution with `sha256sum` on Linux, `shasum -a 256` on macOS or `Get-FileHash -Algorithm SHA256` in PowerShell. Extract the ZIP into an empty directory and open a terminal **in the parent** of `silvan-0.4.0`. Keep the kit in place while building. The example embeds its Inter font. Include `assets/fonts/Inter-LICENSE` from the kit when redistributing your app.
 
@@ -18,6 +28,8 @@ Append this line under the existing `[dependencies]` in `Cargo.toml`. Leave defa
 ```toml
 silvan = { path = "../silvan-0.4.0/crates/silvan", version = "=0.4.0" }
 ```
+
+## 3. Bind a button to a signal
 
 Replace `src/main.rs` with the following program.
 
@@ -46,6 +58,8 @@ fn main() -> silvan::Result<()> {
         })
 }
 ```
+
+## 4. Run the counter
 
 ```sh
 cargo run

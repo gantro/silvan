@@ -25,7 +25,8 @@ def verify(source, windows):
         subprocess.run(["cargo", "build"], cwd=app, check=True)
         if windows:
             target = Path(os.environ.get("CARGO_TARGET_DIR", app / "target")).resolve()
-            subprocess.run(["powershell", "-NoProfile", "-File", kit / "tests/quickstart_uia.ps1",
+            script = Path(__file__).with_name("quickstart_uia.ps1").resolve()
+            subprocess.run(["powershell", "-NoProfile", "-File", script,
                             target / "debug/first-window.exe"], cwd=app, check=True)
 
 

@@ -1,17 +1,19 @@
-"""Negative checks for the release gates."""
+"""Check the source kit, crate contents and release validation rules."""
 import importlib.util
 import json
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
 import unittest
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from verify_assets import SOURCE_FIXTURES, verify
 from verify_dependencies import advisories, compare_licenses, licenses
-from package_release import verify_manifest, verify_versions
+from package_release import source_kit, verify_crate_files, verify_document_links, verify_manifest, verify_versions
 
 spec = importlib.util.spec_from_file_location("benchmarks_run", ROOT / "benchmarks/run.py")
 runner = importlib.util.module_from_spec(spec)
@@ -19,6 +21,50 @@ spec.loader.exec_module(runner)
 
 
 class ReleaseChecks(unittest.TestCase):
+    def test_public_source_kit_and_readme_examples(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            kit = Path(tmp) / "kit"
+            archive = Path(tmp) / "kit.zip"
+            source_kit(archive, kit.name)
+            with zipfile.ZipFile(archive) as z:
+                z.extractall(tmp)
+            verify_document_links(kit)
+            names = {p.relative_to(kit).as_posix() for p in kit.rglob("*") if p.is_file()}
+            self.assertIn("docs/getting-started.md", names)
+            self.assertIn("examples/dashboard/main.rs", names)
+            self.assertNotIn("AGENTS.md", names)
+            self.assertFalse([n for n in names if "roadmap" in n or n.endswith((".docx", ".ps1"))
+                              or n.startswith(("tools/", ".github/"))])
+
+            def programs(page):
+                return re.findall(r"```rust\n(.*?)```", page.read_text(encoding="utf-8"), re.S)
+
+            self.assertCountEqual(programs(kit / "README.md"), programs(kit / "crates/silvan/README.md"))
+
+    def test_missing_guide_section_is_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "README.md").write_text("[Guide](guide.md#installation)", encoding="utf-8")
+            (root / "guide.md").write_text("# Quick start", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "guide.md#installation"):
+                verify_document_links(root)
+
+    def test_package_rejects_private_files_and_missing_assets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp) / "silvan"
+            destination = package / "src"
+            destination.mkdir(parents=True)
+            for name in ["README.md", "LICENSE", "Cargo.toml", "src/lib.rs", "src/controls.css"]:
+                shutil.copyfile(ROOT / "crates/silvan" / name, package / name)
+            verify_crate_files(package, "silvan")
+            (destination / "notes.md").write_text("Internal")
+            with self.assertRaisesRegex(ValueError, "notes.md"):
+                verify_crate_files(package, "silvan")
+            (destination / "notes.md").unlink()
+            (destination / "controls.css").unlink()
+            with self.assertRaisesRegex(ValueError, "controls.css"):
+                verify_crate_files(package, "silvan")
+
     def test_version_mismatch_fails_before_distribution(self):
         sibling = {"name": "silvan-core", "version": "1.0.0-rc.2"}
         config = {"package": sibling, "members": ["crates/silvan-core"],

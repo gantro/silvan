@@ -1,12 +1,15 @@
 [package]
 name = "silvan-winit"
-description = "Desktop windows, event loop, input and platform integration"
+description = "Native desktop windows, input and accessibility integration for Silvan"
+categories = ["gui"]
+keywords = ["gui", "desktop", "winit"]
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
+readme = "README.md"
+include.workspace = true
 
 [features]
 accessibility = ["dep:accesskit_winit", "silvan-core/accessibility"]

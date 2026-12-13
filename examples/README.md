@@ -1,8 +1,8 @@
 # Application examples
 
-The screenshots below show the examples rendered by Silvan at 1×. Open an animated PNG in a browser to play the short demonstration twice.
+Run these commands from a checkout or the [source kit](../docs/getting-started.md). Start with the [counter](#counter) for a minimal component or the [editor](#editor-and-preview) for multi-window input and file handling. The screenshots show each app at 1× scale. Open a demonstration to see it in motion.
 
-| Example and run command | Screenshot | Demonstration |
+| Example | Screenshot | Demonstration |
 | --- | --- | --- |
 | [Editor and preview](#editor-and-preview) | ![Field notes editor with a multilingual draft, File menu and preview button](../docs/media/editor.png) | [Edit a note, open the unsaved changes dialog and return to the draft](../docs/media/editor.apng) |
 | [CSS gallery](#css-gallery) | ![Four cascade cards in a wide panel below the flex and grid samples](../docs/media/gallery.png) | [Narrow the panel so its four cards wrap into two rows without resizing the window](../docs/media/gallery.apng) |
@@ -18,7 +18,7 @@ Windward displays one simulated day at North Bank, a fictional offshore wind far
 
 Tab to either canvas. Left and Right step one sample or turbine. Up and Down move an hour or a row. Home and End jump to the limits. The chart reuses its recorded axes, fill and forecast while moving the cursor. Changing time updates the WGPU flow field and compass. Changing the turbine reuses the field and updates the markers, details and compass.
 
-Append `-- --smoke` to exercise keyboard changes and close after presentation. For [benchmarking](../benchmarks/README.md#dashboard-replay) or a PNG export, enable `headless`. Both use the window's actual document, stylesheet and GPU passes at 1160 × 764 and 1× scale.
+For [benchmarking](../benchmarks/README.md#dashboard-replay) or a PNG export, enable `headless`. Both use the window's actual document, stylesheet and GPU passes at 1160 × 764 and 1× scale.
 
 ```sh
 cargo run --locked --release -p silvan --features headless,devtools --example dashboard -- --bench
@@ -33,7 +33,7 @@ Run `cargo run --locked -p silvan --example note_index` to open 100,000 notes. T
 
 `virtual_table` takes unique `u64` record keys, named pixel-width tracks, a fixed row height, an overscan count, a comparator and a cell factory. The factory returns a `td` view for one record and column. Keep durable edits in application state keyed by record ID. Visible rows retain their mounted cells across a reorder. Returning to an evicted row constructs a fresh cell from its record. The controller exposes the selected key, active position, current order lookup and mounted range. [Table API](../crates/silvan/src/virtual_table.rs)
 
-With the `macros` feature, `#[component]` turns named parameters into a properties struct with the function’s visibility and public fields. For example, `review_cell(record: u64, reviews: Reviews)` is called as `review_cell(ReviewCellProps { record, reviews })`. Use `#[component(PropsName)]` to choose the struct name. Rust checks the fields, and each call consumes its own properties. The review cell attaches a `CustomElement` to an empty `td`. It measures and paints in content-box pixels and handles the same activation from keyboard, pointer and assistive technology. A changed measurement revision takes effect on the next view refresh. [Review cell](note_index/component.rs) · [Downstream fixture](../tests/test_virtual_table.py)
+With the `macros` feature, `#[component]` turns named parameters into a properties struct with the function’s visibility and public fields. For example, `review_cell(record: u64, reviews: Reviews)` is called as `review_cell(ReviewCellProps { record, reviews })`. Use `#[component(PropsName)]` to choose the struct name. Rust checks the fields, and each call consumes its own properties. The review cell attaches a `CustomElement` to an empty `td`. It measures and paints in content-box pixels and handles the same activation from keyboard, pointer and assistive technology. A changed measurement revision takes effect on the next view refresh. [Review cell](note_index/component.rs) · [Virtual lists and tables](../docs/collections.md)
 
 ## Vector gallery
 
@@ -53,7 +53,7 @@ Activate **Open rosette** to animate sixteen instances of one Bézier path. The 
 cargo run --locked -p silvan --example canvas_gallery
 ```
 
-Append `-- --smoke` to activate the control and exit after the final frame. The [canvas guide](../docs/canvas.md) describes recording, texture ownership and transitions.
+The [canvas guide](../docs/canvas.md) describes recording, texture ownership and transitions.
 
 ## Input gallery
 
@@ -63,7 +63,7 @@ Edit a field notebook entry using text, a checkbox, grouped radios, a slider and
 cargo run --locked -p silvan --example input_gallery
 ```
 
-Append `-- --smoke` for a self-closing edit and dialog presentation check. See the [native controls guide](../docs/input.md) for the event API, supported keys, IME and screen-reader checks.
+See the [native controls guide](../docs/input.md) for the event API, supported keys, IME and accessibility.
 
 ## CSS gallery
 
@@ -75,7 +75,7 @@ In **The cascade**, click **Narrow panel** to limit the grid to 499 CSS px, then
 cargo run --locked -p silvan --example gallery
 ```
 
-The [gallery stylesheet](gallery/gallery.css) compiles with `css_file!`. The cascade sample also uses a default sheet compiled with `css!` and inline declarations. Append `-- --smoke` to present the initial and scrolled frames and exit. The [CSS support matrix](../docs/css-support.md) lists the implemented values and shorthands.
+The [gallery stylesheet](gallery/gallery.css) compiles with `css_file!`. The cascade sample also uses a default sheet compiled with `css!` and inline declarations. The [CSS support matrix](../docs/css-support.md) lists the implemented values and shorthands.
 
 ## Counter
 
@@ -83,12 +83,6 @@ Open the counter and click **Increment**. The app builder mounts the template, a
 
 ```sh
 cargo run --locked -p silvan --example counter
-```
-
-Append `-- --smoke` to present the counter, simulate one button click and exit after presenting the update. The integration tests also exercise the component without a window or GPU.
-
-```sh
-cargo test --locked -p silvan --no-default-features --features macros --test counter
 ```
 
 ### Authoring file-backed components
@@ -108,11 +102,7 @@ Both HTML forms produce a shared immutable template and bind the component's Rus
 
 `svg!(r#"<svg viewBox="0 0 8 8"><path d="M0 0H8V8Z"/></svg>"#)` and `svg_file!("icon.svg")` produce an `Outline` for `PaintCommand::FillPath` with the `macros` and `svg` features. Supply a positive viewBox. Paths, rectangles, circles, ellipses, lines and polygons may appear inside groups. Groups inherit fill, stroke and color, and compose translate, scale, rotate and matrix transforms. Fills support nonzero and even-odd rules. Paints accept `none`, `currentColor`, named or hex colors and local linear gradients defined in `defs`. The default fill takes the instance color. Gradients support ordered solid-color stops, stop opacity and object-box or user-space coordinates. Strokes support width, cap and join. The host expands strokes and encodes each layer. Calls at the same macro site share those outlines and bands. Use `Canvas::icon` to instance the same asset in a canvas drawing. Unsupported elements and attributes produce located diagnostics.
 
-All three file macros resolve paths relative to the invoking Rust file. Cargo tracks the asset itself, including changes that leave the Rust source untouched. To run the downstream acceptance fixture on a machine with a display, GPU adapter and a second installed Rust target, run the command below with that target's triple.
-
-```sh
-python tests/test_compiled_assets.py --pixels --present --target i686-pc-windows-msvc
-```
+All three file macros resolve paths relative to the invoking Rust file. Cargo tracks the asset itself, including changes that leave the Rust source untouched.
 
 ## Multilingual paragraph editor
 
@@ -121,7 +111,6 @@ Edit the draft and resize the window to reflow the live preview. Text between th
 ```sh
 cargo run --locked -p silvan --example multilingual
 cargo run --locked -p silvan --example multilingual -- --slug
-cargo test --locked -p silvan --all-features --test multilingual
 ```
 
 ## Text and SVG
@@ -154,8 +143,6 @@ Render the same initial scene into a 640 × 440 PNG using a headless WGPU device
 cargo run --locked -p silvan --no-default-features --features headless --example gpu_offscreen -- landscape.png
 ```
 
-For a window smoke test, append `-- --once` to the window command. It exits after presenting the first frame. To check offscreen pixels, run `cargo test --locked -p silvan --no-default-features --features headless --test gpu_pixels`.
-
 ## Editor and preview
 
 Edit the multilingual draft in **Field notes**, then choose **Send to preview**. A worker counts the words and sends the revision to **Reading copy**. Older revisions yield to newer ones. Open **About** in the editor and change the type size in the preview to try independent modal and focus scopes. Closing either window leaves the other running. [Example source](editor_preview/main.rs)
@@ -174,12 +161,3 @@ Call `App::windows::<Message>()` once. Each `windows.open(configure, root, handl
 Read `view.layout.system_theme()` on `InputWindowEvent::Opened` and `ThemeChanged`. It returns an optional OS preference. The effective `theme()` falls back to light. Set a common or per-window preference with `App::theme_override`, or change it at runtime with `handle.set_theme_override(Some(ColorScheme::Dark))`. Pass `None` to follow the system again. CSS can use `@media (prefers-color-scheme: dark)`. On Linux Silvan subscribes to the desktop’s appearance preference through the [XDG Settings portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Settings.html).
 
 With the `hot-reload` feature, `App::watch_stylesheet(path)` loads a final author sheet and watches its contents while the window is open. A valid save replaces that sheet in the mounted document, preserves focus and selection and clamps scroll to the new content bounds. A parse error goes to stderr and the window’s `StylesheetError` callback with its path, line and column. The last valid styles stay active until the next successful save. Windows watching the same path share a compiled sheet.
-
-The native smoke checks open both windows, exercise the controls and worker, recreate their shared device, and close the windows in either order. With hot reload enabled they also verify recovery from an invalid save in a temporary editor stylesheet.
-
-```sh
-cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
-cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke preview-first
-cargo test --locked -p silvan --example editor_preview
-cargo test --locked -p silvan --no-default-features --features macros,hot-reload --test window_styles
-```

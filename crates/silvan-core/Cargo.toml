@@ -1,12 +1,15 @@
 [package]
 name = "silvan-core"
-description = "Retained document, reactive state, layout, events and painting"
+description = "Retained documents, signals, layout, controls and events for Silvan"
+categories = ["gui"]
+keywords = ["gui", "layout", "reactive"]
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
+readme = "README.md"
+include.workspace = true
 
 [features]
 accessibility = ["dep:accesskit"]

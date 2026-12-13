@@ -118,7 +118,7 @@ let form = html! {
 
 A text field's `beforeinput` carries the proposed complete value. Rejecting it preserves the committed value and selection. `maxlength` counts UTF-16 code units. The `input` event carries the new string, selected option value, slider value, or checkbox/radio state as `"true"` or `"false"`. A changed text field emits `change` on blur. Slider drags emit `input` while moving and `change` on release. Signal writes flush before the next paint. After application code mounts, unmounts or updates bindings directly, call `InputView::refresh` before reading geometry or submitting an input event.
 
-## Platform integration and verification
+## Platform integration
 
 ### Menus and anchored popups
 
@@ -144,19 +144,12 @@ Windows, macOS and X11 deliver native drops through Winit. On Wayland, use the O
 
 The editor uses the current path for Save and asks for a destination for the first Save or any Save As. Its file worker reads UTF-8, retains the first line-ending convention and stages writes in the destination directory. A successful read or write updates the active path. Errors appear in the editor with the affected path. A dirty draft requires a decision before closing, opening or accepting a file drop. A save resumes that action only if the saved revision is still current. Canceling the picker or encountering a file error leaves the draft intact. [Editor file commands](../examples/editor_preview/files.rs)
 
-### Native input and accessibility checks
+### IME and accessibility
 
 Pointer coordinates and the caret rectangle use logical pixels. The Winit host translates mouse, touch and wheel positions with the window scale, supplies logical keys and committed text, and sends the visible caret rectangle to the platform IME. Preedit text is temporary and underlined. A commit replaces the selection once. Canceling composition restores the committed text. The keyboard shortcut modifier is Command on macOS and Control on Windows and Linux.
 
 A custom host can feed `InputEvent` to `InputView::handle` and repaint when it returns `true`. For a copy or cut, write `pending_clipboard_text()` to the clipboard and acknowledge the result with `finish_clipboard_write(success)`. A failed transfer preserves the selection.
 
-The default `accessibility` feature connects an AccessKit adapter to each input window. The semantic tree carries roles, names, focus, checked and expanded states, numeric limits, disabled/read-only state, text runs and selection. Screen-reader actions use the same control behavior as keyboard and pointer input. The portable tree is available through `accessibility_tree(scale)` with physical window bounds. Core tests exercise this interface without a window or GPU.
+The default `accessibility` feature connects an AccessKit adapter to each input window. The semantic tree carries roles, names, focus, checked and expanded states, numeric limits, disabled/read-only state, text runs and selection. Screen-reader actions use the same control behavior as keyboard and pointer input. The portable tree is available through `accessibility_tree(scale)` with physical window bounds.
 
-```sh
-cargo test --locked -p silvan --no-default-features --features macros,accessibility --test input
-cargo run --locked -p silvan --example input_gallery -- --smoke
-```
-
-On Windows, build the example with `cargo build --locked -p silvan --example input_gallery` and run `.\tests\input_uia.ps1` in PowerShell. This starts its own gallery and uses Windows UI Automation to verify password protection and masked edits, set ordinary text, toggle a checkbox, change the visit type and habitat, and open and close the modal.
-
-The smoke run presents the form, commits an IME edit, opens the preview and presents the restored form. To check a platform IME manually, focus **Site name**, start a composition, and move the window between displays. Verify candidate placement at the caret, cancel once, then commit a character. With a screen reader running, traverse the form and verify the control names, values, dialog focus and return to the opener.
+Try the [input gallery](../examples/README.md#input-gallery) to explore focus, selection and composition. Focus **Site name**, start an IME composition and cancel or commit the text. Open the modal and close it with Escape to return focus to the opener.

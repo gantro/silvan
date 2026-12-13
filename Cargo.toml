@@ -18,7 +18,7 @@ edition = "2024"
 rust-version = "1.95"
 license = "MIT"
 repository = "https://github.com/gantro/silvan"
-readme = "README.md"
+include = ["/src/**/*.rs", "/src/**/*.css", "/src/**/*.wgsl", "/LICENSE", "/README.md"]
 
 [workspace.dependencies]
 windows-sys = "0.61.2"

@@ -114,11 +114,6 @@ println!("Device wait {:?}, CPU pixel copy {:?}", readback.wait, readback.pixel_
 
 CSS `opacity` applies to an entire element and its descendants. With the `animations` feature, retained layouts accept `transition: opacity 200ms ease-in-out`. Supported durations use seconds or milliseconds. Timing functions include `linear`, `ease` (the default) and `ease-in-out`. `transition: none` applies the target immediately. Input windows drive the animation clock automatically. Offscreen callers can use `LayoutTree::update_at` and `advance_animations_at` with the same explicit timeline.
 
-## Verification
+## Try a complete application
 
-```sh
-cargo test --locked -p silvan --no-default-features --features canvas,macros,headless --test canvas
-cargo run --locked -p silvan --example canvas_gallery -- --smoke
-```
-
-The pixel tests cover gradient stop interpolation, affine path sampling, clips, nested opacity, a CSS transition interrupted mid-flight, and external texture updates on separate devices. The smoke run activates the gallery button, presents the transition and exits after the final frame.
+The [wind farm dashboard](../examples/README.md#wind-farm-dashboard) combines a retained canvas, keyboard and pointer interaction, and two WGPU passes. Compare [the chart and marker drawing](../examples/dashboard/chart.rs) with [the surface producers](../examples/dashboard/surfaces.rs) to see which resources change on each interaction.

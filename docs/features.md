@@ -1,4 +1,4 @@
-# Choosing facade features
+# Choosing Cargo features
 
 Start with the default `silvan` dependency for a desktop app. Cargo combines features requested by all dependencies. A weak integration such as `silvan-winit?/accessibility` takes effect only if another feature enables the window host. Turning defaults off keeps the document, signals, layout, text shaping, schema and CPU vector support.
 
@@ -24,8 +24,18 @@ For an offscreen text app using the [extracted kit](getting-started.md), replace
 silvan = { path = "../silvan-0.4.0/crates/silvan", default-features = false, features = ["headless", "macros", "raster-text"] }
 ```
 
-Both text providers consume the same positioned glyphs. Without either, leave text out of rendered scenes. The [provider tests](../tests/text_modes.rs) cover the disabled and single-provider paths. [Resolver tests](../tests/test_workspace.py) check host, target and windowing dependencies.
+Both text providers consume the same positioned glyphs. Without either, leave text out of rendered scenes.
 
-## Explore the API
+## Font selection and rendering
 
-Build the full reference using `cargo doc --locked -p silvan --no-deps --all-features`. Open `target/doc/silvan/index.html` and start with the prelude. Run `cargo test --locked -p silvan --doc --no-default-features --features macros` for the binding and event examples. Use `cargo test --locked -p silvan --doc --all-features` for the full facade.
+Supply a primary face with `App::font` or build a `FontRegistry` and pass it to `App::font_registry`. For installed fallback faces, enable `system-fonts` and call `fonts.discover_system_fonts()`. Explicit faces take precedence for each grapheme. Without discovery, the registry uses only the faces your application supplies.
+
+If a grapheme has no matching face, Silvan shapes U+FFFD with the preferred explicit face and uses its missing-glyph symbol when necessary. To make rendering predictable across machines, distribute the same licensed fonts with your application.
+
+`App` uses `TextRenderMode::Auto` by default. Use `App::text_mode` to request `Raster` or `Slug`. Raster samples glyphs at physical size. Slug reuses outline curves across scales. With `raster-text`, embedded PNG strikes in `sbix` and `CBDT` retain their colors and follow text opacity. The decoder selects the highest supported strike up to 1,024 × 1,024 pixels. Other formats, including COLR, SVG glyphs and raw bitmap strikes, fall back to monochrome outlines when available and then to other registered faces.
+
+See the [text comparison](../examples/README.md#text-and-svg) and [font licenses](../assets/README.md).
+
+## API reference
+
+From a checkout or source kit, run `cargo doc --locked -p silvan --no-deps --all-features --open` and start with `silvan::prelude`.

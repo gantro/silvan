@@ -1,12 +1,18 @@
 [package]
 name = "silvan"
-description = "Public facade for the Silvan native GUI toolkit"
+description = "A retained-mode desktop GUI toolkit with compiled HTML and CSS, reactive signals and GPU rendering"
+categories = ["gui", "graphics"]
+keywords = ["gui", "desktop", "html", "css", "wgpu"]
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
+readme = "README.md"
+include.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
 
 [features]
 default = ["desktop", "macros", "raster-text", "slug", "svg", "canvas", "accessibility"]
