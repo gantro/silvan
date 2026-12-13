@@ -160,6 +160,12 @@ For 1,000 lines the maximum shapes and reflows per edit both fell from 1,000 to 
 
 The one-line editing result varied across runs. Six additional pairs alternated which build ran first. Median one-line edit p95 was 48.7 µs before and 45.5 µs after, with three wins for each build. The paired 1,000-line medians fell from 17.367 to 1.081 ms for editing and from 1.915 to 0.151 ms for navigation. The report retains the individual trials. These measurements cover edits near the end of many short paragraphs. A change inside a single very long paragraph still reshapes that paragraph.
 
+### v0.4.0-rc.1 verification
+
+The [rc.1 reference run](results/v0.4-rc1-windows-dx12.json) used Windows 11, Rust 1.100.1, a Ryzen 5 5600X and RTX 4060. The CPU-only long-note workload ran at 1×. At 1,000 lines the median process p95 was 1.3711 ms per edit and 0.1622 ms per caret move. A measured edit shaped and reflowed at most one paragraph. Caret motion did neither.
+
+At 1.5× on DX12, changing one editor color restyled two nodes, triggered zero layout passes and shaped zero paragraphs. The preview stayed idle. The dashboard measured 3.0948 ms p95 through readback across 64 warm frames, with 236,456 instance bytes uploaded. The two-window probe observed zero idle submissions. The recorded run followed a passing run that overlapped other builds. We repeated the suite with the build queue idle to isolate timings.
+
 ## Retained editor edits
 
 Run the four native edit workloads and the CPU long-note probe from a desktop session. The full desktop benchmark also includes them. Each native workload starts a fresh process with the production two-window host, a 1,000-node editor, a retained preview, the editor example's Latin/Hebrew passage and both bundled faces. Only the editor watches the temporary stylesheet. The benchmark enables `devtools` work counters for this executable. [Probe](editor/main.rs)
@@ -261,6 +267,33 @@ The separate [P4 probes](../tests/css_layout.rs) exercise active styles. Moving 
 cargo test --locked -p silvan --all-features --test css_layout p4_root_and_focus_within_follow_elements_across_fragments -- --exact --nocapture
 cargo test --locked --release -p silvan --no-default-features --features macros --test css_layout p4_grid_resize_profile -- --ignored --exact --nocapture
 python benchmarks/run.py --backend dx12 --reference --output benchmarks/results/css-p4-windows-dx12.json
+```
+
+## Automatic grid column limits
+
+On 12 December 2026 we compared Silvan at `519f893` with a build using Taffy 0.15.1’s native 10,000-column limit. The 499–500 px gallery gained 0.6 µs per resize. With denser tracks, both `auto-fit` and `auto-fill` took longer in every pair once the grid exceeded 1,024 columns. Silvan retains the lower limit. The [release plan](../docs/roadmap-v0.4.0.md#6-v040-rc1) tracks fractional sizing at the cap.
+
+Each cell gives the median process p50 / p95 in **microseconds per resize**. The [process results](results/v0.4-grid-limits-windows.json) include card widths and timings in nanoseconds.
+
+| Panel widths (CSS px) | Minimum / gap (px) | Mode | Silvan 1,024 | Taffy 10,000 |
+| --- | --- | --- | ---: | ---: |
+| 499–500 | 160 / 10 | `auto-fit` | 11.50 / 14.75 | 10.90 / 14.00 |
+| 499–500 | 160 / 10 | `auto-fill` | 11.50 / 17.10 | 10.90 / 12.10 |
+| 3,839–3,840 | 160 / 10 | `auto-fit` | 12.40 / 16.80 | 11.90 / 13.75 |
+| 3,839–3,840 | 160 / 10 | `auto-fill` | 12.40 / 23.80 | 11.80 / 12.40 |
+| 1,023–1,024 | 1 / 0 | `auto-fit` | 80.95 / 111.55 | 79.20 / 100.15 |
+| 1,023–1,024 | 1 / 0 | `auto-fill` | 44.85 / 73.60 | 43.80 / 63.70 |
+| 3,839–3,840 | 1 / 0 | `auto-fit` | 61.70 / 94.60 | 251.70 / 339.65 |
+| 3,839–3,840 | 1 / 0 | `auto-fill` | 50.85 / 78.65 | 134.75 / 216.80 |
+| 3,839–3,840 | 0.25 / 0 | `auto-fit` | 57.20 / 82.95 | 621.05 / 750.00 |
+| 3,839–3,840 | 0.25 / 0 | `auto-fill` | 48.95 / 78.00 | 571.60 / 688.55 |
+
+The [probe](../tests/css_layout.rs) measured `LayoutTree::update` on Windows 11, Ryzen 5 5600X, Rust 1.100.1, release profile. It uses logical pixels on the CPU, with no GPU or raster scale. It keeps three children, a compiled sheet and a 120 px panel height, alternating widths by 1 px. Each case warms up for 32 updates and measures the next 200. The `auto-fit` cards remained 1,280 px wide at 3,840 px with both dense patterns. The 0.25 px `auto-fill` case reached 10,000 tracks in the Taffy build, measured from a 0.384 px card.
+
+To repeat the comparison, use two isolated builds. In the second, set [`MAX_GRID_TRACKS`](../crates/silvan-schema/src/css.rs) to `10_000` and remove the [engine’s](../crates/silvan-core/src/layout/engine.rs) `bound_auto_columns` override and its stored style. Call `compute_grid_layout` directly for grids. Build both before collecting times. Run 16 pairs of fresh processes, alternating launch order in each batch of eight pairs and reversing the starting order for the second batch.
+
+```sh
+cargo test --locked --release -p silvan --no-default-features --features macros --test css_layout automatic_grid_resize_profile -- --ignored --exact --nocapture
 ```
 
 ## Recorded results

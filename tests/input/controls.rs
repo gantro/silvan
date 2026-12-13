@@ -6,7 +6,7 @@ fn controls(body: View) -> InputView<'static> {
         body,
         css!(
             "input, select, button {display:block}
-        [checked], [selected] {background-color:blue}
+        [CHECKED], [Selected] {background-color:blue}
         :checked {color:red; accent-color:red}
         input:disabled, button:disabled {color:green}
         [readonly] {color:purple}"
@@ -106,9 +106,9 @@ fn boolean_presence_and_strings_match_in_both_template_forms() {
             )
         } else {
             html! {<main>
-                <input id="check" type="checkbox" disabled={locked.get()} checked={move || marked.get()}/>
-                <input id="edit" readonly={move || frozen.get()}/>
-                <select id="list"><option id="a">"A"</option><option id="b" selected={chosen.get()}>"B"</option></select>
+                <input id="check" Type="CHECKBOX" Disabled={locked.get()} Checked={move || marked.get()}/>
+                <input id="edit" READONLY={move || frozen.get()}/>
+                <select id="list"><option id="a">"A"</option><option id="b" Selected={chosen.get()}>"B"</option></select>
                 <div id="data" aria-disabled={move || aria.get()} data-flag={data.get()} checked={move || text.clone()}>{label.get()}</div>
                 <button id="literal" disabled="false">"Locked"</button>
             </main>}
@@ -150,6 +150,51 @@ fn boolean_presence_and_strings_match_in_both_template_forms() {
             events.silent();
         }
     }
+}
+
+#[test]
+fn input_type_casing_preserves_widget_style_and_user_changes() {
+    let kind = signal("CHECKBOX");
+    let read = kind.clone();
+    let mut v = controls(html! {<main>
+        <input id="check" type={read.get()} checked={true}/>
+        <input id="hidden" type="HIDDEN"/>
+        <input id="slider" type="RANGE"/>
+        <input id="button" type="Button" value="Next"/>
+    </main>});
+    let [check, hidden, slider, button] =
+        ["check", "hidden", "slider", "button"].map(|s| id(&v, s));
+    let events = Events::listen(&mut v);
+    for field in [check, hidden, slider, button] {
+        assert!(v.editor(field).is_none());
+    }
+    assert!(!v.focus_node(hidden).unwrap());
+    assert_eq!(v.layout.bounds(check).unwrap().width, 23.);
+    assert_eq!(v.layout.bounds(slider).unwrap().width, 180.);
+    state(&v, check, true, true);
+    click(&mut v, check);
+    assert_eq!(v.focused(), Some(check));
+    events.expect(check, "false");
+    kind.set("checkbox");
+    v.refresh().unwrap();
+    state(&v, check, false, true);
+    events.silent();
+    space(&mut v);
+    state(&v, check, true, true);
+    events.expect(check, "true");
+}
+
+#[test]
+fn misspelled_type_binding_reports_an_error_and_can_recover() {
+    let kind = signal("CHECKBOX");
+    let read = kind.clone();
+    let mut v = controls(html! {<input Type={read.get()} checked={true}/>});
+    kind.set("check-box");
+    assert!(v.refresh().unwrap_err().contains("unknown input type"));
+    kind.set("Radio");
+    v.refresh().unwrap();
+    state(&v, v.root, true, true);
+    assert!(v.editor(v.root).is_none());
 }
 
 #[test]
@@ -265,9 +310,9 @@ fn radios_share_one_tab_stop_and_one_notification_within_their_form() {
     let read = selected.clone();
     let mut v = controls(html! {<main>
         <form>
-            <input id="a" type="radio" name="mode" checked="false"/>
+            <input id="a" type="RaDiO" name="mode" checked="false"/>
             <input id="skip" type="radio" name="mode" disabled=""/>
-            <input id="b" type="radio" name="mode" checked={read.get()}/>
+            <input id="b" TYPE="RADIO" name="mode" checked={read.get()}/>
         </form>
         <form><input id="other" type="radio" name="mode" checked={true}/></form>
         <input id="alone" type="radio" checked=""/>
@@ -463,7 +508,7 @@ mod access {
         let mut v = controls(html! {<main>
             <fieldset disabled={disabled.get()}>
                 <legend><input aria-label="Master" id="master" type="checkbox" checked={false}/></legend>
-                <input id="box" aria-label="Detail" type="checkbox" checked=""/>
+                <input id="box" aria-label="Detail" Type="CHECKBOX" Checked=""/>
             </fieldset>
             <input aria-label="Notes" readonly={readonly.get()} value="old"/>
         </main>});
@@ -513,7 +558,7 @@ mod access {
     fn radio_and_option_actions_report_the_live_choice_and_one_event_pair() {
         let mut v = controls(html! {<main>
             <input type="radio" id="a" name="group" checked="" aria-label="One"/>
-            <input type="radio" id="b" name="group" aria-label="Two"/>
+            <input TYPE="Radio" id="b" name="group" aria-label="Two"/>
             <select id="list" aria-label="Tree">
                 <option id="x" selected="">"Oak"</option>
                 <option disabled="">"Skip"</option>

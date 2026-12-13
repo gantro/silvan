@@ -116,6 +116,75 @@ fn rejected_edits_and_preedit_preserve_redo_across_signal_updates() {
 }
 
 #[test]
+fn history_restores_over_limit_values_but_new_edits_obey_maxlength() {
+    for multiline in [false, true] {
+        for lower in [false, true] {
+            let limit = signal(if lower { 4 } else { 3 });
+            let read = limit.clone();
+            let body = if multiline {
+                html! {<textarea maxlength={read.get()} value="abcd"/>}
+            } else {
+                html! {<input maxlength={read.get()} value="abcd"/>}
+            };
+            let mut v = view(body);
+            let field = v.root;
+            v.focus_node(field).unwrap();
+            let reject = signal(false);
+            let block = reject.clone();
+            v.document.listen(field, "beforeinput", false, move |e| {
+                if block.get() {
+                    e.prevent_default();
+                }
+            });
+            let end = v.ime_area().unwrap();
+            if lower {
+                key_event(
+                    &mut v,
+                    "ArrowLeft",
+                    true,
+                    Modifiers {
+                        shift: true,
+                        ..Default::default()
+                    },
+                    None,
+                );
+            }
+            key(&mut v, "Backspace");
+            limit.set(3);
+            v.refresh().unwrap();
+            assert_eq!(v.editor(field).unwrap().value(), "abc");
+            assert!(v.editor(field).unwrap().can_undo());
+            reject.set(true);
+            assert!(!v.undo(field).unwrap());
+            assert_eq!(v.editor(field).unwrap().value(), "abc");
+            reject.set(false);
+            assert!(v.undo(field).unwrap());
+            let e = v.editor(field).unwrap();
+            assert_eq!(e.value(), "abcd");
+            assert_eq!((e.anchor(), e.caret()), (4, if lower { 3 } else { 4 }));
+            if !lower {
+                assert_eq!(v.ime_area(), Some(end));
+            }
+            type_text(&mut v, "x");
+            assert_eq!(v.editor(field).unwrap().value(), "abcd");
+            limit.set(2);
+            v.refresh().unwrap();
+            reject.set(true);
+            assert!(!v.redo(field).unwrap());
+            reject.set(false);
+            assert!(v.redo(field).unwrap());
+            assert_eq!(v.editor(field).unwrap().value(), "abc");
+            type_text(&mut v, "x");
+            assert_eq!(v.editor(field).unwrap().value(), "abc");
+            key(&mut v, "Backspace");
+            key(&mut v, "Backspace");
+            type_text(&mut v, "xy");
+            assert_eq!(v.editor(field).unwrap().value(), "ax");
+        }
+    }
+}
+
+#[test]
 fn save_boundary_and_navigation_split_typing_and_reveal_the_restored_caret() {
     let mut v = view(html! {<input style="width:70px"/>});
     let field = v.root;

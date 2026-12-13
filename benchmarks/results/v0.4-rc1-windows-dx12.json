@@ -1,0 +1,740 @@
+{
+  "utc": "2026-12-13T03:01:49.402901+00:00",
+  "revision": "519f893864fb+a1bf88790c97395b",
+  "machine": {
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor",
+    "os": "Windows-11-10.0.26300-SP0",
+    "architecture": "AMD64",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "adapter": "NVIDIA GeForce RTX 4060",
+    "backend": "Dx12",
+    "driver": "32.0.16.1088",
+    "dashboard_backend": "Dx12",
+    "dashboard_adapter": "NVIDIA GeForce RTX 4060",
+    "dashboard_driver": "32.0.16.1088"
+  },
+  "profile": "release",
+  "timing_budgets_checked": true,
+  "desktop": true,
+  "surface_log": [
+    "surface=1 backend=Dx12 adapter=NVIDIA GeForce RTX 4060 scale=1.5",
+    "surface=2 backend=Dx12 adapter=NVIDIA GeForce RTX 4060 scale=1.5",
+    "windows=2 producer_devices=1 idle_submissions=0 presentations=[2, 1]"
+  ],
+  "workloads": "benchmarks/README.md",
+  "metrics": {
+    "gallery.binary_bytes": 13095936,
+    "static.first_paint_ms": 523.987,
+    "static.draw_calls": 101.0,
+    "static.mount_ms": 0.3184,
+    "static.renderer_init_prepare_ms": 508.6266,
+    "static.slug_uploads": 100.0,
+    "static.geometry_upload_bytes": 238400.0,
+    "updates.effect_p95_ms": 0.0007,
+    "updates.style_layout_p95_ms": 0.0259,
+    "updates.paint_p95_ms": 0.0014,
+    "list.scroll_cpu_p95_ms": 0.4217,
+    "list.max_live_nodes": 52.0,
+    "list.retained_heap_bytes": 562001.0,
+    "list.scroll_readback_p95_ms": 1.2825,
+    "list.instance_upload_p95_ms": 0.0263,
+    "list.finish_p95_ms": 0.1464,
+    "list.submit_p95_ms": 0.1255,
+    "list.map_request_p95_ms": 0.001,
+    "list.wait_p95_ms": 0.3008,
+    "list.map_finish_p95_ms": 0.0005,
+    "list.pixel_copy_p95_ms": 0.0335,
+    "list.unmap_p95_ms": 0.0015,
+    "list.gpu_copy_p95_ms": 0.04096,
+    "list.instance_payload_bytes": 281600.0,
+    "list.instance_written_bytes": 69520.0,
+    "list.instance_write_calls": 32.0,
+    "list.instance_changed_ranges": 621.0,
+    "list.paint_p95_ms": 0.0284,
+    "list.prepare_p95_ms": 0.0906,
+    "list.draw_calls": 1.0,
+    "list.gpu_p95_ms": 0.003072,
+    "p1_list.scroll_cpu_p95_ms": 1.0789,
+    "p1_list.max_live_nodes": 52.0,
+    "p1_list.retained_heap_bytes": 663043.0,
+    "p1_list.scroll_readback_p95_ms": 1.8591,
+    "p1_list.instance_upload_p95_ms": 0.0199,
+    "p1_list.finish_p95_ms": 0.8837,
+    "p1_list.submit_p95_ms": 0.0955,
+    "p1_list.map_request_p95_ms": 0.0009,
+    "p1_list.wait_p95_ms": 0.249,
+    "p1_list.map_finish_p95_ms": 0.0005,
+    "p1_list.pixel_copy_p95_ms": 0.063,
+    "p1_list.unmap_p95_ms": 0.0012,
+    "p1_list.gpu_copy_p95_ms": 0.04096,
+    "p1_list.instance_payload_bytes": 450560.0,
+    "p1_list.instance_written_bytes": 129360.0,
+    "p1_list.instance_write_calls": 32.0,
+    "p1_list.instance_changed_ranges": 1241.0,
+    "p1_list.paint_p95_ms": 0.0625,
+    "p1_list.prepare_p95_ms": 0.0833,
+    "p1_list.draw_calls": 80.0,
+    "p1_list.gpu_p95_ms": 0.073728,
+    "p2_cards.scroll_cpu_p95_ms": 0.6373,
+    "p2_cards.max_live_nodes": 52.0,
+    "p2_cards.retained_heap_bytes": 635499.0,
+    "p2_cards.scroll_readback_p95_ms": 3.2528,
+    "p2_cards.instance_upload_p95_ms": 0.0251,
+    "p2_cards.finish_p95_ms": 1.341,
+    "p2_cards.submit_p95_ms": 0.1255,
+    "p2_cards.map_request_p95_ms": 0.0021,
+    "p2_cards.wait_p95_ms": 1.0874,
+    "p2_cards.map_finish_p95_ms": 0.001,
+    "p2_cards.pixel_copy_p95_ms": 0.1042,
+    "p2_cards.unmap_p95_ms": 0.0024,
+    "p2_cards.gpu_copy_p95_ms": 0.334912,
+    "p2_cards.instance_payload_bytes": 512512.0,
+    "p2_cards.instance_written_bytes": 76736.0,
+    "p2_cards.instance_write_calls": 32.0,
+    "p2_cards.instance_changed_ranges": 621.0,
+    "p2_cards.paint_p95_ms": 0.0799,
+    "p2_cards.prepare_p95_ms": 0.1087,
+    "p2_cards.draw_calls": 102.0,
+    "p2_cards.gpu_p95_ms": 0.464896,
+    "canvas.prepare_p95_ms": 1.039,
+    "canvas.instance_upload_p95_ms": 0.0148,
+    "canvas.finish_p95_ms": 0.2871,
+    "canvas.submit_p95_ms": 1.8628,
+    "canvas.map_request_p95_ms": 0.0018,
+    "canvas.wait_p95_ms": 0.1861,
+    "canvas.map_finish_p95_ms": 0.0008,
+    "canvas.pixel_copy_p95_ms": 0.0505,
+    "canvas.unmap_p95_ms": 0.0011,
+    "canvas.gpu_copy_p95_ms": 0.006048,
+    "canvas.instance_payload_bytes": 45056.0,
+    "canvas.instance_written_bytes": 45056.0,
+    "canvas.instance_write_calls": 16.0,
+    "canvas.instance_changed_ranges": 16.0,
+    "canvas.readback_frame_p95_ms": 6.5147,
+    "canvas.draw_calls": 32.0,
+    "canvas.covered_pixels": 15981.0,
+    "canvas.gpu_p95_ms": 0.0256,
+    "text.raster.05x.cold_prepare_ms": 1.313,
+    "text.raster.05x.cold_gpu_ms": 0.019456,
+    "text.raster.05x.warm_prepare_p95_ms": 0.6301,
+    "text.raster.05x.warm_encode_p95_ms": 0.0391,
+    "text.raster.05x.warm_gpu_p95_ms": 0.017408,
+    "text.raster.05x.warm_upload_bytes": 0.0,
+    "text.raster.05x.resident_bytes": 262144.0,
+    "text.slug.05x.cold_prepare_ms": 1.127,
+    "text.slug.05x.cold_gpu_ms": 0.239616,
+    "text.05x.mean_ink_delta": 9.450309,
+    "text.slug.05x.warm_prepare_p95_ms": 0.7846,
+    "text.slug.05x.warm_encode_p95_ms": 0.5913,
+    "text.slug.05x.warm_gpu_p95_ms": 0.241664,
+    "text.slug.05x.warm_upload_bytes": 0.0,
+    "text.slug.05x.resident_bytes": 56752.0,
+    "text.raster.1x.cold_prepare_ms": 1.2891,
+    "text.raster.1x.cold_gpu_ms": 0.021504,
+    "text.raster.1x.warm_prepare_p95_ms": 0.6258,
+    "text.raster.1x.warm_encode_p95_ms": 0.0308,
+    "text.raster.1x.warm_gpu_p95_ms": 0.02048,
+    "text.raster.1x.warm_upload_bytes": 0.0,
+    "text.raster.1x.resident_bytes": 262144.0,
+    "text.slug.1x.cold_prepare_ms": 1.017,
+    "text.slug.1x.cold_gpu_ms": 0.559104,
+    "text.1x.mean_ink_delta": 10.471765,
+    "text.slug.1x.warm_prepare_p95_ms": 0.5327,
+    "text.slug.1x.warm_encode_p95_ms": 0.4298,
+    "text.slug.1x.warm_gpu_p95_ms": 0.336864,
+    "text.slug.1x.warm_upload_bytes": 0.0,
+    "text.slug.1x.resident_bytes": 56752.0,
+    "text.raster.2x.cold_prepare_ms": 1.5905,
+    "text.raster.2x.cold_gpu_ms": 0.026624,
+    "text.raster.2x.warm_prepare_p95_ms": 0.6855,
+    "text.raster.2x.warm_encode_p95_ms": 0.0487,
+    "text.raster.2x.warm_gpu_p95_ms": 0.023552,
+    "text.raster.2x.warm_upload_bytes": 0.0,
+    "text.raster.2x.resident_bytes": 262144.0,
+    "text.slug.2x.cold_prepare_ms": 1.45,
+    "text.slug.2x.cold_gpu_ms": 0.626688,
+    "text.2x.mean_ink_delta": 10.835233,
+    "text.slug.2x.warm_prepare_p95_ms": 0.6453,
+    "text.slug.2x.warm_encode_p95_ms": 0.6133,
+    "text.slug.2x.warm_gpu_p95_ms": 0.858112,
+    "text.slug.2x.warm_upload_bytes": 0.0,
+    "text.slug.2x.resident_bytes": 56752.0,
+    "text.raster.4x.cold_prepare_ms": 1.9394,
+    "text.raster.4x.cold_gpu_ms": 0.044032,
+    "text.raster.4x.warm_prepare_p95_ms": 0.7471,
+    "text.raster.4x.warm_encode_p95_ms": 0.0486,
+    "text.raster.4x.warm_gpu_p95_ms": 0.036736,
+    "text.raster.4x.warm_upload_bytes": 0.0,
+    "text.raster.4x.resident_bytes": 262144.0,
+    "text.slug.4x.cold_prepare_ms": 1.1629,
+    "text.slug.4x.cold_gpu_ms": 1.497088,
+    "text.4x.mean_ink_delta": 9.069414,
+    "text.slug.4x.warm_prepare_p95_ms": 0.5674,
+    "text.slug.4x.warm_encode_p95_ms": 0.5321,
+    "text.slug.4x.warm_gpu_p95_ms": 2.395136,
+    "text.slug.4x.warm_upload_bytes": 0.0,
+    "text.slug.4x.resident_bytes": 56752.0,
+    "text.raster.8x.cold_prepare_ms": 2.1284,
+    "text.raster.8x.cold_gpu_ms": 0.113664,
+    "text.raster.8x.warm_prepare_p95_ms": 0.8146,
+    "text.raster.8x.warm_encode_p95_ms": 0.1107,
+    "text.raster.8x.warm_gpu_p95_ms": 0.093184,
+    "text.raster.8x.warm_upload_bytes": 0.0,
+    "text.raster.8x.resident_bytes": 262144.0,
+    "text.slug.8x.cold_prepare_ms": 1.1061,
+    "text.slug.8x.cold_gpu_ms": 4.760576,
+    "text.8x.mean_ink_delta": 6.287366,
+    "text.slug.8x.warm_prepare_p95_ms": 0.785,
+    "text.slug.8x.warm_encode_p95_ms": 0.7005,
+    "text.slug.8x.warm_gpu_p95_ms": 5.09952,
+    "text.slug.8x.warm_upload_bytes": 0.0,
+    "text.slug.8x.resident_bytes": 56752.0,
+    "dashboard.cold_scene_readback_ms": 519.8008,
+    "dashboard.warm_instance_allocations": 0.0,
+    "dashboard.warm_instance_bytes": 236456.0,
+    "dashboard.warm_restyles": 0.0,
+    "dashboard.warm_layout_passes": 64.0,
+    "dashboard.warm_paragraphs_shaped": 399.0,
+    "dashboard.warm_surface_passes": 96.0,
+    "dashboard.warm_frames": 64.0,
+    "dashboard.warm_glyph_and_path_bytes": 0.0,
+    "dashboard.draw_calls": 55.0,
+    "dashboard.instance_upload_p95_ms": 0.011,
+    "dashboard.finish_p95_ms": 0.4352,
+    "dashboard.submit_p95_ms": 0.0913,
+    "dashboard.map_request_p95_ms": 0.0007,
+    "dashboard.wait_p95_ms": 1.5161,
+    "dashboard.map_finish_p95_ms": 0.0006,
+    "dashboard.pixel_copy_p95_ms": 0.5487,
+    "dashboard.unmap_p95_ms": 0.0022,
+    "dashboard.gpu_copy_p95_ms": 0.268224,
+    "dashboard.instance_payload_bytes": 2808872.0,
+    "dashboard.instance_written_bytes": 236456.0,
+    "dashboard.instance_write_calls": 64.0,
+    "dashboard.instance_changed_ranges": 543.0,
+    "dashboard.input_p95_ms": 0.5704,
+    "dashboard.paint_p95_ms": 0.1083,
+    "dashboard.prepare_p95_ms": 0.0744,
+    "dashboard.encode_p95_ms": 0.0786,
+    "dashboard.readback_frame_p95_ms": 3.0948,
+    "dashboard.composite_gpu_p95_ms": 1.073152,
+    "idle.submissions": 0.0,
+    "windows.producer_devices": 1.0,
+    "windows.rust_heap_bytes": 896212.0,
+    "windows.gpu_allocated_bytes": 983040.0
+  },
+  "failures": [],
+  "long_notes": {
+    "backend": "CPU only",
+    "scale": 1,
+    "features": "macros,devtools,accessibility",
+    "cache": "Two warm-up pairs per size. The next 32 pairs reuse the focused view.",
+    "samples_per_size": 64,
+    "median_p95_us": {
+      "edit": {
+        "1": 62.5,
+        "100": 183.9,
+        "1000": 1371.1
+      },
+      "caret": {
+        "1": 3.4,
+        "100": 24.8,
+        "1000": 162.2
+      }
+    },
+    "trials": {
+      "edit": [
+        {
+          "1.p95_us": 41.9,
+          "1.max_shapes": 1.0,
+          "1.max_reflows": 1.0,
+          "100.p95_us": 152.7,
+          "100.max_shapes": 1.0,
+          "100.max_reflows": 1.0,
+          "1000.p95_us": 1613.0,
+          "1000.max_shapes": 1.0,
+          "1000.max_reflows": 1.0
+        },
+        {
+          "1.p95_us": 62.5,
+          "1.max_shapes": 1.0,
+          "1.max_reflows": 1.0,
+          "100.p95_us": 183.9,
+          "100.max_shapes": 1.0,
+          "100.max_reflows": 1.0,
+          "1000.p95_us": 1217.0,
+          "1000.max_shapes": 1.0,
+          "1000.max_reflows": 1.0
+        },
+        {
+          "1.p95_us": 75.8,
+          "1.max_shapes": 1.0,
+          "1.max_reflows": 1.0,
+          "100.p95_us": 215.2,
+          "100.max_shapes": 1.0,
+          "100.max_reflows": 1.0,
+          "1000.p95_us": 1371.1,
+          "1000.max_shapes": 1.0,
+          "1000.max_reflows": 1.0
+        }
+      ],
+      "caret": [
+        {
+          "1.p95_us": 3.4,
+          "1.max_shapes": 0.0,
+          "1.max_reflows": 0.0,
+          "100.p95_us": 15.3,
+          "100.max_shapes": 0.0,
+          "100.max_reflows": 0.0,
+          "1000.p95_us": 162.0,
+          "1000.max_shapes": 0.0,
+          "1000.max_reflows": 0.0
+        },
+        {
+          "1.p95_us": 3.4,
+          "1.max_shapes": 0.0,
+          "1.max_reflows": 0.0,
+          "100.p95_us": 24.8,
+          "100.max_shapes": 0.0,
+          "100.max_reflows": 0.0,
+          "1000.p95_us": 162.2,
+          "1000.max_shapes": 0.0,
+          "1000.max_reflows": 0.0
+        },
+        {
+          "1.p95_us": 7.4,
+          "1.max_shapes": 0.0,
+          "1.max_reflows": 0.0,
+          "100.p95_us": 25.0,
+          "100.max_shapes": 0.0,
+          "100.max_reflows": 0.0,
+          "1000.p95_us": 165.0,
+          "1000.max_shapes": 0.0,
+          "1000.max_reflows": 0.0
+        }
+      ]
+    }
+  },
+  "editor_edits": [
+    {
+      "workload": "color",
+      "cache_state": "mount",
+      "backend": "dx12",
+      "scale": {
+        "editor": 1.5,
+        "preview": 1.5
+      },
+      "editor_nodes": 1000,
+      "adapters": {
+        "editor": "NVIDIA GeForce RTX 4060",
+        "preview": "NVIDIA GeForce RTX 4060"
+      },
+      "drivers": {
+        "editor": "32.0.16.1088",
+        "preview": "32.0.16.1088"
+      },
+      "metrics": {
+        "nodes_visited": 2006.0,
+        "nodes_restyled": 2004.0,
+        "paragraphs_shaped": 3.0,
+        "layout_passes": 4.0,
+        "stylesheets_compiled": 1.0,
+        "instance_allocations": 2.0,
+        "instance_bytes": 13200.0,
+        "raster_bytes": 26709.0,
+        "slug_bytes": 3984.0,
+        "image_bytes": 8.0,
+        "gradient_bytes": 64.0,
+        "uniform_bytes": 16.0,
+        "editor_frames": 1.0,
+        "preview_frames": 1.0,
+        "present_ms": 532.0485
+      }
+    },
+    {
+      "workload": "color",
+      "cache_state": "cold",
+      "backend": "dx12",
+      "scale": {
+        "editor": 1.5,
+        "preview": 1.5
+      },
+      "editor_nodes": 1000,
+      "adapters": {
+        "editor": "NVIDIA GeForce RTX 4060",
+        "preview": "NVIDIA GeForce RTX 4060"
+      },
+      "drivers": {
+        "editor": "32.0.16.1088",
+        "preview": "32.0.16.1088"
+      },
+      "metrics": {
+        "nodes_visited": 2.0,
+        "nodes_restyled": 2.0,
+        "paragraphs_shaped": 0.0,
+        "layout_passes": 0.0,
+        "stylesheets_compiled": 0.0,
+        "instance_allocations": 0.0,
+        "instance_bytes": 4136.0,
+        "raster_bytes": 0.0,
+        "slug_bytes": 0.0,
+        "image_bytes": 0.0,
+        "gradient_bytes": 0.0,
+        "uniform_bytes": 0.0,
+        "editor_frames": 1.0,
+        "preview_frames": 0.0,
+        "present_ms": 4.500299999999999
+      }
+    },
+    {
+      "workload": "color",
+      "cache_state": "warm",
+      "backend": "dx12",
+      "scale": {
+        "editor": 1.5,
+        "preview": 1.5
+      },
+      "editor_nodes": 1000,
+      "adapters": {
+        "editor": "NVIDIA GeForce RTX 4060",
+        "preview": "NVIDIA GeForce RTX 4060"
+      },
+      "drivers": {
+        "editor": "32.0.16.1088",
+        "preview": "32.0.16.1088"
+      },
+      "metrics": {
+        "nodes_visited": 2.0,
+        "nodes_restyled": 2.0,
+        "paragraphs_shaped": 0.0,
+        "layout_passes": 0.0,
+        "stylesheets_compiled": 0.0,
+        "instance_allocations": 0.0,
+        "instance_bytes": 4136.0,
+        "raster_bytes": 0.0,
+        "slug_bytes": 0.0,
+        "image_bytes": 0.0,
+        "gradient_bytes": 0.0,
+        "uniform_bytes": 0.0,
+        "editor_frames": 1.0,
+        "preview_frames": 0.0,
+        "present_ms": 4.6016
+      }
+    },
+    {
+      "workload": "grapheme",
+      "cache_state": "mount",
+      "backend": "dx12",
+      "scale": {
+        "editor": 1.5,
+        "preview": 1.5
+      },
+      "editor_nodes": 1000,
+      "adapters": {
+        "editor": "NVIDIA GeForce RTX 4060",
+        "preview": "NVIDIA GeForce RTX 4060"
+      },
+      "drivers": {
+        "editor": "32.0.16.1088",
+        "preview": "32.0.16.1088"
+      },
+      "metrics": {
+        "nodes_visited": 2006.0,
+        "nodes_restyled": 2004.0,
+        "paragraphs_shaped": 3.0,
+        "layout_passes": 4.0,
+        "stylesheets_compiled": 1.0,
+        "instance_allocations": 2.0,
+        "instance_bytes": 13200.0,
+        "raster_bytes": 26709.0,
+        "slug_bytes": 3984.0,
+        "image_bytes": 8.0,
+        "gradient_bytes": 64.0,
+        "uniform_bytes": 16.0,
+        "editor_frames": 1.0,
+        "preview_frames": 1.0,
+        "present_ms": 529.4925000000001
+      }
+    },
+    {
+      "workload": "grapheme",
+      "cache_state": "cold",
+      "backend": "dx12",
+      "scale": {
+        "editor": 1.5,
+        "preview": 1.5
+      },
+      "editor_nodes": 1000,
+      "adapters": {
+        "editor": "NVIDIA GeForce RTX 4060",
+        "preview": "NVIDIA GeForce RTX 4060"
+      },
+      "drivers": {
+        "editor": "32.0.16.1088",
+        "preview": "32.0.16.1088"
+      },
+      "metrics": {
+        "nodes_visited": 1.0,
+        "nodes_restyled": 1.0,
+        "paragraphs_shaped": 1.0,
+        "layout_passes": 0.0,
+        "stylesheets_compiled": 0.0,
+        "instance_allocations": 0.0,
+        "instance_bytes": 6248.0,
+        "raster_bytes": 2140.0,
+        "slug_bytes": 0.0,
+        "image_bytes": 0.0,
+        "gradient_bytes": 0.0,
+        "uniform_bytes": 0.0,
+        "editor_frames": 1.0,
+        "preview_frames": 0.0,
+        "present_ms": 4.6242
+      }
+    },
+    {
+      "workload": "grapheme",
+      "cache_state": "warm",
+      "backend": "dx12",
+      "scale": {
+        "editor": 1.5,
+        "preview": 1.5
+      },
+      "editor_nodes": 1000,
+      "adapters": {
+        "editor": "NVIDIA GeForce RTX 4060",
+        "preview": "NVIDIA GeForce RTX 4060"
+      },
+      "drivers": {
+        "editor": "32.0.16.1088",
+        "preview": "32.0.16.1088"
+      },
+      "metrics": {
+        "nodes_visited": 1.0,
+        "nodes_restyled": 1.0,
+        "paragraphs_shaped": 1.0,
+        "layout_passes": 0.0,
+        "stylesheets_compiled": 0.0,
+        "instance_allocations": 0.0,
+        "instance_bytes": 6072.0,
+        "raster_bytes": 0.0,
+        "slug_bytes": 0.0,
+        "image_bytes": 0.0,
+        "gradient_bytes": 0.0,
+        "uniform_bytes": 0.0,
+        "editor_frames": 1.0,
+        "preview_frames": 0.0,
+        "present_ms": 3.777
+      }
+    },
+    {
+      "workload": "resize",
+      "cache_state": "mount",
+      "backend": "dx12",
+      "scale": {
+        "editor": 1.5,
+        "preview": 1.5
+      },
+      "editor_nodes": 1000,
+      "adapters": {
+        "editor": "NVIDIA GeForce RTX 4060",
+        "preview": "NVIDIA GeForce RTX 4060"
+      },
+      "drivers": {
+        "editor": "32.0.16.1088",
+        "preview": "32.0.16.1088"
+      },
+      "metrics": {
+        "nodes_visited": 2006.0,
+        "nodes_restyled": 2004.0,
+        "paragraphs_shaped": 3.0,
+        "layout_passes": 4.0,
+        "stylesheets_compiled": 1.0,
+        "instance_allocations": 2.0,
+        "instance_bytes": 13200.0,
+        "raster_bytes": 26709.0,
+        "slug_bytes": 3984.0,
+        "image_bytes": 8.0,
+        "gradient_bytes": 64.0,
+        "uniform_bytes": 16.0,
+        "editor_frames": 1.0,
+        "preview_frames": 1.0,
+        "present_ms": 640.1168
+      }
+    },
+    {
+      "workload": "resize",
+      "cache_state": "cold",
+      "backend": "dx12",
+      "scale": {
+        "editor": 1.5,
+        "preview": 1.5
+      },
+      "editor_nodes": 1000,
+      "adapters": {
+        "editor": "NVIDIA GeForce RTX 4060",
+        "preview": "NVIDIA GeForce RTX 4060"
+      },
+      "drivers": {
+        "editor": "32.0.16.1088",
+        "preview": "32.0.16.1088"
+      },
+      "metrics": {
+        "nodes_visited": 1000.0,
+        "nodes_restyled": 999.0,
+        "paragraphs_shaped": 0.0,
+        "layout_passes": 1.0,
+        "stylesheets_compiled": 0.0,
+        "instance_allocations": 0.0,
+        "instance_bytes": 5192.0,
+        "raster_bytes": 5101.0,
+        "slug_bytes": 0.0,
+        "image_bytes": 0.0,
+        "gradient_bytes": 0.0,
+        "uniform_bytes": 16.0,
+        "editor_frames": 1.0,
+        "preview_frames": 0.0,
+        "present_ms": 11.126000000000001
+      }
+    },
+    {
+      "workload": "resize",
+      "cache_state": "warm",
+      "backend": "dx12",
+      "scale": {
+        "editor": 1.5,
+        "preview": 1.5
+      },
+      "editor_nodes": 1000,
+      "adapters": {
+        "editor": "NVIDIA GeForce RTX 4060",
+        "preview": "NVIDIA GeForce RTX 4060"
+      },
+      "drivers": {
+        "editor": "32.0.16.1088",
+        "preview": "32.0.16.1088"
+      },
+      "metrics": {
+        "nodes_visited": 1000.0,
+        "nodes_restyled": 999.0,
+        "paragraphs_shaped": 0.0,
+        "layout_passes": 1.0,
+        "stylesheets_compiled": 0.0,
+        "instance_allocations": 0.0,
+        "instance_bytes": 5192.0,
+        "raster_bytes": 0.0,
+        "slug_bytes": 0.0,
+        "image_bytes": 0.0,
+        "gradient_bytes": 0.0,
+        "uniform_bytes": 16.0,
+        "editor_frames": 1.0,
+        "preview_frames": 0.0,
+        "present_ms": 11.9878
+      }
+    },
+    {
+      "workload": "stylesheet",
+      "cache_state": "mount",
+      "backend": "dx12",
+      "scale": {
+        "editor": 1.5,
+        "preview": 1.5
+      },
+      "editor_nodes": 1000,
+      "adapters": {
+        "editor": "NVIDIA GeForce RTX 4060",
+        "preview": "NVIDIA GeForce RTX 4060"
+      },
+      "drivers": {
+        "editor": "32.0.16.1088",
+        "preview": "32.0.16.1088"
+      },
+      "metrics": {
+        "nodes_visited": 2006.0,
+        "nodes_restyled": 2004.0,
+        "paragraphs_shaped": 3.0,
+        "layout_passes": 4.0,
+        "stylesheets_compiled": 1.0,
+        "instance_allocations": 2.0,
+        "instance_bytes": 13200.0,
+        "raster_bytes": 26709.0,
+        "slug_bytes": 3984.0,
+        "image_bytes": 8.0,
+        "gradient_bytes": 64.0,
+        "uniform_bytes": 16.0,
+        "editor_frames": 1.0,
+        "preview_frames": 1.0,
+        "present_ms": 641.3122999999999
+      }
+    },
+    {
+      "workload": "stylesheet",
+      "cache_state": "cold",
+      "backend": "dx12",
+      "scale": {
+        "editor": 1.5,
+        "preview": 1.5
+      },
+      "editor_nodes": 1000,
+      "adapters": {
+        "editor": "NVIDIA GeForce RTX 4060",
+        "preview": "NVIDIA GeForce RTX 4060"
+      },
+      "drivers": {
+        "editor": "32.0.16.1088",
+        "preview": "32.0.16.1088"
+      },
+      "metrics": {
+        "nodes_visited": 1000.0,
+        "nodes_restyled": 999.0,
+        "paragraphs_shaped": 0.0,
+        "layout_passes": 1.0,
+        "stylesheets_compiled": 1.0,
+        "instance_allocations": 0.0,
+        "instance_bytes": 4136.0,
+        "raster_bytes": 0.0,
+        "slug_bytes": 0.0,
+        "image_bytes": 0.0,
+        "gradient_bytes": 0.0,
+        "uniform_bytes": 0.0,
+        "editor_frames": 1.0,
+        "preview_frames": 0.0,
+        "present_ms": 78.6709
+      }
+    },
+    {
+      "workload": "stylesheet",
+      "cache_state": "warm",
+      "backend": "dx12",
+      "scale": {
+        "editor": 1.5,
+        "preview": 1.5
+      },
+      "editor_nodes": 1000,
+      "adapters": {
+        "editor": "NVIDIA GeForce RTX 4060",
+        "preview": "NVIDIA GeForce RTX 4060"
+      },
+      "drivers": {
+        "editor": "32.0.16.1088",
+        "preview": "32.0.16.1088"
+      },
+      "metrics": {
+        "nodes_visited": 1000.0,
+        "nodes_restyled": 999.0,
+        "paragraphs_shaped": 0.0,
+        "layout_passes": 1.0,
+        "stylesheets_compiled": 1.0,
+        "instance_allocations": 0.0,
+        "instance_bytes": 4136.0,
+        "raster_bytes": 0.0,
+        "slug_bytes": 0.0,
+        "image_bytes": 0.0,
+        "gradient_bytes": 0.0,
+        "uniform_bytes": 0.0,
+        "editor_frames": 1.0,
+        "preview_frames": 0.0,
+        "present_ms": 63.868700000000004
+      }
+    }
+  ]
+}

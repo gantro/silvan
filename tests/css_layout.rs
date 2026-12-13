@@ -1024,6 +1024,40 @@ fn grid_auto_repeat_is_bounded_and_uses_the_content_box() {
 }
 
 #[test]
+fn capped_auto_fit_preserves_the_fractional_track_minimum() {
+    let sheet = css!("section{display:grid; width:4096px; grid-template-columns:repeat(auto-fit,minmax(1px,0.0001fr))}
+        .one{grid-template-columns:minmax(1px,0.0001fr)}
+        .gap{gap:2px}
+        .calculated{gap:calc(1px + 0.0244140625%)}
+        .rtl{direction:rtl}
+        .end{grid-column:-2 / -1}
+        .last{grid-column:1024}
+        div{grid-row:1}");
+    let mut doc = Document::new();
+    let root = doc.mount(html! {<main>
+        <section class="one"><div/></section>
+        <section><div/></section>
+        <section class="gap"><div/><div class="end"/><div class="last"/></section>
+        <section class="rtl gap"><div/><div class="end"/><div class="last"/></section>
+        <section class="calculated"><div/><div class="end"/><div class="last"/></section>
+    </main>});
+    let mut tree = layout(&[], &[sheet]);
+    update(&mut tree, &doc, root, [4096., 160.]);
+    let rect = |row, i| tree.bounds(child(&doc, child(&doc, root, row), i)).unwrap();
+    near(rect(0, 0).width, 1.);
+    near(rect(1, 0).width, rect(0, 0).width);
+    for row in [2, 3, 4] {
+        near(rect(row, 0).width, 1.);
+        near(rect(row, 1).width, 1.);
+        assert_eq!(rect(row, 1), rect(row, 2));
+        near(
+            rect(row, 1).x - rect(row, 0).x,
+            if row == 3 { -3. } else { 3. },
+        );
+    }
+}
+
+#[test]
 fn grid_auto_repeat_rejects_unsupported_forms_and_invalid_substitution() {
     use silvan_schema::css::inline_style;
     for bad in [
@@ -1923,6 +1957,49 @@ fn p4_grid_resize_profile() {
             "{rows} rows: {:.1} us/resize",
             start.elapsed().as_secs_f64() * 1e6 / 64.
         );
+    }
+}
+
+#[test]
+#[ignore = "manual automatic grid resize profile, run alone in release mode"]
+fn automatic_grid_resize_profile() {
+    for (mode, sheet) in [
+        ("fit", css!("main{display:grid;width:100%;grid-auto-rows:32px;gap:10px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+            .pixel{gap:0;grid-template-columns:repeat(auto-fit,minmax(1px,1fr))}
+            .fine{gap:0;grid-template-columns:repeat(auto-fit,minmax(.25px,1fr))}")),
+        ("fill", css!("main{display:grid;width:100%;grid-auto-rows:32px;gap:10px;grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}
+            .pixel{gap:0;grid-template-columns:repeat(auto-fill,minmax(1px,1fr))}
+            .fine{gap:0;grid-template-columns:repeat(auto-fill,minmax(.25px,1fr))}")),
+    ] {
+        for (name, class, wide) in [
+            ("gallery", "", 500.),
+            ("wide-gallery", "", 3840.),
+            ("boundary", "pixel", 1024.),
+            ("pixel", "pixel", 3840.),
+            ("fine", "fine", 3840.),
+        ] {
+            let mut doc = Document::new();
+            let root = doc.mount(html! {<main class={class}><div/><div/><div/></main>});
+            let mut tree = layout(&[], &[sheet]);
+            let mut times = Vec::with_capacity(200);
+            // Warm the retained tree for 32 resizes before measuring 200 more.
+            for i in 0..232 {
+                let width = if i % 2 == 0 { wide - 1. } else { wide };
+                let start = std::time::Instant::now();
+                update(&mut tree, &doc, root, [width, 120.]);
+                let elapsed = start.elapsed();
+                if i >= 32 {
+                    times.push(elapsed.as_nanos());
+                }
+                near(tree.bounds(root).unwrap().width, width);
+            }
+            times.sort_unstable();
+            let first = tree.bounds(child(&doc, root, 0)).unwrap().width;
+            eprintln!(
+                "{mode} {name} p50={} ns p95={} ns first_card={first} px",
+                times[99], times[189]
+            );
+        }
     }
 }
 

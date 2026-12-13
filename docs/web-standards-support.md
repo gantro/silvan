@@ -27,7 +27,7 @@ Silvan sources include [input controls](../crates/silvan-core/src/input.rs), [la
 | [`<form>`](https://html.spec.whatwg.org/multipage/forms.html#the-form-element) | Partial | Groups named radios by their nearest enclosing form. Explicit form owners, submission, reset and constraint validation are unavailable. |
 | [`<label>`](https://html.spec.whatwg.org/multipage/forms.html#the-label-element) | Partial | A for/id pair or wrapping label names and activates a control. The first matching external label supplies its accessible name. |
 | [`<button>`, `<input type="button">`](https://html.spec.whatwg.org/multipage/form-elements.html#the-button-element) | Partial | Pointer, Enter and Space activate the button. Input buttons display value. Buttons support modal commands. Standard submit and reset behavior is unavailable. |
-| [`<input type="text">`](https://html.spec.whatwg.org/multipage/input.html) | Partial | This is the default when type is omitted. Supports selection, clipboard, IME, `readonly` and `maxlength`. Unhandled types also use this editor. For example, number has no numeric validation. |
+| [`<input type="text">`](https://html.spec.whatwg.org/multipage/input.html) | Partial | This is the default when type is omitted. Supports selection, clipboard, IME, `readonly` and `maxlength`. Recognized types without a specialized widget also use this editor. For example, number has no numeric validation. [Unknown input types](input.md#boolean-bindings-and-live-state) produce diagnostics. |
 | [`<input type="password">`](https://html.spec.whatwg.org/multipage/input.html#password-state-(type=password)) | Partial | [Password fields](input.md#password-fields) mask committed and composing text, expose protected accessibility semantics and block copy and cut. The application retains the value. Browser password management and autofill are outside this control. |
 | `<input type="checkbox">`, `<input type="radio">` | Partial | Pointer, Space and AccessKit change live checkedness independently of the declared default. A changed Rust binding updates both. Radios group by nonempty name and enclosing form. Explicit form owners and form reset are unavailable. |
 | `<input type="range">` | Partial | Pointer and keyboard adjust value using min, max and `step`. A slider with `step="any"` falls back to a `step` of 1. |
@@ -51,8 +51,8 @@ The [selector compiler](../crates/silvan-compiler/src/css.rs) accepts the forms 
 | Type `button` | Partial | Compares exact tag spelling. For example, BUTTON does not match `<button>`. HTML element names match ASCII case-insensitively on the web. |
 | Class `.note` | Aligned | Matches one case-sensitive token in the space-separated class attribute. |
 | ID `#save` | Aligned | Matches the complete, case-sensitive id value. |
-| Presence `[disabled]` | Partial | An empty value counts as present. Attribute names use exact spelling, so `[DISABLED]` misses a lowercase disabled attribute. |
-| Equality `[type="text"]` | Partial | Compares names and values exactly, including HTML enumerated values such as type. The i and s comparison flags are unsupported. |
+| Presence `[disabled]` | Partial | An empty value counts as present. Names for `type`, `disabled`, `readonly`, `checked`, `selected` and `maxlength` match without regard to ASCII case. Other names use exact spelling. |
+| Equality `[type="text"]` | Partial | The same name rules apply. Input type values match without regard to ASCII case. Other values compare exactly. The i and s comparison flags are unsupported. |
 | Compound `button.save` | Aligned | Requires every component to match the same element. The components contribute their standard specificity. |
 | List `h1, h2` | Aligned | Either selector can match. Each matching selector contributes its own specificity. |
 | Descendant `main p` | Aligned | Matches a p at any depth under main. Internal conditional and keyed fragments are transparent. |

@@ -37,6 +37,36 @@ struct Builder {
 mod file;
 pub use file::compile_html_file;
 
+// Keep the same keys for literal attributes, dynamic slots (including the
+// boolean macro path), duplicate detection and CSS attribute selectors.
+pub(super) fn control_attribute(name: &str) -> &str {
+    [
+        "type",
+        "disabled",
+        "readonly",
+        "checked",
+        "selected",
+        "maxlength",
+    ]
+    .into_iter()
+    .find(|key| key.eq_ignore_ascii_case(name))
+    .unwrap_or(name)
+}
+
+fn attribute_name<'a>(
+    key: &'a str,
+    seen: &mut HashSet<String>,
+) -> std::result::Result<&'a str, String> {
+    let name = control_attribute(key);
+    if !seen.insert(name.to_owned()) {
+        return Err(format!("duplicate attribute `{name}`"));
+    }
+    if key.eq_ignore_ascii_case("read-only") || key.eq_ignore_ascii_case("read_only") {
+        return Err(format!("unsupported attribute `{key}`, use `readonly`"));
+    }
+    Ok(name)
+}
+
 fn supported_event(key: &str) -> bool {
     matches!(
         key,
@@ -143,6 +173,15 @@ impl Builder {
         name: usize,
         value: String,
     ) -> std::result::Result<(), String> {
+        if self.html.strings[name] == "type"
+            && let TemplateKind::Element(tag) = self.html.nodes[node].kind
+            && self.html.strings[tag] == "input"
+            && silvan_schema::template::input_type_keyword(&value).is_none()
+        {
+            return Err(format!(
+                "unknown input type `{value}`, check its spelling or use `text`"
+            ));
+        }
         if self.html.strings[name] == "style" {
             self.html
                 .inline_styles
@@ -215,18 +254,13 @@ impl Builder {
                 key.push(':');
                 key.push_str(&name(input)?);
             }
-            if !seen.insert(key.clone()) {
-                return Err(syn::Error::new(
-                    span,
-                    format!("duplicate attribute `{key}`"),
-                ));
-            }
+            let key = attribute_name(&key, &mut seen).map_err(|e| syn::Error::new(span, e))?;
             input.parse::<Token![=]>()?;
             if event {
-                self.event_slot(node, &key, expression(input)?)
+                self.event_slot(node, key, expression(input)?)
                     .map_err(|e| syn::Error::new(span, e))?;
             } else {
-                let name = self.intern(key);
+                let name = self.intern(key.to_owned());
                 if input.peek(LitStr) {
                     let literal = input.parse::<LitStr>()?;
                     self.literal_attribute(node, name, literal.value())
@@ -324,6 +358,16 @@ mod tests {
             ("<div>", "missing closing tag"),
             ("<p>hello</p>", "quoted text"),
             (r#"<x a="1" a="2"/>"#, "duplicate attribute"),
+            (
+                r#"<input type="text" TYPE={kind}/>"#,
+                "duplicate attribute `type`",
+            ),
+            (
+                r#"<input Checked={flag} checked=""/>"#,
+                "duplicate attribute `checked`",
+            ),
+            (r#"<input read-only=""/>"#, "use `readonly`"),
+            (r#"<input Type="pasword"/>"#, "unknown input type `pasword`"),
             ("<x on:wheel={handler}/>", "unsupported event"),
             ("<x/><y/>", "one root"),
         ] {

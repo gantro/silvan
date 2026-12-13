@@ -1,8 +1,18 @@
 # Silvan v0.4.0 roadmap
 
-**Proposed on 12 December 2026** after reviewing `main` at `7dac561da21b`. The [v0.3.0 release record](roadmap-v0.3.0.md#release-gates--11-december-2026) covers the starting point. The milestones below record implementation and verification. The [HTML and CSS comparison](web-standards-support.md) describes current support.
+**Updated on 12 December 2026.** The [v0.3.0 release record](roadmap-v0.3.0.md#release-gates--11-december-2026) and `7dac561da21b` were the starting point. Revision `519f893` implements milestones 1–5. [Milestone 6](#6-v040-rc1) resolves the release review findings. The [HTML and CSS comparison](web-standards-support.md) describes current support.
 
-The first two milestones address accidental disclosure and lost work. The third targets the cost of typing and navigating long notes. The last two remove workarounds for form bindings and responsive panels.
+The first two milestones address accidental disclosure and lost work. The third targets the cost of typing and navigating long notes. Milestones 4 and 5 remove workarounds for form bindings and responsive panels.
+
+## Release plan
+
+All P0–P2 items below are accepted. **P0** blocks publication. **P1** covers regression protection and developer experience. **P2** covers compatibility, maintenance and unusual layouts. The checkboxes track work remaining after the review.
+
+| Milestone | Target | Deliverable |
+| --- | --- | --- |
+| [6](#6-v040-rc1) | `v0.4.0-rc.1` | **Verified.** Control behavior, editing and automatic grid sizing have regression coverage. |
+| [7](#7-v040-rc2) | `v0.4.0-rc.2` | Verify native workflows, documentation and installation from clean archives. |
+| [8](#8-v040-final) | `v0.4.0` | Verify the exact release revision and publish the tested artifacts. |
 
 ## 1. Mask passwords on screen and in accessibility output
 
@@ -67,6 +77,56 @@ The [document](../crates/silvan-core/src/document/controls.rs) keeps live checke
 [Automatic grid columns](css-support.md#automatic-grid-columns) support a single `auto-fit` or `auto-fill` repeat with a positive length minimum and a positive `fr` maximum. Layout resolves the repeat against the available panel width and caps the explicit grid at 1,024 columns before placement. Inline, file-backed and runtime stylesheets share validation. [Compiler tests](../tests/test_compiled_assets.py) check source locations for unsupported forms.
 
 **Verified.** At a fixed 640 × 160 viewport, [geometry tests](../tests/css_layout.rs) changed the sidebar width by 1 CSS px. With three cards and 10 px gaps, a 499 px panel fit two 244.5 px columns and a 500 px panel fit three 160 px columns. Removing the third card at 500 px gave each remaining card 245 px with `auto-fit` and 160 px with `auto-fill`. [Input tests](../tests/input.rs) verified pointer targets, retained focus and DOM Tab order in LTR and RTL with the same compiled stylesheet. The Windows gallery smoke test presented the initial and scrolled frames. All-feature cross-checks passed for Linux x86-64 and macOS arm64. Native gallery runs on those platforms remain open.
+
+**Column limit decision.** Keep the 1,024-column limit for now. In the [paired resize benchmark](../benchmarks/README.md#automatic-grid-column-limits), using Taffy’s native 10,000-column limit made the ordinary gallery slightly faster. At 3,840 px with 1 px minimum tracks, median `auto-fit` time rose from 61.7 to 251.7 µs and `auto-fill` from 50.85 to 134.75 µs. Both dense cases slowed down in every pair. Milestone 6 tracks the fractional sizing issue separately.
+
+## 6. v0.4.0-rc.1
+
+### Stabilize controls and editing
+
+- [x] **P0 · Password privacy.** Both [inline](../crates/silvan-compiler/src/html.rs) and [file-backed](../crates/silvan-compiler/src/html/file.rs) templates recognize mixed-case `type` names and reject conflicting spellings at the second attribute. [Password tests](../tests/input/password.rs) verify literal and bound types, committed and composing glyphs, masked AccessKit values and runs, blocked copy and cut, and empty history.
+- [x] **P0 · Undo and length limits.** [Undo and redo](../crates/silvan-core/src/input.rs) restore previous values and directed selections even when a limit has since decreased. [History tests](../tests/input/history.rs) cover `value="abcd" maxlength="3"`, a lowered binding, caret visibility, cancelable `beforeinput` and subsequent typing in both inputs and textareas. New edits still enforce the current limit.
+- [x] **P0 · Control casing.** [Template compilers](../crates/silvan-compiler/src/html.rs), [live controls](../crates/silvan-core/src/document/controls.rs) and CSS agree on supported input types and boolean keys regardless of ASCII case. [Control tests](../tests/input/controls.rs) cover focus, styling, pointer, keyboard and AccessKit actions, event counts, case-only rebinding, literal strings and ARIA. Unknown literal types produce located errors and invalid bound types fail on refresh.
+- [x] **P1 · Regression coverage.** On `519f893`, eight focused input checks failed and the [fractional track](../tests/css_layout.rs) measured 3.998 px. The [password](../tests/input/password.rs), [history](../tests/input/history.rs), [control](../tests/input/controls.rs) and grid regressions now pass with default and isolated features. [Downstream asset checks](../tests/test_compiled_assets.py) verify source locations for conflicting declarations and invalid spellings. The original standalone reproductions also pass.
+- [x] **P1 · CSS parity in CI.** The [workflow](../.github/workflows/ci.yml) runs `cargo test --locked -p silvan --no-default-features --features macros,runtime-html --test css_layout` alongside macros alone. The [parity tests](../tests/css_layout.rs) compare `css!`, `css_file!` and `compile_css` rules and check located diagnostics for rejected forms.
+- [x] **P1 · Editor stress tests.** [Wrapped-paste tests](../tests/input/long_notes.rs) compare selection, scrolled pointer hits, undo, redo and repeated edits with a fresh layout and confirm that replaced glyph runs are released. [History tests](../crates/silvan-text/src/editor/history.rs) cover eviction one byte below, at and one byte above 1 MiB. All [long-note budgets](../benchmarks/README.md#long-notes) passed.
+- [x] **P2 · Automatic grid sizing.** [The grid limiter](../crates/silvan-core/src/layout/engine.rs) keeps 1,024 explicit columns and limits the count separately from track sizing. [Geometry tests](../tests/css_layout.rs) verify that an occupied `repeat(auto-fit, minmax(1px, 0.0001fr))` and an individual track both measure 1 px at 4,096 px. Empty columns, fixed and calculated gaps, negative lines, RTL, milestone 5 transitions and both release resize profiles passed.
+
+**Acceptance verified on 12 December 2026.** The [benchmark runner](../benchmarks/run.py) identified the local candidate as `519f893864fb+a1bf88790c97395b` (base commit plus source fingerprint). The workspace passed 159 tests. The two manual grid profiles passed separately in release mode. Formatting, all-feature Clippy, Rust 1.95 all-target checks, headless pixels, accessibility, feature isolation and downstream diagnostics passed.
+
+All six [editor file tests](../examples/editor_preview/files.rs) passed, including clearing **Unsaved** on undo to the saved text. Both [Windows DX12 shutdown orders](../examples/editor_preview/smoke.rs) kept the surviving window interactive, recorded two shared texture generations and reported zero idle preview frames. [Windows UI Automation](../tests/input_uia.ps1) verified masked password edits, live checkbox, radio and option states, and modal scope and dismissal.
+
+The [Windows reference run](../benchmarks/results/v0.4-rc1-windows-dx12.json) passed all budgets. For 1,000 lines, edit p95 was 1.3711 ms with at most one paragraph shaped and reflowed. Caret p95 was 0.1622 ms with zero shaping and reflow. The dashboard transferred 236,456 warm instance bytes and recorded 3.0948 ms p95 through readback. The desktop probe observed zero idle submissions.
+
+**Remaining platform checks for milestone 7.** Linux x86-64 and macOS arm64 passed all-feature cross-compilation. Native runs on those platforms and physical IME and screen-reader checks on all three desktops remain open. Versioning and archive verification are scheduled for rc.2.
+
+## 7. v0.4.0-rc.2
+
+### Verify desktop behavior and distribution
+
+- [ ] **P0 · Native input.** Follow the [manual procedure](input.md#native-input-and-accessibility-checks) on Windows, Linux and macOS. Verify password output with a screen reader, IME preedit, cancellation, commit and candidate placement after a scale change. Exercise platform undo and redo shortcuts, popup and modal focus restoration, Save, Discard, Cancel, picker failures and both close orders. Record OS, window system, IME, screen reader, GPU, driver, scale and revision. Keep physical results separate from CI and cross-compilation.
+- [ ] **P0 · Versioning.** Set the candidate version consistently in the [workspace and eight internal dependency requirements](../Cargo.toml) and all nine [lockfile](../Cargo.lock) entries. Verify the version reported by Cargo and the normalized manifests. Repeat for the final version in milestone 8.
+- [ ] **P0 · Clean packaging.** Use Rust 1.95 and the [release procedure](release.md) to verify nine Cargo archives, their library and documentation tests, the source ZIP, assets, notices, relative links and dependency pins. Run a standalone consumer against the extracted archives and build it for the second Windows architecture. Build an example from the extracted kit.
+- [ ] **P0 · Release documentation.** Prepare release notes, supported platforms, installation commands, known limitations and migration examples for live control state, boolean bindings, password privacy, history and deferred close. Update the [README](../README.md), [release guide](release.md) and support tables to match verified behavior.
+- [ ] **P1 · Five-minute start.** From a clean Cargo project, follow the published instructions to open a window and update a label from a button using the public facade. Include the font and platform prerequisites. Verify the instructions outside this workspace.
+- [ ] **P1 · Feature matrix.** Document every [facade feature](../crates/silvan/Cargo.toml), its defaults, dependencies and tradeoffs. Check minimal, desktop, headless, text provider, system font, accessibility and runtime compiler combinations against the [resolver tests](../tests/test_workspace.py).
+- [ ] **P1 · Public API documentation.** Audit facade and prelude documentation for signals, events, lifecycle, accessibility and rendering. Build the public docs and test runnable snippets with their stated features.
+- [ ] **P1 · Keyboard walkthrough.** Complete the input gallery and editor workflows without a pointer. Verify Tab and Shift+Tab order, focus visibility, radio and popup navigation, Escape, confirmation dialogs and focus return.
+- [ ] **P1 · Example media.** Add current screenshots and short demonstrations of the editor, responsive gallery and interactive dashboard. Link each to its runnable example and provide accessible descriptions.
+- [ ] **P2 · Dependency and license automation.** Add repeatable checks for dependency advisories and license changes alongside [asset verification](../tools/verify_assets.py). Report the affected package, version and remediation. Exercise the checks against a failing fixture.
+- [ ] **P2 · API stability.** Publish the compatibility expectations for 0.x releases, including what counts as public API, how breaking changes are announced and where users find migration guidance.
+
+**Acceptance.** A downstream developer can install and run the candidate using only the published instructions and artifacts. Link the platform results, package verification, walkthrough and documentation checks to the candidate revision. Resolve any failed P0 check before the final release.
+
+## 8. v0.4.0 final
+
+### Verify and publish
+
+- [ ] **P0 · Final revision.** Promote the workspace, sibling dependencies and lockfile to `0.4.0`. Finalize the release notes, installation paths and known limitations. Record the exact commit used to build the distribution.
+- [ ] **P0 · Final CI and performance.** Pass the Windows, Linux, macOS and Rust 1.95 packaging jobs on that commit. Include DX12, Vulkan, OpenGL and Metal as covered by the [backend matrix](release.md#native-verification), headless pixels, accessibility, shared surfaces, both editor shutdown orders and zero idle submissions. Run the [reference benchmarks](../benchmarks/README.md) and attach the results for the same revision.
+- [ ] **P0 · Distribution.** Rebuild and verify the nine archives and source kit for the final version. For crates.io distribution, confirm ownership of every name and publish dependencies before their consumers, ending with `silvan`. Publish the release notes, tag, downloadable artifacts and SHA-256 manifest. Download the published files, verify checksums and repeat the standalone consumer test through each advertised installation route.
+
+**Acceptance.** The tag, tested commit, advertised version, archives and checksums agree. Link the successful jobs, native results, benchmark report and installation check in the release record. List any open P1 or P2 follow-ups with their user impact.
 
 ## What to preserve
 

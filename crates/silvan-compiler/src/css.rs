@@ -149,7 +149,7 @@ fn selectors<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Selector>, Error<'i>> {
                 Component::ID(id) => Test::Id(id.0.clone()),
                 Component::Class(class) => Test::Class(class.0.clone()),
                 Component::AttributeInNoNamespaceExists { local_name, .. } => {
-                    Test::Has(local_name.0.clone())
+                    Test::Has(crate::html::control_attribute(&local_name.0).to_owned())
                 }
                 Component::AttributeInNoNamespace {
                     local_name,
@@ -157,16 +157,24 @@ fn selectors<'i>(p: &mut Parser<'i, '_>) -> Result<Vec<Selector>, Error<'i>> {
                     value,
                     case_sensitivity:
                         CaseSensitive | AsciiCaseInsensitiveIfInHtmlElementInHtmlDocument,
-                } => Test::Equals(local_name.0.clone(), value.0.clone()),
+                } => Test::Equals(
+                    crate::html::control_attribute(&local_name.0).to_owned(),
+                    value.0.clone(),
+                ),
                 Component::AttributeOther(attr) if attr.namespace.is_none() => {
                     match &attr.operation {
-                        Operation::Exists => Test::Has(attr.local_name.0.clone()),
+                        Operation::Exists => {
+                            Test::Has(crate::html::control_attribute(&attr.local_name.0).to_owned())
+                        }
                         Operation::WithValue {
                             operator: AttrSelectorOperator::Equal,
                             value,
                             case_sensitivity:
                                 CaseSensitive | AsciiCaseInsensitiveIfInHtmlElementInHtmlDocument,
-                        } => Test::Equals(attr.local_name.0.clone(), value.0.clone()),
+                        } => Test::Equals(
+                            crate::html::control_attribute(&attr.local_name.0).to_owned(),
+                            value.0.clone(),
+                        ),
                         _ => return Err(unsupported()),
                     }
                 }

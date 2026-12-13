@@ -27,6 +27,10 @@ Associate a label through `<label for="...">` and a matching control ID, wrap th
 
 ### Boolean bindings and live state
 
+Both template formats accept ASCII case variants of `type`, `disabled`, `readonly`, `checked`, `selected` and `maxlength`. Read these attribute names in lowercase. The compiler rejects conflicting declarations such as `type="text" TYPE="password"`. Use `readonly` or `readOnly` instead of `read-only`.
+
+Input type values are also ASCII case-insensitive. For example, `<input TYPE="PASSWORD"/>` uses the same protection as `<input type="password"/>`. Attribute reads keep the original value spelling. Changing only its case preserves live checkedness. An unknown literal input type produces a compile error. An unknown bound type produces an error when the view is created or refreshed. Omit `type` or use `text` for an ordinary text editor. Recognized types without native behavior, such as `number`, still use the text editor.
+
 In `html!` and `html_file!`, bind a Rust `bool` to the entire `disabled`, `readonly`, `checked` or `selected` attribute. True adds an empty attribute and false removes it. Quoted literals and Rust strings always supply a value, so `disabled="false"` and `disabled={"false"}` both disable a button. Other bindings keep their text representation, including `aria-disabled={false}` and `data-active={false}`.
 
 Disabled controls lose focus and pointer capture. A disabled fieldset exempts controls in its first legend. A field that becomes read-only keeps focus and cancels any pending IME composition.
@@ -83,6 +87,8 @@ Changing a field to `type="text"` deliberately reveals its committed value. A ch
 Editable text fields and textareas keep independent histories. Use Ctrl+Z to undo and Ctrl+Y or Ctrl+Shift+Z to redo on Windows and Linux. On macOS use Command+Z and Shift+Command+Z. Adjacent typing forms one edit. Moving the selection, changing focus or calling `view.end_typing(id)` ends the group. Paste, successful cut, deletion and each IME commit are individual edits.
 
 Use `view.undo(id)?` or `view.redo(id)?` for application commands. They return whether an edit was accepted. Query `view.editor(id)` for `can_undo()` and `can_redo()`. Undo restores the original anchor and caret, including reversed selections. Redo restores the resulting caret. Both follow the normal `beforeinput` and `input` path. Canceling an edit or composing without a commit preserves redo. An accepted change starts a new branch.
+
+Undo and redo can restore a previous value longer than the current `maxlength`. This lets users undo a deletion from a longer initial value or replay an edit made before a limit changed. Applications can still cancel either command through `beforeinput`. New edits must fit the current limit or shorten an over-limit value.
 
 History stores changed UTF-8 ranges and selection endpoints under a 1 MiB budget per editor. Oldest edits expire first. A single change larger than the budget applies and clears the history. Password fields never record edits. Mirroring the same text through a signal retains history. Replacing the value externally, switching password protection and unmounting reset it. Call `view.clear_history(id)` on a successful file load, even if the new file contains identical text.
 

@@ -61,6 +61,7 @@ impl FileTemplate<'_> {
         let tag = self.builder.intern(element.tag_name().name().to_owned());
         let index = self.builder.node(TemplateKind::Element(tag), parent);
         let start = self.builder.html.attributes.len();
+        let mut seen = Default::default();
         for attr in element.attributes() {
             let pos = element.document().text_pos_at(attr.range().start);
             let name = attr.name();
@@ -68,6 +69,7 @@ impl FileTemplate<'_> {
             if attr.namespace().is_some() {
                 return Err(format!("{pos}: unsupported namespaced attribute '{name}'"));
             }
+            let name = super::attribute_name(name, &mut seen).map_err(|e| format!("{pos}: {e}"))?;
             let binding = self.binding(value, pos)?;
             if let Some(event) = name.strip_prefix("on-") {
                 let expr = binding

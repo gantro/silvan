@@ -246,13 +246,13 @@ impl<'a> InputView<'a> {
     }
     fn widget(&self, id: NodeId) -> Widget {
         match self.tag(id) {
-            Some("input") => match self.attr(id, "type") {
+            Some("input") => match self.document.node(id).and_then(crate::Node::input_type) {
                 Some("checkbox") => Widget::Check,
                 Some("radio") => Widget::Radio,
                 Some("range") => Widget::Range,
                 Some("button") => Widget::Button,
                 Some("hidden") => Widget::Other,
-                Some(t) if t.eq_ignore_ascii_case("password") => Widget::Password,
+                Some("password") => Widget::Password,
                 _ => Widget::Text,
             },
             Some("textarea") => Widget::Multiline,
@@ -815,9 +815,14 @@ impl<'a> InputView<'a> {
         if self.attr(id, "readonly").is_some() {
             return false;
         }
-        let max = self
-            .attr(id, "maxlength")
-            .and_then(|s| s.parse::<usize>().ok());
+        // A recorded value can predate a stricter limit. Replay still goes
+        // through beforeinput, but only new edits are subject to maxlength.
+        let max = match edit {
+            Edit::Undo | Edit::Redo => None,
+            _ => self
+                .attr(id, "maxlength")
+                .and_then(|s| s.parse::<usize>().ok()),
+        };
         let editor = self.editors.get_mut(&id).unwrap();
         let previous = max.map(|limit| (limit, editor.value().encode_utf16().count()));
         if !editor.apply(edit, |value| {

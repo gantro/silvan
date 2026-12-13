@@ -4,6 +4,7 @@
 use super::{ComputedStyle, Leaf, P, Value};
 use silvan_schema::css::MAX_GRID_TRACKS;
 use std::{
+    cell::Cell,
     collections::HashMap,
     ops::{Deref, DerefMut},
 };
@@ -13,11 +14,20 @@ use taffy::{
     *,
 };
 
+// A reserved, aligned Taffy calc handle, outside the stylesheet handle pool.
+const COUNT_GAP: usize = 8;
+
+struct BoundedGrid {
+    node: NodeId,
+    style: Style,
+    count_gap: Cell<Option<f32>>,
+}
+
 pub(super) struct Engine {
     tree: TaffyTree<Leaf>,
     layouts: HashMap<NodeId, Layout>,
     grids: HashMap<NodeId, DetailedLayoutInfo>,
-    bounded_grid: Option<Box<(NodeId, Style)>>,
+    bounded_grid: Option<Box<BoundedGrid>>,
     handles: HashMap<NodeId, HashMap<(P, usize), usize>>,
     expressions: HashMap<usize, (Value, bool)>,
     intrinsic: HashMap<usize, [f32; 2]>,
@@ -34,7 +44,7 @@ impl Default for Engine {
             handles: HashMap::new(),
             expressions: HashMap::new(),
             intrinsic: HashMap::new(),
-            next_handle: 0,
+            next_handle: COUNT_GAP,
         }
     }
 }
@@ -363,7 +373,7 @@ impl Engine {
     // Taffy permits 10,000 explicit tracks. Restrict automatic repetition
     // before placement, including empty columns addressed by negative lines.
     // Keep a fixed minimum during intrinsic measurement (no percentage basis).
-    fn bound_auto_columns(&self, node: NodeId, input: &LayoutInput) -> Option<Style> {
+    fn bound_auto_columns(&self, node: NodeId, input: &LayoutInput) -> Option<BoundedGrid> {
         let style = self.style(node).unwrap();
         let [GridTemplateComponent::Repeat(repeat)] = style.grid_template_columns.as_slice() else {
             return None;
@@ -410,23 +420,30 @@ impl Engine {
         } else {
             additional.floor()
         };
-        if extra_columns < limit {
+        if extra_columns < limit || extra_columns.is_nan() {
             return None;
         }
         let mut bounded = style.clone();
         let GridTemplateComponent::Repeat(columns) = &mut bounded.grid_template_columns[0] else {
             unreachable!()
         };
-        if columns.count == RepetitionCount::AutoFill {
+        let count_gap = if columns.count == RepetitionCount::AutoFill {
             columns.count = RepetitionCount::Count(MAX_GRID_TRACKS as u16);
+            None
         } else {
-            // Retain native auto-fit so occupancy, spans and collapsed gutters
-            // still work. Aim inside the rounding interval, away from either
-            // boundary. A min-only constraint rounds up, other sizes round down.
-            let target = if min_only { limit - 0.5 } else { limit + 0.5 };
-            columns.tracks[0].min = MinTrackSizingFunction::length((width + gap) / target - gap);
-        }
-        Some(bounded)
+            // Taffy 0.15 resolves the column gap once to count repetitions,
+            // then again to size the occupied tracks. Limit only the count.
+            // The first column has no preceding gap. Aim halfway into the
+            // rounding interval for the remaining columns (min-only rounds up).
+            let additional = if min_only { limit - 1.5 } else { limit - 0.5 };
+            bounded.gap.width = LengthPercentage::calc(std::ptr::without_provenance(COUNT_GAP));
+            Some((width - minimum) / additional - minimum)
+        };
+        Some(BoundedGrid {
+            node,
+            style: bounded,
+            count_gap: Cell::new(count_gap),
+        })
     }
 
     fn child_layout(
@@ -446,9 +463,9 @@ impl Engine {
                 (Display::FlowRoot, true) => compute_block_layout(tree, node, input, None),
                 (Display::Flex, true) => compute_flexbox_layout(tree, node, input),
                 (Display::Grid, true) => {
-                    if let Some(style) = tree.bound_auto_columns(node, &input) {
+                    if let Some(grid) = tree.bound_auto_columns(node, &input) {
                         // Scope the override to this layout input, including nested grids.
-                        let previous = tree.bounded_grid.replace(Box::new((node, style)));
+                        let previous = tree.bounded_grid.replace(Box::new(grid));
                         let out = compute_grid_layout(tree, node, input);
                         tree.bounded_grid = previous;
                         out
@@ -541,6 +558,13 @@ impl LayoutPartialTree for Engine {
         self.layouts.insert(node, *layout);
     }
     fn resolve_calc_value(&self, handle: *const (), basis: f32) -> f32 {
+        if handle.addr() == COUNT_GAP {
+            let grid = self.bounded_grid.as_ref().unwrap();
+            return grid.count_gap.take().unwrap_or_else(|| {
+                let gap = self.style(grid.node).unwrap().gap.width;
+                gap.resolve_or_zero(Some(basis), |h, b| self.resolve_calc_value(h, b))
+            });
+        }
         let (expr, positive) = &self.expressions[&handle.addr()];
         if expr.word() == Some("fit-content") {
             let [min, max] = self.intrinsic[&handle.addr()];
@@ -598,10 +622,10 @@ impl LayoutGridContainer for Engine {
     type GridContainerStyle<'a> = &'a Style;
     type GridItemStyle<'a> = &'a Style;
     fn get_grid_container_style(&self, node: NodeId) -> &Style {
-        if let Some((id, style)) = self.bounded_grid.as_deref()
-            && *id == node
+        if let Some(grid) = self.bounded_grid.as_deref()
+            && grid.node == node
         {
-            return style;
+            return &grid.style;
         }
         self.style(node).unwrap()
     }

@@ -2,12 +2,26 @@
 use super::{Document, Node, NodeId, Update};
 use std::collections::{HashMap, HashSet};
 
+impl Node {
+    // Preserve the declared spelling for attribute reads. All control
+    // consumers share the same interpretation, including bound type changes.
+    pub(crate) fn input_type(&self) -> Option<&'static str> {
+        silvan_schema::template::input_type_keyword(self.attribute("type")?)
+    }
+}
+
 pub(super) fn attribute(name: &'static str, read: impl Fn() -> Option<String> + 'static) -> Update {
     let mut initial = true;
     Box::new(move |doc, id| {
         let mounting = std::mem::take(&mut initial);
         let value = read();
         let present = value.is_some();
+        let same_type = name == "type"
+            && doc
+                .node(id)
+                .and_then(|n| n.attribute("type"))
+                .zip(value.as_deref())
+                .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b));
         if !doc.set_attr(id, name, value) {
             // Re-evaluating an unchanged declaration preserves a user's edit.
             return false;
@@ -16,7 +30,7 @@ pub(super) fn attribute(name: &'static str, read: impl Fn() -> Option<String> + 
             let node = doc.node(id).unwrap();
             match (node.tag(), name) {
                 (Some("input"), "checked") => doc.update_checked(id, present),
-                (Some("input"), "type") => {
+                (Some("input"), "type") if !same_type => {
                     doc.update_checked(id, node.attribute("checked").is_some())
                 }
                 (Some("input"), "name") if node.checked => doc.update_checked(id, true),
@@ -52,14 +66,14 @@ impl Document {
         self.node(id).is_some_and(|node| {
             node.checked
                 && node.tag() == Some("input")
-                && matches!(node.attribute("type"), Some("checkbox" | "radio"))
+                && matches!(node.input_type(), Some("checkbox" | "radio"))
         })
     }
 
     // A group belongs to the nearest form or, outside forms, to one mounted tree.
     fn radio_key(&self, id: NodeId) -> Option<(NodeId, &str)> {
         let node = self.node(id)?;
-        if node.tag() != Some("input") || node.attribute("type") != Some("radio") {
+        if node.tag() != Some("input") || node.input_type() != Some("radio") {
             return None;
         }
         let name = node.attribute("name").filter(|s| !s.is_empty())?;
@@ -85,7 +99,7 @@ impl Document {
     pub(super) fn update_checked(&mut self, id: NodeId, checked: bool) {
         let node = &mut self.nodes[id.key_for(self.id).unwrap()];
         node.checked = checked;
-        if checked && node.attribute("type") == Some("radio") {
+        if checked && node.input_type() == Some("radio") {
             self.pending_radios.insert(id);
         }
     }
@@ -129,7 +143,7 @@ impl Document {
 
     pub(crate) fn toggle(&mut self, id: NodeId) -> Option<bool> {
         let checked = self.is_checked(id);
-        if checked && self.node(id)?.attribute("type") == Some("radio") {
+        if checked && self.node(id)?.input_type() == Some("radio") {
             return None;
         }
         self.update_checked(id, !checked);

@@ -189,6 +189,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn exact_budget_and_one_byte_over_preserve_only_replayable_edits() {
+        let max = LIMIT - size_of::<Change>();
+        for len in [max - 1, max, max + 1] {
+            let mut editor = Editor::new(String::new());
+            editor.replace("a");
+            let text = "b".repeat(len);
+            editor.replace(&text);
+            assert_eq!(editor.value().len(), len + 1);
+            assert_eq!(editor.can_undo(), len <= max);
+            if len <= max {
+                assert_eq!(
+                    editor.history.as_ref().unwrap().bytes,
+                    size_of::<Change>() + len
+                );
+                assert!(editor.apply(Edit::Undo, |_| true));
+                assert_eq!(editor.value(), "a");
+                assert!(!editor.can_undo());
+                assert!(editor.apply(Edit::Redo, |_| true));
+                assert_eq!(editor.caret(), len + 1);
+            } else {
+                assert!(!editor.can_redo());
+                assert!(editor.history.is_none());
+            }
+        }
+    }
+
+    #[test]
     fn byte_limit_evicts_old_edits_and_oversize_changes_break_the_chain() {
         let mut e = Editor::new(String::new());
         let chunk = "a".repeat(LIMIT / 2);

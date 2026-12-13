@@ -2,6 +2,40 @@
 
 use std::ops::Range;
 
+/// Recognize native input keywords and the HTML types that use the text
+/// fallback. Keep the declared spelling in the template and document.
+pub fn input_type_keyword(value: &str) -> Option<&'static str> {
+    if value.is_empty() {
+        return Some("text");
+    }
+    [
+        "text",
+        "password",
+        "checkbox",
+        "radio",
+        "range",
+        "button",
+        "hidden",
+        "email",
+        "search",
+        "url",
+        "tel",
+        "number",
+        "date",
+        "datetime-local",
+        "time",
+        "month",
+        "week",
+        "color",
+        "file",
+        "image",
+        "reset",
+        "submit",
+    ]
+    .into_iter()
+    .find(|kind| value.eq_ignore_ascii_case(kind))
+}
+
 #[derive(Debug)]
 pub struct DomTemplate {
     pub strings: &'static [&'static str],

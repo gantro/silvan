@@ -637,6 +637,20 @@ impl<'a> LayoutTree<'a> {
         live: &mut HashSet<NodeId>,
     ) -> Result<(), String> {
         let dom = doc.node(id).unwrap();
+        // Rust bindings become available only at mount or refresh. Validate
+        // before presenting a misspelled password type as ordinary text.
+        let input_type = if dom.tag() == Some("input") {
+            match dom.attribute("type") {
+                Some(value) => Some(
+                    silvan_schema::template::input_type_keyword(value).ok_or_else(|| {
+                        format!("unknown input type `{value}`, check its spelling or use `text`")
+                    })?,
+                ),
+                None => None,
+            }
+        } else {
+            None
+        };
         live.insert(id);
         let node = self.nodes.entry(id).or_insert_with(|| BoxNode {
             key: self.tree.new_leaf(tf::Style::default()).unwrap(),
@@ -745,7 +759,7 @@ impl<'a> LayoutTree<'a> {
         if dom.attribute("hidden").is_some()
             || dom.tag() == Some("option")
             || (dom.tag() == Some("dialog") && dom.attribute("open").is_none() && !active_popover)
-            || (dom.tag() == Some("input") && dom.attribute("type") == Some("hidden"))
+            || input_type == Some("hidden")
         {
             geometry.display = tf::Display::None;
         }

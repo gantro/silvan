@@ -106,6 +106,9 @@ fn matches(doc: &Document, id: NodeId, tests: &[Test], env: StyleEnv) -> bool {
             Test::Tag(s) => node.tag() == Some(s),
             Test::Id(s) => node.attribute("id") == Some(s),
             Test::Has(s) => node.attribute(s).is_some(),
+            Test::Equals(n, s) if n == "type" && node.tag() == Some("input") => node
+                .attribute(n)
+                .is_some_and(|kind| kind.eq_ignore_ascii_case(s)),
             Test::Equals(n, s) => node.attribute(n) == Some(s),
             Test::Class(s) => node
                 .attribute("class")
@@ -119,7 +122,7 @@ fn matches(doc: &Document, id: NodeId, tests: &[Test], env: StyleEnv) -> bool {
                             || node.tag() == Some("textarea")
                             || (node.tag() == Some("input")
                                 && matches!(
-                                    node.attribute("type"),
+                                    node.input_type(),
                                     None | Some(
                                         "text"
                                             | "email"

@@ -93,7 +93,6 @@ fn retains_the_unchanged_ends_and_releases_deleted_runs() {
     assert_ne!(rtl[0].face, runs(&v)[0].face);
 }
 
-#[cfg(feature = "accessibility")]
 fn compare(a: &InputView<'_>, b: &InputView<'_>) {
     let (left, right) = (a.editor(a.root).unwrap(), b.editor(b.root).unwrap());
     assert_eq!(left.value(), right.value());
@@ -132,9 +131,87 @@ fn compare(a: &InputView<'_>, b: &InputView<'_>) {
             _ => assert_eq!(format!("{x:?}"), format!("{y:?}")),
         }
     }
+    #[cfg(feature = "accessibility")]
     for scale in [1., 2.] {
         assert_eq!(a.accessibility_tree(scale), b.accessibility_tree(scale));
     }
+}
+
+#[test]
+fn pasted_wrapped_paragraph_survives_edits_hit_tests_and_undo() {
+    let class = signal("");
+    let cold = Rc::new(RefCell::new(fonts()));
+    let mut retained = note("start\n", Rc::new(RefCell::new(fonts())), class.clone());
+    let mut fresh = note("start\n", cold.clone(), class);
+    let (copies, pairs) = if cfg!(debug_assertions) {
+        (96, 4)
+    } else {
+        (384, 16)
+    };
+    let text = "Field notes with é and שלום. ".repeat(copies);
+    let paste = InputEvent::Key {
+        key: "v".into(),
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers {
+            shortcut: true,
+            ..Default::default()
+        },
+        text: Some(text.clone()),
+    };
+    for v in [&mut retained, &mut fresh] {
+        v.handle(paste.clone()).unwrap();
+        assert!(v.editor(v.root).unwrap().value().ends_with(&text));
+    }
+    // Drop the comparison view's shaping cache at each checkpoint while
+    // keeping its selection, scroll and history identical to the live view.
+    let check = |a: &InputView<'_>, b: &mut InputView<'_>| {
+        *cold.borrow_mut() = fonts();
+        b.refresh().unwrap();
+        compare(a, b);
+    };
+    check(&retained, &mut fresh);
+    let retired = Arc::downgrade(runs(&retained).last().unwrap());
+    for v in [&mut retained, &mut fresh] {
+        for (phase, position) in [
+            (PointerPhase::Down, [38., 24.]),
+            (PointerPhase::Move, [130., 54.]),
+            (PointerPhase::Up, [130., 54.]),
+        ] {
+            assert_eq!(v.layout.hit_test(position), Some(v.root));
+            pointer(v, Pointer::Mouse, phase, position);
+        }
+    }
+    let selection = retained.editor(retained.root).unwrap().selection();
+    assert!(!selection.is_empty() && selection.start > text.len() / 2);
+    check(&retained, &mut fresh);
+    for v in [&mut retained, &mut fresh] {
+        v.handle(InputEvent::Commit("edit".into())).unwrap();
+    }
+    assert!(retired.upgrade().is_none());
+    check(&retained, &mut fresh);
+    for v in [&mut retained, &mut fresh] {
+        assert!(v.undo(v.root).unwrap());
+        assert_eq!(v.editor(v.root).unwrap().selection(), selection);
+        assert!(v.undo(v.root).unwrap());
+        assert_eq!(v.editor(v.root).unwrap().value(), "start\n");
+        assert!(v.redo(v.root).unwrap());
+    }
+    check(&retained, &mut fresh);
+    for _ in 0..pairs {
+        for v in [&mut retained, &mut fresh] {
+            v.handle(InputEvent::Commit("x".into())).unwrap();
+            key(v, "Backspace");
+        }
+    }
+    assert!(
+        retained
+            .editor(retained.root)
+            .unwrap()
+            .value()
+            .ends_with(&text)
+    );
+    check(&retained, &mut fresh);
 }
 
 #[cfg(feature = "accessibility")]

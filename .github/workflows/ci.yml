@@ -45,6 +45,7 @@ jobs:
       - run: cargo test --locked -p silvan --example editor_preview
       - run: cargo test --locked -p silvan --no-default-features --features macros --test counter
       - run: cargo test --locked -p silvan --no-default-features --features macros --test css_layout
+      - run: cargo test --locked -p silvan --no-default-features --features macros,runtime-html --test css_layout
       - run: cargo test --locked -p silvan --no-default-features --features macros,hot-reload --test window_styles
       - run: cargo test --locked -p silvan --no-default-features --features macros,accessibility --test input
       - run: cargo test --locked -p silvan --no-default-features --features canvas --test canvas

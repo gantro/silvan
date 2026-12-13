@@ -134,11 +134,38 @@ fn edits_and_ime_use_source_graphemes_but_paint_only_masks() {
 }
 
 #[test]
+fn password_casing_protects_literals_and_bound_types_in_both_templates() {
+    for body in [
+        html! {<input TYPE="password" aria-label="Passphrase" value="Test"/>},
+        html! {<input Type="PaSsWoRd" aria-label="Passphrase" value="Test"/>},
+        html! {<input type={"PASSWORD"} aria-label="Passphrase" value="Test"/>},
+        silvan::html_file!("password_case.html", kind = "Password"),
+    ] {
+        let mut v = view(body);
+        let field = v.root;
+        v.focus_node(field).unwrap();
+        masked(&v, 4, 4);
+        shortcut(&mut v, "a", None);
+        for command in ["c", "x"] {
+            shortcut(&mut v, command, None);
+            assert_eq!(v.pending_clipboard_text(), None);
+            assert_eq!(v.editor(field).unwrap().selected_text(), "Test");
+        }
+        v.handle(InputEvent::Preedit("é".into(), None)).unwrap();
+        masked(&v, 1, 4);
+        v.handle(InputEvent::Commit("é".into())).unwrap();
+        masked(&v, 1, 1);
+        assert!(!v.editor(field).unwrap().can_undo());
+        assert!(!v.editor(field).unwrap().can_redo());
+    }
+}
+
+#[test]
 fn changing_protection_clears_pending_transfers_and_composition() {
     let kind = signal("text");
     let read = kind.clone();
     let mut v =
-        view(html! {<input aria-label="Passphrase" type={move ||read.get()} value="Key42"/>});
+        view(html! {<input aria-label="Passphrase" Type={move ||read.get()} value="Key42"/>});
     let field = v.root;
     v.focus_node(field).unwrap();
     let plain = glyphs(&v);
@@ -146,7 +173,7 @@ fn changing_protection_clears_pending_transfers_and_composition() {
         shortcut(&mut v, "a", None);
         shortcut(&mut v, command, None);
         assert_eq!(v.pending_clipboard_text(), Some("Key42"));
-        kind.set("password");
+        kind.set("PASSWORD");
         v.refresh().unwrap();
         assert_eq!(v.pending_clipboard_text(), None);
         v.finish_clipboard_write(true).unwrap();
