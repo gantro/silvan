@@ -110,6 +110,8 @@ Call `table.set_first_column_pinned(true)` before mounting or before a refresh. 
 
 For a custom timeline cell, set its size to fill the track, for example `width:480px;height:24px`. A `CustomElement` can otherwise use its intrinsic size. The pointer arrives in local content coordinates, so a bar starting at x = −50 receives x = 160 for a window click at x = 110. Silvan already accounts for the horizontal scroll.
 
+When every drag position can be computed from the initial press, a custom element can return `true` from `coalesce_mouse_moves()`. The desktop host keeps the latest captured mouse position until redraw or the next ordered event, including button release. A `pointermove` listener on the element or an ancestor keeps every sample. Coalescing is off by default. Leave it off for freehand drawing. Touch and direct `InputView::handle` calls always deliver individual moves.
+
 ## Gantt starter
 
 Run the [Gantt example](../examples/gantt/main.rs) from a checkout or the extracted source kit.
@@ -121,7 +123,7 @@ cargo run --locked -p silvan --example gantt
 The [view](../examples/gantt/planner.rs) embeds Inter from `assets/fonts/InterVariable.ttf`. The [font notice](../assets/fonts/Inter-LICENSE) ships with the kit and is available with `-- --font-license`.
 
 1. Select a task and edit its name, dates and completion. Type dates as `YYYY-MM-DD`. The [schedule](../examples/gantt/schedule.rs) accepts June 1 through July 31, 2026, including both endpoints. **Apply** checks the whole draft. Try June 31 or a finish before the start. The error appears below the editor and the bar stays put. **Reset** restores the saved fields.
-2. Drag the [bar](../examples/gantt/bar.rs) to the right by 30 logical pixels. At 10 px per day, June 2–8 becomes June 5–11. Each preview measures from the original press. Release commits once, while Escape and pointer cancellation discard the preview. With focus in the grid, Shift+Left and Shift+Right move a day at a time. Use **Undo** or Ctrl+Z (Command+Z on macOS) in the grid to reverse an edit. Text fields keep their own undo history.
+2. Drag the [bar](../examples/gantt/bar.rs) to the right by 30 logical pixels. At 10 px per day, June 2–8 becomes June 5–11. The bar follows the pointer continuously, and its date label previews the nearest whole day. Release snaps the bar to that day and commits once. Escape and pointer cancellation discard the preview. With focus in the grid, Shift+Left and Shift+Right move a day at a time. Use **Undo** or Ctrl+Z (Command+Z on macOS) in the grid to reverse an edit. Text fields keep their own undo history.
 3. Add tasks and sort by **Task** or **Start date**. Press Enter or Space on a header to sort from the keyboard. The table pins names and scrolls the week labels with the timeline. Each bar is a custom table cell, so it stays in its task’s row even during a partial scroll.
 
 The in-memory map owns each task, draft and completion flag by ID. The selected ID drives the editor. Sorting changes row positions, and scrolling can destroy and recreate a cell. The [integration tests](../tests/gantt.rs) check that the new cell announces the same name, dates and completion and that the selected task survives.

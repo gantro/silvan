@@ -571,6 +571,23 @@ impl<'a> LayoutTree<'a> {
         // Reuse the cascade for text and drawing edits. Always project the
         // current paragraphs, reconcile scrollbars and advance transitions.
         let cacheable = self.update_styles(doc, &inputs)?;
+        // A custom leaf can change its intrinsic size without a DOM edit.
+        // Check measurement revisions even when the cascade was reused.
+        for (&id, element) in &doc.custom {
+            let Some(node) = self.nodes.get(&id) else {
+                continue;
+            };
+            let revision = element.revision();
+            if !matches!(self.tree.get_node_context(node.key), Some(Leaf::Custom(_, old)) if *old == revision)
+            {
+                self.tree
+                    .set_node_context(
+                        node.key,
+                        Some(Leaf::Custom(Rc::downgrade(element), revision)),
+                    )
+                    .unwrap();
+            }
+        }
         #[cfg(feature = "canvas")]
         for (&id, binding) in &doc.canvases {
             if self.nodes.contains_key(&id) {
@@ -797,15 +814,8 @@ impl<'a> LayoutTree<'a> {
             geometry.display = tf::Display::None;
         }
         let key = node.key;
-        if let Some(element) = doc.custom.get(&id) {
+        if doc.custom.contains_key(&id) {
             geometry.item_is_replaced = true;
-            let revision = element.revision();
-            if !matches!(self.tree.get_node_context(key), Some(Leaf::Custom(_, old)) if *old == revision)
-            {
-                self.tree
-                    .set_node_context(key, Some(Leaf::Custom(Rc::downgrade(element), revision)))
-                    .unwrap();
-            }
         } else if dom.tag() == Some("img") {
             geometry.item_is_replaced = true;
             if let Some(image) = dom.attribute("src").and_then(|s| self.images.get(s)) {

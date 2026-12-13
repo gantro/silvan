@@ -275,6 +275,7 @@ fn measured_cells_map_transformed_content_coordinates_and_instances_are_independ
             position: [r.x + 9., r.y + 12.],
         })
         .unwrap();
+        assert!(!v.can_coalesce_mouse_moves());
     }
     assert_eq!(a.pointer.get(), Some([4., 6.]));
     assert_eq!(a.value.get(), 1);
@@ -282,6 +283,14 @@ fn measured_cells_map_transformed_content_coordinates_and_instances_are_independ
     assert!((v.layout.bounds(id).unwrap().width - r.width - 15.).abs() < 0.001);
     assert_eq!(b.value.get(), 0);
     assert_eq!(v.layout.bounds(other).unwrap().width, old_width);
+    // A custom measurement revision can change without input or DOM edits.
+    let measures = a.measures.get();
+    v.refresh().unwrap();
+    assert_eq!(a.measures.get(), measures);
+    a.value.set(2);
+    v.refresh().unwrap();
+    assert!(a.measures.get() > measures);
+    assert!((v.layout.bounds(id).unwrap().width - r.width - 30.).abs() < 0.001);
     assert!(v.document.unmount(id));
     v.refresh().unwrap();
     assert_eq!(a.alive.get(), 0);

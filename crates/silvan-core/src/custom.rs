@@ -31,6 +31,12 @@ pub trait CustomElement: 'static {
     }
     fn paint(&self, size: [f32; 2], commands: &mut Vec<PaintCommand>);
     fn pointer(&self, _pointer: Pointer, _phase: PointerPhase, _position: [f32; 2]) {}
+    /// Allow the desktop host to keep just the latest mouse position between
+    /// redraws during primary capture. Opt in for absolute-position drags.
+    /// Leave this off for freehand drawing or other path-dependent gestures.
+    fn coalesce_mouse_moves(&self) -> bool {
+        false
+    }
     /// Interactive leaves expose the same activation to keyboard, pointer and accessibility.
     fn interactive(&self) -> bool {
         false

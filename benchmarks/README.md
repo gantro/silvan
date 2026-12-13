@@ -45,6 +45,31 @@ The [CPU workload](editor/long_notes.rs) measures `InputView::handle` with a foc
 
 Look at the maximum number of paragraphs shaped and reflowed as well as the timing. A single-line edit should touch only its paragraph. Moving the caret in this workload should reuse the layout.
 
+## Gantt drag
+
+Run the [drag profile](../tests/gantt.rs) alone because the work counters are process-wide. The debug profile matches the default example command.
+
+```sh
+cargo test --locked -p silvan --features devtools --test gantt drag_profile -- --ignored --nocapture
+```
+
+The probe mounts one task at 940 × 556 logical pixels and warms the view with a press and two moves. It then moves the pointer 120 px right and back in 1 px steps. Each sample includes input dispatch and building the display list. The assertion covers style work across 24 date changes. GPU rendering and native presentation are outside the measurement.
+
+On 13 December 2026, the Windows 11 build 26300 machine with a Ryzen 5 5600X and Rust 1.100.1 ran this CPU workload at 1× with the continuous bar preview. With the original custom-element style handling, 240 moves restyled 18,240 nodes and took 6.29 ms per move at the median. Checking measurement revisions separately reduced those figures to 24 nodes and 2.62 ms. Both runs made 24 layout passes. These local timings are diagnostic. Only the work count is checked.
+
+### Sustained native input
+
+The CPU probe cannot detect redraw starvation. For the native check on the same machine, a temporary Windows harness sent 480 mouse positions to its own Gantt window at 2 ms intervals, independently of presentation. The debug build used Vulkan on a GeForce RTX 4060 at 1.5×, 1410 × 834 physical pixels, with the first frame and press already presented. The harness kept the system cursor stationary and suppressed the resulting artificial window-leave messages in both runs.
+
+| Delivery during the 960 ms sweep | Presentations during capture, including the press | Release to final presentation |
+|---|---:|---:|
+| Every position, with a no-op capture listener | 1 | About 990 ms |
+| Latest position before redraw | 63 | About 32 ms |
+
+Both runs moved the seven-day task by 32 days. The [scheduler test](../crates/silvan-winit/src/scheduler.rs) checks that a pending redraw uses the latest position. The [Gantt tests](../tests/gantt.rs) cover capture, listeners, cancellation and snapping. For manual verification, drag back and forth without pausing. Check that the bar follows the mouse through the sweep and stops on a whole day at release.
+
+The [two-window probe](desktop_probe.rs) also queues a burst of 480 positions on the first window after both windows settle. On the same Vulkan setup only that window presented again. The probe recorded zero idle submissions.
+
 ## Reading the results
 
 - **Cold and warm frames.** The first frame includes device creation, pipeline setup and resource uploads. Repeating a frame reuses renderer caches. A target resize may require new output and readback buffers.

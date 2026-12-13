@@ -7,10 +7,9 @@ impl LayoutTree<'_> {
         doc: &Document,
         inputs: &StyleInputs,
     ) -> Result<bool, String> {
-        // Leave the cache empty on errors. Custom revisions, shared font metrics
-        // and option fallback text can change independently of selector inputs.
+        // Leave the cache empty on errors. Shared font metrics and option
+        // fallback text can change independently of selector inputs.
         if let Some(old) = self.style_inputs.take()
-            && doc.custom.is_empty()
             && let Some(roots) = self.dirty_roots(doc, old, inputs)
         {
             if roots.is_empty() {
@@ -55,11 +54,10 @@ impl LayoutTree<'_> {
             }
         }
         self.refresh_styles(doc, inputs.root, inputs.env)?;
-        Ok(doc.custom.is_empty()
-            && self.nodes.iter().all(|(&id, n)| {
-                !n.style.depends_on_font_metrics
-                    && doc.node(id).and_then(crate::Node::tag) != Some("select")
-            }))
+        Ok(self.nodes.iter().all(|(&id, n)| {
+            !n.style.depends_on_font_metrics
+                && doc.node(id).and_then(crate::Node::tag) != Some("select")
+        }))
     }
 
     // None requests full reconciliation, including stale node removal.

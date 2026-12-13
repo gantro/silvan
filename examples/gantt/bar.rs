@@ -2,7 +2,7 @@ use super::schedule::{DAYS, Dates, Drag, Record, Schedule, iso};
 use silvan::{
     Color, CustomElement, MeasureConstraints, PaintCommand, Pointer, PointerPhase, Rect, View, html,
 };
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 const DAY: f32 = 10.;
 pub const WIDTH: f32 = DAY * DAYS as f32;
@@ -19,13 +19,15 @@ pub fn cell(plan: Rc<Schedule>, id: u64, record: Rc<Record>) -> View {
             let status = if task.done { "complete" } else { "open" };
             format!("{}, {} to {}, {status}", task.name, iso(task.dates.start), iso(task.dates.finish))
         }}/>
-    }.with_custom_element(Bar { plan, id, record })
+    }.with_custom_element(Bar { plan, id, record, offset: Cell::new(0.) })
 }
 
 struct Bar {
     plan: Rc<Schedule>,
     id: u64,
     record: Rc<Record>,
+    // Only the painted bar needs fractional pixels. Labels follow whole days.
+    offset: Cell<f32>,
 }
 
 fn extent(dates: Dates) -> (f32, f32) {
@@ -59,8 +61,11 @@ impl CustomElement for Bar {
             }
             fill(x, 0., 1., height, [55, 81, 109, 36]);
         }
-        let task = self.record.shown();
-        let (x, w) = extent(task.dates);
+        let task = self.record.task.get();
+        let (mut x, w) = extent(task.dates);
+        if self.record.drag.get().is_some() {
+            x = (x + self.offset.get()).clamp(0., WIDTH - w);
+        }
         let color = if task.done {
             [36, 133, 105, 255]
         } else {
@@ -78,6 +83,11 @@ impl CustomElement for Bar {
         }
     }
 
+    // Every position is measured from the press, so skipped samples cannot drift.
+    fn coalesce_mouse_moves(&self) -> bool {
+        true
+    }
+
     fn pointer(&self, pointer: Pointer, phase: PointerPhase, [x, y]: [f32; 2]) {
         // Leave touch drags to the table's scrolling gesture.
         if pointer != Pointer::Mouse {
@@ -89,6 +99,7 @@ impl CustomElement for Bar {
                 let dates = self.record.task.get().dates;
                 let (left, width) = extent(dates);
                 if (left..left + width).contains(&x) && (TOP..TOP + HEIGHT).contains(&y) {
+                    self.offset.set(0.);
                     drag.set(Some(Drag {
                         origin: x,
                         original: dates,
@@ -97,14 +108,17 @@ impl CustomElement for Bar {
                 }
             }
             PointerPhase::Move | PointerPhase::Up => {
-                let Some(mut d) = drag.get() else { return };
-                let days = ((x - d.origin) / DAY).round() as i32;
-                d.preview = d.original.shifted(days);
+                let Some(d) = drag.get() else { return };
+                let offset = x - d.origin;
+                let preview = d.original.shifted((offset / DAY).round() as i32);
                 if phase == PointerPhase::Up {
                     drag.set(None);
-                    self.plan.move_to(self.id, d.preview);
+                    self.plan.move_to(self.id, preview);
                 } else {
-                    drag.set(Some(d));
+                    self.offset.set(offset);
+                    if preview != d.preview {
+                        drag.set(Some(Drag { preview, ..d }));
+                    }
                 }
             }
             PointerPhase::Cancel => drag.set(None),

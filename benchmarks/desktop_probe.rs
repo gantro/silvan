@@ -143,6 +143,14 @@ impl ApplicationHandler for Probe {
         };
         match event {
             WindowEvent::RedrawRequested => {
+                if let Some((position, _)) = p.frames.take_move() {
+                    assert_eq!(position, [480., 30.]);
+                    if let Err(err) = p.gpu.set_scene(&scene(Color([45, 65, 85, 255]))) {
+                        self.error = Some(err);
+                        e.exit();
+                        return;
+                    }
+                }
                 p.frames.redraw_received();
                 let size = p.window.inner_size();
                 match p.gpu.draw(size.into(), p.window.scale_factor() as f32, || {
@@ -201,15 +209,12 @@ impl ApplicationHandler for Probe {
             false
         };
         if settled {
-            if let Err(err) = self.panes[0]
-                .gpu
-                .set_scene(&scene(Color([45, 65, 85, 255])))
-            {
-                self.error = Some(err);
-                e.exit();
-                return;
+            // One burst must produce one presentation on the first window only.
+            let p = &mut self.panes[0];
+            let scale = p.window.scale_factor();
+            for x in 1..=480 {
+                p.frames.queue_move([f64::from(x), 30.], scale);
             }
-            self.panes[0].frames.invalidate();
             self.invalidated = true;
             self.quiet = Some((None, [counts[0] + 1, counts[1]]));
         } else if let Some((since, expected)) = self.quiet

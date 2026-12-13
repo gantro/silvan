@@ -173,6 +173,20 @@ impl<'a> DesktopInput<'a> {
         self.ime_focus = None;
         self.synchronize(window);
     }
+
+    pub fn mouse_move(&mut self, position: [f64; 2], scale: f64) -> Result<WindowAction, String> {
+        self.cursor = Some(position);
+        let changed = self.view.handle_with_modifiers(
+            InputEvent::Pointer {
+                pointer: Pointer::Mouse,
+                phase: PointerPhase::Move,
+                position: position.map(|p| (p / scale) as f32),
+            },
+            input_modifiers(self.modifiers),
+        )?;
+        self.after_input(changed)
+    }
+
     pub fn dispatch(
         &mut self,
         window: &Window,
@@ -204,12 +218,7 @@ impl<'a> DesktopInput<'a> {
                 InputEvent::Resize(logical([s.width.into(), s.height.into()]))
             }
             WindowEvent::CursorMoved { position, .. } => {
-                self.cursor = Some([position.x, position.y]);
-                InputEvent::Pointer {
-                    pointer: Pointer::Mouse,
-                    phase: PointerPhase::Move,
-                    position: logical([position.x, position.y]),
-                }
+                return self.mouse_move([position.x, position.y], scale);
             }
             WindowEvent::CursorLeft { .. } => {
                 self.cursor = None;

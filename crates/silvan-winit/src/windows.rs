@@ -206,6 +206,15 @@ impl<M: Send + 'static> Pane<'_, M> {
             }
         }
     }
+    fn flush_move(&mut self) -> Result<(), RenderError> {
+        if let Some((position, scale)) = self.frames.take_move()
+            && let Content::Input(input, _) = &mut self.content
+        {
+            let action = input.mouse_move(position, scale)?;
+            self.apply(action)?;
+        }
+        Ok(())
+    }
     fn apply(&mut self, action: WindowAction) -> Result<bool, RenderError> {
         match action {
             WindowAction::Keep => return Ok(true),
@@ -574,11 +583,24 @@ impl<M: Send + 'static> Desktop<'_, M> {
         event: &WindowEvent,
     ) -> Result<bool, RenderError> {
         let p = &mut self.panes[i];
-        let w = p.native.as_ref().unwrap();
         #[cfg(feature = "accessibility")]
         if let Some(a) = &mut p.adapter {
-            a.process_event(w, event);
+            a.process_event(p.native.as_ref().unwrap(), event);
         }
+        // Draining a high-rate mouse queue must stay cheaper than producing a
+        // frame. Deliver the last move before the next redraw or ordered event.
+        if let WindowEvent::CursorMoved { position, .. } = event
+            && let Content::Input(input, _) = &p.content
+            && input.view.can_coalesce_mouse_moves()
+        {
+            p.frames.queue_move(
+                [position.x, position.y],
+                p.native.as_ref().unwrap().scale_factor(),
+            );
+            return Ok(true);
+        }
+        p.flush_move()?;
+        let w = p.native.as_ref().unwrap();
         if matches!(event, WindowEvent::CloseRequested)
             && let Some(request) = &mut p.close_request
         {
@@ -620,6 +642,7 @@ impl<M: Send + 'static> Desktop<'_, M> {
     }
     fn command(&mut self, i: usize, c: Command<M>) -> Result<bool, RenderError> {
         let p = &mut self.panes[i];
+        p.flush_move()?;
         match c {
             Command::Pick(dialog, suggested) => {
                 if p.picking {
@@ -689,6 +712,7 @@ impl<M: Send + 'static> Desktop<'_, M> {
         event: accesskit_winit::WindowEvent,
     ) -> Result<bool, RenderError> {
         let p = &mut self.panes[i];
+        p.flush_move()?;
         let Content::Input(input, _) = &mut p.content else {
             return Ok(true);
         };
@@ -742,6 +766,7 @@ impl<M: Send + 'static> ApplicationHandler<Event<M>> for Desktop<'_, M> {
             Event::SystemTheme(theme) => {
                 self.desktop_theme = theme;
                 self.each_pane(e, |p| {
+                    p.flush_move()?;
                     let Some(window) = &p.native else {
                         return Ok(true);
                     };

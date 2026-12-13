@@ -127,6 +127,127 @@ fn drag_preview(v: &mut InputView<'_>) -> [f32; 2] {
     p(30.)
 }
 
+#[cfg(feature = "devtools")]
+#[test]
+#[ignore = "process-wide counters, run this profile alone"]
+fn drag_profile() {
+    use silvan_schema::profile::Counter::{LayoutPasses, NodesRestyled};
+    let (mut v, _) = mount();
+    let r = v.layout.bounds(id(&v, "bar-1")).unwrap();
+    let p = |dx| [r.x + 25. + dx, r.y + r.height / 2.];
+    pointer(&mut v, Down, p(0.));
+    // Warm the view, then move one pixel per event out and back.
+    pointer(&mut v, Move, p(1.));
+    pointer(&mut v, Move, p(0.));
+    let before = NodesRestyled.read();
+    let layouts = LayoutPasses.read();
+    let mut samples = [0u128; 240];
+    for (time, dx) in samples.iter_mut().zip((1..=120).chain((0..120).rev())) {
+        let now = std::time::Instant::now();
+        pointer(&mut v, Move, p(dx as f32));
+        std::hint::black_box(v.scene(silvan::Color([255; 4])));
+        *time = now.elapsed().as_micros();
+    }
+    samples.sort();
+    let restyled = NodesRestyled.read() - before;
+    eprintln!(
+        "240 moves and scenes, median {} us, p95 {} us, {} nodes restyled, {} layout passes",
+        samples[120],
+        samples[227],
+        restyled,
+        LayoutPasses.read() - layouts
+    );
+    pointer(&mut v, Up, p(0.));
+    // Only a change to the rounded date should invalidate the label.
+    assert!(restyled <= 24, "restyled {restyled} nodes");
+}
+
+fn painted_bar(v: &InputView<'_>) -> silvan::Rect {
+    use silvan::{Color, PaintCommand, Rect};
+    fn find(commands: &[PaintCommand]) -> Option<Rect> {
+        commands.iter().find_map(|command| match command {
+            PaintCommand::FillRect(rect, Color([59, 85, 191, 255])) => Some(*rect),
+            PaintCommand::Group(_, children) => find(children),
+            _ => None,
+        })
+    }
+    find(&v.scene(Color([255; 4])).commands).expect("timeline bar")
+}
+
+#[test]
+fn only_the_captured_mouse_drag_without_move_listeners_can_coalesce() {
+    let (mut v, _) = mount();
+    let r = v.layout.bounds(id(&v, "bar-1")).unwrap();
+    let p = [r.x + 25., r.y + r.height / 2.];
+    assert!(!v.can_coalesce_mouse_moves());
+    pointer(&mut v, Down, p);
+    assert!(v.can_coalesce_mouse_moves());
+    pointer(&mut v, Up, p);
+    assert!(!v.can_coalesce_mouse_moves());
+    for phase in [Down, Cancel] {
+        v.handle(InputEvent::Pointer {
+            pointer: Pointer::Touch(1),
+            phase,
+            position: p,
+        })
+        .unwrap();
+        assert!(!v.can_coalesce_mouse_moves());
+    }
+
+    let samples = std::rc::Rc::new(std::cell::Cell::new(0));
+    let received = samples.clone();
+    v.document.listen(v.root, "pointermove", true, move |_| {
+        received.set(received.get() + 1)
+    });
+    pointer(&mut v, Down, p);
+    assert_eq!(v.captured(), Some(id(&v, "bar-1")));
+    assert!(!v.can_coalesce_mouse_moves());
+    for dx in 1..=30 {
+        pointer(&mut v, Move, [p[0] + dx as f32, p[1]]);
+    }
+    assert_eq!(samples.get(), 30);
+    pointer(&mut v, Up, [p[0] + 30., p[1]]);
+    assert_eq!(label(&v), MOVED);
+}
+
+#[test]
+fn drag_tracks_the_press_continuously_then_snaps_on_release() {
+    let (mut v, _) = mount();
+    let r = v.layout.bounds(id(&v, "bar-1")).unwrap();
+    let p = |dx| [r.x + 23.5 + dx, r.y + r.height / 2.];
+    let original = painted_bar(&v);
+    assert_eq!(original.x, 10.);
+    pointer(&mut v, Down, p(0.));
+    for dx in [1., 2.5, 4., 6., 9., 12., 8., -3.5, 7.] {
+        assert!(
+            v.handle(InputEvent::Pointer {
+                pointer: Pointer::Mouse,
+                phase: Move,
+                position: p(dx),
+            })
+            .unwrap(),
+            "a paint-only move must request a frame"
+        );
+        let bar = painted_bar(&v);
+        assert_eq!(bar.x, original.x + dx);
+        assert_eq!(bar.width, original.width);
+        assert_eq!(value(&v, "start"), "2026-06-02");
+        assert!(undo_disabled(&v));
+        let preview = if dx < 5. {
+            ORIGINAL
+        } else {
+            "Draft the outline, 2026-06-03 to 2026-06-09, open"
+        };
+        assert_eq!(label(&v), preview);
+    }
+    pointer(&mut v, Up, p(7.));
+    assert_eq!(painted_bar(&v).x, 20.);
+    assert_eq!(value(&v, "start"), "2026-06-03");
+    click(&mut v, "undo");
+    assert_eq!(painted_bar(&v), original);
+    assert!(undo_disabled(&v));
+}
+
 #[test]
 fn one_drag_commits_once_and_the_keyboard_can_make_the_same_move() {
     let (mut v, table) = mount();
@@ -151,8 +272,12 @@ fn one_drag_commits_once_and_the_keyboard_can_make_the_same_move() {
 #[test]
 fn cancel_or_escape_discards_the_preview_and_ignores_late_release() {
     let (mut v, _) = mount();
+    let original = painted_bar(&v);
     for how in ["Escape", "cancel", "blur"] {
-        let end = drag_preview(&mut v);
+        let mut end = drag_preview(&mut v);
+        end[0] += 2.5;
+        pointer(&mut v, Move, end);
+        assert_eq!(painted_bar(&v).x, original.x + 32.5);
         match how {
             "Escape" => key(&mut v, "Escape", false, false),
             "cancel" => pointer(&mut v, Cancel, end),
@@ -161,6 +286,7 @@ fn cancel_or_escape_discards_the_preview_and_ignores_late_release() {
             }
         }
         assert_eq!(label(&v), ORIGINAL, "{how}");
+        assert_eq!(painted_bar(&v), original, "{how}");
         pointer(&mut v, Up, end);
         assert_eq!(label(&v), ORIGINAL);
         assert!(undo_disabled(&v));
@@ -180,12 +306,16 @@ fn blank_space_and_sub_day_drags_do_not_edit_and_bounds_preserve_duration() {
         assert_eq!(label(&v), ORIGINAL);
     }
     pointer(&mut v, Down, p(20.));
+    pointer(&mut v, Move, p(-10.));
+    assert_eq!(painted_bar(&v).x, 0.);
     pointer(&mut v, Up, p(-10.));
     assert_eq!(
         label(&v),
         "Draft the outline, 2026-06-01 to 2026-06-07, open"
     );
     pointer(&mut v, Down, p(5.));
+    pointer(&mut v, Move, p(610.));
+    assert_eq!(painted_bar(&v).x, 540.);
     pointer(&mut v, Up, p(610.));
     assert_eq!(
         label(&v),
@@ -266,12 +396,15 @@ fn paints_ten_logical_pixels_per_day() -> silvan::Result<()> {
     let (mut v, _) = mount();
     let r = v.layout.bounds(id(&v, "bar-1")).unwrap();
     let mut gpu = OffscreenRenderer::new(&v.scene(Color([255; 4])))?;
-    for left in [10, 40] {
-        if left == 40 {
-            let end = drag_preview(&mut v);
-            pointer(&mut v, Up, end);
-            gpu.set_scene(&v.scene(Color([255; 4])))?;
-        }
+    let p = |dx| [r.x + 25. + dx, r.y + r.height / 2.];
+    for (phase, dx, left) in [
+        (Down, 0., 10),
+        (Move, 4., 14),
+        (Move, 28., 38),
+        (Up, 28., 40),
+    ] {
+        pointer(&mut v, phase, p(dx));
+        gpu.set_scene(&v.scene(Color([255; 4])))?;
         for scale in [1, 2] {
             let (w, h) = (940 * scale, 556 * scale);
             let pixels = gpu.render(w, h, scale as f32)?;

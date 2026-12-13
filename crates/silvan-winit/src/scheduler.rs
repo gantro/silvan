@@ -5,6 +5,8 @@ pub(crate) struct FrameScheduler {
     dirty: bool,
     requested: bool,
     retry_at: Option<Instant>,
+    // Physical cursor position and the scale when that sample arrived.
+    pending_move: Option<([f64; 2], f64)>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -17,6 +19,15 @@ pub(crate) enum Wake {
 impl FrameScheduler {
     pub fn invalidate(&mut self) {
         self.dirty = true;
+    }
+
+    pub fn queue_move(&mut self, position: [f64; 2], scale: f64) {
+        self.pending_move = Some((position, scale));
+        self.invalidate();
+    }
+
+    pub fn take_move(&mut self) -> Option<([f64; 2], f64)> {
+        self.pending_move.take()
     }
 
     pub fn redraw_received(&mut self) {
@@ -62,6 +73,27 @@ mod tests {
         assert_eq!(frames.next(true, now), Wake::Wait);
         frames.redraw_received();
         assert_eq!(frames.next(true, now), Wake::Wait);
+    }
+
+    #[test]
+    fn drag_bursts_replace_pending_positions_without_losing_the_redraw() {
+        let now = Instant::now();
+        let mut frames = FrameScheduler::default();
+        frames.queue_move([0., 20.], 1.);
+        assert_eq!(frames.next(true, now), Wake::Request);
+        for x in 1..=480 {
+            frames.queue_move([f64::from(x), 30.], 1.5);
+            assert_eq!(frames.next(true, now), Wake::Wait);
+        }
+        assert_eq!(frames.take_move(), Some(([480., 30.], 1.5)));
+        assert_eq!(frames.take_move(), None);
+        frames.redraw_received();
+        assert_eq!(frames.next(true, now), Wake::Wait);
+
+        // A release can consume the move before the redraw request.
+        frames.queue_move([490., 30.], 1.5);
+        assert_eq!(frames.take_move(), Some(([490., 30.], 1.5)));
+        assert_eq!(frames.next(true, now), Wake::Request);
     }
 
     #[test]

@@ -83,6 +83,21 @@ impl InputView<'_> {
             .dispatch_at(id, kind, EventData::Pointer { pointer, position }, context)
     }
 
+    /// Whether a host can combine consecutive captured mouse moves. A
+    /// pointermove listener anywhere on the dispatch path needs every event.
+    /// Direct calls to [Self::handle] always deliver the supplied events.
+    pub fn can_coalesce_mouse_moves(&self) -> bool {
+        self.capture.is_some_and(|c| {
+            c.pointer == Pointer::Mouse
+                && self
+                    .document
+                    .custom
+                    .get(&c.target)
+                    .is_some_and(|element| element.coalesce_mouse_moves())
+                && !self.document.listens_on_path(c.target, "pointermove")
+        })
+    }
+
     /// True for a button whose press the view accepted and has yet to release or cancel.
     pub fn mouse_button_held(&self, button: MouseButton) -> bool {
         self.buttons[button as usize]
