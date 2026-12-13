@@ -11,6 +11,7 @@ mod selection;
 pub(crate) use selection::draw_text;
 mod shadows;
 mod stacking;
+mod tables;
 use crate::{
     Cascade, ComputedStyle, Document, Interaction,
     box_style::box_style,
@@ -154,6 +155,7 @@ pub struct LayoutTree<'a> {
     canvas: tf::NodeId,
     fixed_children: HashMap<tf::NodeId, Vec<tf::NodeId>>,
     fixed_keys: HashSet<tf::NodeId>,
+    pinned_rows: HashMap<NodeId, tables::PinnedRow>,
     project_fixed: bool,
     images: HashMap<String, Arc<Image>>,
     icons: HashMap<String, Outline>,
@@ -193,6 +195,7 @@ impl<'a> LayoutTree<'a> {
             canvas,
             fixed_children: Default::default(),
             fixed_keys: Default::default(),
+            pinned_rows: Default::default(),
             project_fixed: false,
             images: HashMap::new(),
             icons: HashMap::new(),
@@ -322,8 +325,13 @@ impl<'a> LayoutTree<'a> {
                 .find(|a| matches!(tree.nodes[a].style.get(&P::Transform), Some(Value::List(_))))
         };
         let mut parent = scroll_parent(self, id);
+        let mut child = id;
+        let mut pin = None;
         let mut changed = false;
         while let Some(p) = parent {
+            if let Some(&row) = self.pinned_rows.get(&p) {
+                pin = Some((row, row.first == child));
+            }
             if self.nodes[&p].limit != [0.; 2]
                 && let Some(container) = self.first_box(p)
                 && let Some(port) = container.overflow
@@ -334,7 +342,12 @@ impl<'a> LayoutTree<'a> {
                     geometry::mapped(r, container.space.world.inverse() * b.space.world)
                 }))
             {
-                let area = port.rect;
+                let mut area = port.rect;
+                let track = pin.filter(|(row, _)| row.table == p);
+                if let Some((row, false)) = track {
+                    area.x += row.width;
+                    area.width = (area.width - row.width).max(0.);
+                }
                 let pad = |side, basis| {
                     self.nodes[&p]
                         .style
@@ -384,6 +397,13 @@ impl<'a> LayoutTree<'a> {
                         ],
                     ),
                 ];
+                // A pinned cell is already horizontally revealed. A wide
+                // timeline covering the free area need not jump to either end.
+                if let Some((_, first)) = track
+                    && (first || (rect.x <= area.x && rect.x + rect.width >= area.x + area.width))
+                {
+                    d[0] = 0.;
+                }
                 if self.consume(p, &mut d) {
                     changed = true;
                     self.place();
@@ -392,6 +412,7 @@ impl<'a> LayoutTree<'a> {
             if self.modal == Some(p) || self.popup.is_some_and(|popup| popup.panel == p) {
                 break;
             }
+            child = p;
             parent = scroll_parent(self, p);
         }
         changed
@@ -559,6 +580,7 @@ impl<'a> LayoutTree<'a> {
         #[cfg(any(feature = "animations", feature = "canvas"))]
         self.timeline.finish_update();
         self.project(doc, root)?;
+        self.update_pinned_rows(doc);
         if cacheable {
             self.style_inputs = Some(inputs);
         }
@@ -701,6 +723,17 @@ impl<'a> LayoutTree<'a> {
         } else {
             self.scrollbar_width
         };
+        // The table owns horizontal scrolling. Reserve a classic vertical
+        // scrollbar outside the fixed tracks so the body cannot scroll a
+        // gutter's width independently of its header.
+        if geometry.scrollbar_width > 0.
+            && dom.tag() == Some("tbody")
+            && parent.is_some_and(|id| doc.tables.contains_key(&id))
+            && let Some(width) = style.get(&P::MinWidth)
+        {
+            geometry.min_size.width =
+                tf::length(width.resolve_length(0.) + geometry.scrollbar_width);
+        }
         for (i, axis) in [&mut geometry.overflow.x, &mut geometry.overflow.y]
             .into_iter()
             .enumerate()
@@ -1430,7 +1463,17 @@ impl<'a> LayoutTree<'a> {
                 Item::Box(c)
                     if self.modal != Some(c) && !self.popup.is_some_and(|p| p.panel == c) =>
                 {
-                    self.place_node(c, origin, containing, &inside, out)
+                    if let Some(pin) = self.pinned_rows.get(&id) {
+                        let first = c == pin.first;
+                        let mut cell_origin = origin;
+                        if first {
+                            cell_origin[0] += self.nodes[&pin.table].offset[0];
+                        }
+                        let clip = self.column_clip(&out[index], first);
+                        self.place_node(c, cell_origin, containing, &inside.clipped(clip), out)
+                    } else {
+                        self.place_node(c, origin, containing, &inside, out)
+                    }
                 }
                 Item::Box(_) => {}
                 Item::Flow(key) => self.place_paragraph(id, key, origin, &inside, out),
@@ -1644,6 +1687,9 @@ impl<'a> LayoutTree<'a> {
                             opacity: self.opacity(p.id),
                         },
                         stacking::Scope::Clip => CanvasGroup::Clip(p.overflow.unwrap().clip()),
+                        stacking::Scope::Column(first) => {
+                            CanvasGroup::Clip(self.column_clip(p, first).clip())
+                        }
                     };
                     layers.push((commands.len(), group));
                     continue;

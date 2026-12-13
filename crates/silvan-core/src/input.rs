@@ -504,7 +504,7 @@ impl<'a> InputView<'a> {
             if self.state.hovered.is_some_and(|id| !self.eligible(id)) {
                 self.state.hovered = None;
             }
-            if self.state == before {
+            if self.state == before && !self.publish_table_viewports() {
                 break;
             }
         }

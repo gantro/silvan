@@ -13,6 +13,7 @@ pub(super) enum Scope {
     Transform,
     Opacity,
     Clip,
+    Column(bool),
 }
 pub(super) enum Step {
     Open(usize, Scope),
@@ -169,6 +170,12 @@ impl Order {
             }
             for &j in path.iter().rev() {
                 let p = &boxes[j];
+                if let Some(parent) = parents[j]
+                    && let Some(row) = tree.pinned_rows.get(&boxes[parent].id)
+                    && !omit.contains(&parent)
+                {
+                    desired.push((parent, Scope::Column(row.first == p.id)));
+                }
                 if p.local != Affine::IDENTITY {
                     desired.push((j, Scope::Transform));
                 }

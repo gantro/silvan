@@ -12,7 +12,7 @@ mod cascade;
 mod custom;
 pub use custom::{CustomElement, MeasureConstraints, MeasureSpace};
 mod table;
-pub use table::{TablePosition, VirtualTable};
+pub use table::{TablePosition, TableViewport, VirtualTable};
 mod document;
 mod events;
 mod input;

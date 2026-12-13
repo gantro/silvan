@@ -9,6 +9,9 @@ use std::{
     rc::Rc,
 };
 
+#[path = "virtual_table/editable.rs"]
+mod editable;
+
 fn app() -> App<'static> {
     App::new().size(240, 96).font(
         Font::from_bytes(

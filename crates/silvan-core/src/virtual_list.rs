@@ -1,6 +1,6 @@
 //! Fixed-height, index-keyed rows. Only the two spacers represent offscreen items.
 use crate::{Signal, signal};
-use std::ops::Range;
+use std::{cell::Cell, ops::Range};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct RowWindow {
@@ -10,7 +10,7 @@ pub struct RowWindow {
 }
 
 pub struct VirtualList {
-    count: usize,
+    count: Cell<usize>,
     row_height: f32,
     overscan: usize,
     window: Signal<RowWindow>,
@@ -22,7 +22,7 @@ impl VirtualList {
             return Err("virtual rows require a positive finite height and finite total extent");
         }
         Ok(Self {
-            count,
+            count: Cell::new(count),
             row_height,
             overscan,
             window: signal(RowWindow {
@@ -35,27 +35,28 @@ impl VirtualList {
     pub fn window(&self) -> Signal<RowWindow> {
         self.window.clone()
     }
-    pub(crate) fn set_count(&mut self, count: usize) -> Result<(), &'static str> {
+    pub(crate) fn set_count(&self, count: usize) -> Result<(), &'static str> {
         if !(count as f32 * self.row_height).is_finite() {
             return Err("list exceeds layout coordinate range");
         }
-        self.count = count;
+        self.count.set(count);
         Ok(())
     }
     pub(crate) fn place(&self, offset: f32, height: f32) -> bool {
+        let count = self.count.get();
         let h = f64::from(self.row_height);
         let height = f64::from(height.max(0.));
-        let offset = f64::from(offset).clamp(0., (self.count as f64 * h - height).max(0.));
+        let offset = f64::from(offset).clamp(0., (count as f64 * h - height).max(0.));
         let rows = if height == 0. {
             0..0
         } else {
             let first = ((offset / h).floor() as usize).saturating_sub(self.overscan);
             let end = (((offset + height) / h).ceil() as usize).saturating_add(self.overscan);
-            first.min(self.count)..end.min(self.count)
+            first.min(count)..end.min(count)
         };
         let window = RowWindow {
             before: rows.start as f32 * self.row_height,
-            after: (self.count - rows.end) as f32 * self.row_height,
+            after: (count - rows.end) as f32 * self.row_height,
             rows,
         };
         if self.window.get() == window {

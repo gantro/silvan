@@ -21,6 +21,10 @@ impl TableColumn {
 /// Keep edits in application state keyed by that ID. The cell factory runs again
 /// when a row returns to the viewport. Give the table a definite containing height.
 /// The comparator receives a zero-based column followed by the two record keys.
+/// Use [VirtualTable::replace_keys] for inserts and filtering. Read
+/// [VirtualTable::viewport] in a binding to align an overlay with scrolling
+/// rows. All tracks scroll unless [VirtualTable::set_first_column_pinned]
+/// is enabled.
 pub fn virtual_table(
     label: impl Into<String>,
     keys: Vec<u64>,

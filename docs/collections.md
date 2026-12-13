@@ -4,7 +4,7 @@ Use the `macros` feature to display large collections without mounting every row
 
 ## Validate record IDs before importing
 
-An `html!` loop such as `for id in rows.get() { ... }` requires unique keys. Duplicate keys panic when Silvan reconciles the children during mounting or a later flush. The `virtual_table` builder checks its initial keys and returns `Err` on duplicates. Handle that error before replacing a mounted view.
+An `html!` loop such as `for id in rows.get() { ... }` requires unique keys. Duplicate keys panic when Silvan reconciles the children during mounting or a later flush. The `virtual_table` builder and `VirtualTable::replace_keys` both return `Err` on duplicates.
 
 For a keyed loop, validate the entire incoming batch before publishing it. This example replaces the order of task IDs. If a task also has imported data, stage that data alongside the IDs until validation succeeds.
 
@@ -57,3 +57,55 @@ cargo run --locked -p silvan --example note_index
 Use `virtual_table` with a label, unique `u64` keys, `TableColumn` widths, row height, overscan, a comparator and a cell factory. The comparator receives a zero-based column index and two record keys. The factory returns a `td` view for one key and column. The returned view already carries its controller. Mount the view directly and keep the returned controller to inspect or change table state.
 
 Keep edits in application state keyed by record ID. Sorting keeps visible cells mounted when possible. When a row returns after scrolling out of the mounted range, the factory builds its cells from the stored record. Use the controller to inspect the selected key, active position, current order and mounted range.
+
+### Insert, filter and restore records
+
+Pass the complete set of desired IDs to `table.replace_keys(keys)`. For example, a filter can pass the matching IDs and later restore the original IDs. Make new records available to the comparator before calling the method. An active sort applies to the new set in the same direction. Without a sort, the supplied order determines the rows.
+
+```rust
+use silvan::{InputView, VirtualTable};
+
+fn show_tasks(
+    view: &mut InputView<'_>,
+    table: &VirtualTable,
+    keys: Vec<u64>,
+) -> Result<(), String> {
+    table.replace_keys(keys)?;
+    view.refresh()
+}
+```
+
+Refresh the owning view after changing the model outside input dispatch. The refresh clamps scrolling and updates the mounted rows and accessible row count, which includes the header. A key that stays mounted keeps its cell IDs. Removing the selected record clears selection. Removing the active record moves focus within the grid to the same column's header. An empty table still supports header navigation and sorting.
+
+A duplicate ID or non-finite total height returns an error before changing the table. Application data remains the caller's responsibility. Keep the previous data available until the table accepts an import.
+
+### Align an overlay to a row
+
+Read `table.viewport()` inside a reactive binding to follow partial-row scrolling. It returns one `TableViewport` for the last settled layout. Before the first refresh it is empty.
+
+| Field | Meaning |
+|---|---|
+| `body` | Visible content rectangle in logical window pixels, excluding the header and reserved scrollbar space |
+| `offset` | Horizontal scroll of the outer table and vertical scroll of the inner body, in logical pixels |
+| `rows` | Half-open range of mounted indices in sorted order, including overscan |
+| `keys` | IDs in that same range and order |
+
+For an untransformed table with the full body in view, compute the top of a mounted task in window coordinates as follows. Clip the overlay to `body`, since a mounted row may be partially or fully outside it.
+
+```rust
+use silvan::VirtualTable;
+
+fn task_top(table: &VirtualTable, key: u64, row_height: f32) -> Option<f32> {
+    let frame = table.viewport();
+    let i = frame.keys.iter().position(|&id| id == key)?;
+    Some(frame.body.y + (frame.rows.start + i) as f32 * row_height - frame.offset[1])
+}
+```
+
+With 24 px rows and a 24 px header, the third task moves from y = 23 to y = 18 when the body scrolls from 49 to 54 px. The [overlay test](../tests/virtual_table/editable.rs) shows this update while `window().rows` and `visible_keys()` stay unchanged. Use those two methods when only membership and spacer heights matter.
+
+### Pin the name column
+
+Call `table.set_first_column_pinned(true)` before mounting or before a refresh. The first fixed track and its header stay at the left edge. Other tracks scroll behind that boundary and are clipped there for painting, hit testing and accessibility. Keyboard navigation reveals a cell in the remaining space. Pass `false` to restore the default scrolling behavior.
+
+For a custom timeline cell, set its size to fill the track, for example `width:480px;height:24px`. A `CustomElement` can otherwise use its intrinsic size. The pointer arrives in local content coordinates, so a bar starting at x = −50 receives x = 160 for a window click at x = 110. Silvan already accounts for the horizontal scroll.
