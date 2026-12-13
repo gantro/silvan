@@ -1,6 +1,6 @@
 # Silvan HTML and CSS standards support
 
-These tables describe 0.4.0-rc.2, including live form state, password protection and automatic grid columns. See the [candidate validation and platform limits](rc2-verification.md). The Word snapshot in this repository describes v0.1.0.
+These tables describe 0.4.0, including live form state, password protection and automatic grid columns. See the [release notes and platform limits](v0.4.0.md#desktop-support-and-limits). The Word snapshot in this repository describes v0.1.0.
 
 Jump to [HTML elements](#html-elements), [CSS selectors](#css-selectors), [CSS properties](#css-properties), or the [post-P2 desktop audit](#post-p2-desktop-audit).
 

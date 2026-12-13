@@ -1,6 +1,6 @@
 # Building and checking a Silvan release
 
-For 0.4.0-rc.2 see [release notes and compatibility](v0.4.0-rc.2.md), [installation](getting-started.md), [features](features.md) and [verification](rc2-verification.md). The CSS priorities below refer to the CSS roadmap.
+For 0.4.0 see [release notes and compatibility](v0.4.0.md), [installation](getting-started.md), [features](features.md) and [GitHub release](https://github.com/gantro/silvan/releases/tag/v0.4.0). The CSS priorities below refer to the CSS roadmap.
 
 P1 changes the control theme’s keyboard focus border to an outline. Custom themes can use `:focus-visible` and `outline-offset` to preserve control geometry. A transformed static container now anchors its absolute descendants, including when its transform is an explicit identity. [P1 behavior and limits](css-support.md#p1-verification-and-remaining-deviations)
 
@@ -17,33 +17,33 @@ python tools/package_release.py
 
 The packaging command reads the current workspace, including local changes. It builds the normalized Cargo archives, unpacks them into a clean workspace with local patches for the nine sibling crates, and runs their unit and documentation tests with all features. A standalone consumer depends on the archived facade and runs a compiled template. Pass `--consumer-target i686-pc-windows-msvc` on a Windows host with that target installed to build the same consumer for a second architecture. Verification checks external pins against the source lockfile and resolves relative documentation links inside the extracted kit. It also unpacks the source ZIP, checks every Cargo target there, and verifies the three font fixtures, the three SVG assets and their notices. Use `--offline` with a populated Cargo cache.
 
-The verified artifacts and their SHA-256 manifest are written under `target/dist/silvan-0.4.0-rc.2/`. The source kit contains the lockfile, test fixtures, galleries, workloads and guides. Each crate contains an MIT notice, a README and redistributable Rust sources. Embedded WGSL and the default stylesheet travel with their owning crates. The galleries use the fonts and copyright notices supplied together in the source kit. A downstream application embedding the font must distribute its OFL notice alongside its executable. Registry publishing and crate-name ownership are separate release operations.
+The verified artifacts and their SHA-256 manifest are written under `target/dist/silvan-0.4.0/`. The source kit contains the lockfile, test fixtures, galleries, workloads and guides. Each crate contains an MIT notice, a README and redistributable Rust sources. Embedded WGSL and the default stylesheet travel with their owning crates. The galleries use the fonts and copyright notices supplied together in the source kit. A downstream application embedding the font must distribute its OFL notice alongside its executable. The v0.4.0 release is GitHub-only. Registry publication is deferred until the name is reserved.
 
 To use the source kit from another project, extract it alongside the application and add the facade to the application's manifest.
 
 ```toml
 [dependencies]
-silvan = { path = "../silvan-0.4.0-rc.2/crates/silvan" }
+silvan = { path = "../silvan-0.4.0/crates/silvan" }
 ```
 
 ### Archive-only installation
 
-For a standalone project, verify each archive against `SHA256SUMS`. Extract all nine with `tar -xzf <archive>.crate` into a sibling folder named `vendor`. Each archive contains its own versioned directory. Put these sections in the application's root manifest, replacing its empty dependencies section.
+Download all nine `.crate` files and `SHA256SUMS` from the [GitHub release](https://github.com/gantro/silvan/releases/tag/v0.4.0). Create a project with `cargo new --bin archive-demo`. Verify each archive against the manifest before extraction. Extract all nine with `tar -xzf <archive>.crate` into a sibling folder named `vendor`. Each archive contains its own versioned directory. Put these sections in the application's root manifest, replacing its empty dependencies section.
 
 ```toml
 [dependencies]
-silvan = "=0.4.0-rc.2"
+silvan = "=0.4.0"
 
 [patch.crates-io]
-silvan = { path = "../vendor/silvan-0.4.0-rc.2" }
-silvan-schema = { path = "../vendor/silvan-schema-0.4.0-rc.2" }
-silvan-vector = { path = "../vendor/silvan-vector-0.4.0-rc.2" }
-silvan-text = { path = "../vendor/silvan-text-0.4.0-rc.2" }
-silvan-core = { path = "../vendor/silvan-core-0.4.0-rc.2" }
-silvan-compiler = { path = "../vendor/silvan-compiler-0.4.0-rc.2" }
-silvan-macros = { path = "../vendor/silvan-macros-0.4.0-rc.2" }
-silvan-wgpu = { path = "../vendor/silvan-wgpu-0.4.0-rc.2" }
-silvan-winit = { path = "../vendor/silvan-winit-0.4.0-rc.2" }
+silvan = { path = "../vendor/silvan-0.4.0" }
+silvan-schema = { path = "../vendor/silvan-schema-0.4.0" }
+silvan-vector = { path = "../vendor/silvan-vector-0.4.0" }
+silvan-text = { path = "../vendor/silvan-text-0.4.0" }
+silvan-core = { path = "../vendor/silvan-core-0.4.0" }
+silvan-compiler = { path = "../vendor/silvan-compiler-0.4.0" }
+silvan-macros = { path = "../vendor/silvan-macros-0.4.0" }
+silvan-wgpu = { path = "../vendor/silvan-wgpu-0.4.0" }
+silvan-winit = { path = "../vendor/silvan-winit-0.4.0" }
 ```
 
 For a font-free check, put the following in `src/main.rs` and run `cargo run`. A desktop application needs its own licensed font or the kit's font and notice.

@@ -12,7 +12,7 @@ All P0–P2 items below are accepted. **P0** blocks publication. **P1** covers r
 | --- | --- | --- |
 | [6](#6-v040-rc1) | `v0.4.0-rc.1` | **Verified.** Control behavior, editing and automatic grid sizing have regression coverage. |
 | [7](#7-v040-rc2) | `v0.4.0-rc.2` | **Verified.** Windows workflows, hosted Linux and macOS checks, documentation and clean installation. [Results](rc2-verification.md) |
-| [8](#8-v040-final) | `v0.4.0` | Verify the exact release revision and publish the tested artifacts. |
+| [8](#8-v040-final) | `v0.4.0` | Verify the final revision and publish the tested artifacts on GitHub. |
 
 ## 1. Mask passwords on screen and in accessibility output
 
@@ -124,9 +124,11 @@ The [Windows reference run](../benchmarks/results/v0.4-rc1-windows-dx12.json) pa
 
 ### Verify and publish
 
+**GitHub-only distribution.** The [release](https://github.com/gantro/silvan/releases/tag/v0.4.0) provides the [source kit](getting-started.md), nine [crate archives](release.md#archive-only-installation), a reference benchmark report and SHA-256 checksums. Publishing to crates.io is deferred until the name is reserved. It is independent of v0.4.0 acceptance.
+
 - [ ] **P0 · Final revision.** Promote the workspace, sibling dependencies and lockfile to `0.4.0`. Finalize the release notes, installation paths and known limitations. Record the exact commit used to build the distribution.
 - [ ] **P0 · Final CI and performance.** Pass the Windows, Linux, macOS and Rust 1.95 packaging jobs on that commit. Include DX12, Vulkan, OpenGL and Metal as covered by the [backend matrix](release.md#native-verification), headless pixels, accessibility, shared surfaces, both editor shutdown orders and zero idle submissions. Run the [reference benchmarks](../benchmarks/README.md) and attach the results for the same revision.
-- [ ] **P0 · Distribution.** Rebuild and verify the nine archives and source kit for the final version. For crates.io distribution, confirm ownership of every name and publish dependencies before their consumers, ending with `silvan`. Publish the release notes, tag, downloadable artifacts and SHA-256 manifest. Download the published files, verify checksums and repeat the standalone consumer test through each advertised installation route.
+- [ ] **P0 · Distribution.** Rebuild and verify the nine archives and source kit for the final version. Publish on GitHub the release notes, tag, downloadable artifacts and SHA-256 manifest. Download the published files, verify checksums and repeat the standalone consumer test through each advertised installation route.
 
 **Acceptance.** The tag, tested commit, advertised version, archives and checksums agree. Link the successful jobs, native results, benchmark report and installation check in the release record. List any open P1 or P2 follow-ups with their user impact.
 

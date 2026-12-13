@@ -21,7 +21,7 @@ Start with the default `silvan` dependency for a desktop app. Cargo combines fea
 For an offscreen text app using the [extracted kit](getting-started.md), replace the dependency line with this one.
 
 ```toml
-silvan = { path = "../silvan-0.4.0-rc.2/crates/silvan", default-features = false, features = ["headless", "macros", "raster-text"] }
+silvan = { path = "../silvan-0.4.0/crates/silvan", default-features = false, features = ["headless", "macros", "raster-text"] }
 ```
 
 Both text providers consume the same positioned glyphs. Without either, leave text out of rendered scenes. The [provider tests](../tests/text_modes.rs) cover the disabled and single-provider paths. [Resolver tests](../tests/test_workspace.py) check host, target and windowing dependencies.

@@ -2,7 +2,7 @@
 
 Silvan is a retained-mode desktop GUI toolkit for Rust 1.95 and later. The `silvan` crate exposes compiled HTML and CSS, reactive bindings, Taffy layout, native input and accessibility, a GPU canvas, and offscreen rendering.
 
-**[Install 0.4.0-rc.2 and build your first window](docs/getting-started.md)** · [Release notes and migration](docs/v0.4.0-rc.2.md) · [Feature matrix](docs/features.md) · [Verification](docs/rc2-verification.md)
+**[Install 0.4.0 and build your first window](docs/getting-started.md)** · [Release notes and migration](docs/v0.4.0.md) · [Feature matrix](docs/features.md) · [GitHub release](https://github.com/gantro/silvan/releases/tag/v0.4.0)
 
 Run a gallery from the source distribution with a desktop display and a WGPU-compatible driver.
 
@@ -28,7 +28,7 @@ With `raster-text`, embedded PNG strikes in `sbix` and `CBDT` fonts keep their o
 
 The [HTML and CSS standards comparison](docs/web-standards-support.md) lists supported elements, selectors and properties and explains where Silvan differs from the web standards.
 
-The [v0.4.0 roadmap](docs/roadmap-v0.4.0.md) tracks [candidate verification](docs/roadmap-v0.4.0.md#7-v040-rc2) and [final distribution](docs/roadmap-v0.4.0.md#8-v040-final). The [v0.3.0](docs/roadmap-v0.3.0.md) and [v0.2.0](docs/roadmap-v0.2.0.md) roadmaps record earlier milestones and verification results.
+The [v0.4.0 roadmap](docs/roadmap-v0.4.0.md) covers the [candidate checks](docs/roadmap-v0.4.0.md#7-v040-rc2) and [GitHub distribution](docs/roadmap-v0.4.0.md#8-v040-final). The [v0.3.0](docs/roadmap-v0.3.0.md) and [v0.2.0](docs/roadmap-v0.2.0.md) roadmaps record earlier milestones and verification results.
 
 See the [examples](https://github.com/gantro/silvan/tree/main/examples), [CSS support](https://github.com/gantro/silvan/blob/main/docs/css-support.md), [release guide](https://github.com/gantro/silvan/blob/main/docs/release.md) and [performance measurements](https://github.com/gantro/silvan/tree/main/benchmarks).
 
