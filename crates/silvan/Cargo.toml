@@ -186,3 +186,13 @@ required-features = ["macros", "accessibility"]
 name = "note_index"
 path = "../../examples/note_index/main.rs"
 required-features = ["desktop", "macros", "raster-text"]
+
+[[example]]
+name = "gantt"
+path = "../../examples/gantt/main.rs"
+required-features = ["desktop", "macros", "raster-text"]
+
+[[test]]
+name = "gantt"
+path = "../../tests/gantt.rs"
+required-features = ["macros", "accessibility"]

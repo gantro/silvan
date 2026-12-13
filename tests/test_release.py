@@ -32,6 +32,12 @@ class ReleaseChecks(unittest.TestCase):
             names = {p.relative_to(kit).as_posix() for p in kit.rglob("*") if p.is_file()}
             self.assertIn("docs/getting-started.md", names)
             self.assertIn("examples/dashboard/main.rs", names)
+            for file in ("main.rs", "planner.rs", "planner.css", "bar.rs", "schedule.rs"):
+                self.assertIn(f"examples/gantt/{file}", names)
+            self.assertIn("tests/gantt.rs", names)
+            for asset in ("InterVariable.ttf", "Inter-LICENSE"):
+                path = Path("assets/fonts") / asset
+                self.assertEqual((kit / path).read_bytes(), (ROOT / path).read_bytes())
             self.assertNotIn("AGENTS.md", names)
             self.assertFalse([n for n in names if "roadmap" in n or n.endswith((".docx", ".ps1"))
                               or n.startswith(("tools/", ".github/"))])

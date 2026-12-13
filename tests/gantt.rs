@@ -1,0 +1,290 @@
+#[path = "../examples/gantt/planner.rs"]
+mod planner;
+
+use PointerPhase::{Cancel, Down, Move, Up};
+use silvan::{
+    InputEvent, InputView, Modifiers, NodeId, Pointer, PointerPhase, VirtualTable, accesskit::Role,
+};
+
+fn mount() -> (InputView<'static>, VirtualTable) {
+    let (view, table) = planner::build().unwrap();
+    (planner::app().unwrap().mount(|| view).unwrap(), table)
+}
+
+fn id(v: &InputView<'_>, name: &str) -> NodeId {
+    v.document
+        .find_id(v.root, name)
+        .unwrap_or_else(|| panic!("missing {name}"))
+}
+
+fn key(v: &mut InputView<'_>, key: &str, shift: bool, shortcut: bool) {
+    v.handle(InputEvent::Key {
+        key: key.into(),
+        pressed: true,
+        repeat: false,
+        text: None,
+        modifiers: Modifiers {
+            shift,
+            shortcut,
+            ..Default::default()
+        },
+    })
+    .unwrap();
+}
+
+fn enter(v: &mut InputView<'_>, name: &str, text: &str) {
+    v.focus_node(id(v, name)).unwrap();
+    key(v, "a", false, true);
+    v.handle(InputEvent::Commit(text.into())).unwrap();
+    assert_eq!(value(v, name), text);
+}
+
+fn value<'a>(v: &'a InputView<'_>, name: &str) -> &'a str {
+    v.editor(id(v, name)).unwrap().value()
+}
+
+fn pointer(v: &mut InputView<'_>, phase: PointerPhase, position: [f32; 2]) {
+    v.handle(InputEvent::Pointer {
+        pointer: Pointer::Mouse,
+        phase,
+        position,
+    })
+    .unwrap();
+}
+
+fn click(v: &mut InputView<'_>, name: &str) {
+    let r = v.layout.bounds(id(v, name)).unwrap();
+    let p = [r.x + r.width / 2., r.y + r.height / 2.];
+    pointer(v, Down, p);
+    pointer(v, Up, p);
+}
+
+fn label<'a>(v: &'a InputView<'_>) -> &'a str {
+    v.document
+        .node(id(v, "bar-1"))
+        .unwrap()
+        .attribute("aria-label")
+        .unwrap()
+}
+
+fn error<'a>(v: &'a InputView<'_>) -> &'a str {
+    let child = v.document.node(id(v, "error")).unwrap().children()[0];
+    v.document.node(child).unwrap().text().unwrap()
+}
+
+fn undo_disabled(v: &InputView<'_>) -> bool {
+    v.document
+        .node(id(v, "undo"))
+        .unwrap()
+        .attribute("disabled")
+        .is_some()
+}
+
+const ORIGINAL: &str = "Draft the outline, 2026-06-02 to 2026-06-08, open";
+const MOVED: &str = "Draft the outline, 2026-06-05 to 2026-06-11, open";
+
+#[test]
+fn editor_validates_before_committing() {
+    let (mut v, table) = mount();
+    assert_eq!(table.row_count(), 1);
+    assert_eq!(table.selected(), Some(1));
+    assert_eq!(label(&v), ORIGINAL);
+    enter(&mut v, "name", "Review");
+    click(&mut v, "done");
+    for invalid in ["2026-06-31", "2026-07-00", "2026-08-01", "2026-6-12"] {
+        enter(&mut v, "start", invalid);
+        click(&mut v, "apply");
+        assert!(error(&v).contains("real dates"), "{}", error(&v));
+        assert!(v.layout.bounds(id(&v, "error")).unwrap().height > 0.);
+        assert_eq!(label(&v), ORIGINAL);
+        assert!(undo_disabled(&v));
+    }
+    enter(&mut v, "start", "2026-06-30");
+    click(&mut v, "apply");
+    assert!(error(&v).contains("on or after"));
+    assert_eq!(label(&v), ORIGINAL);
+    enter(&mut v, "finish", "2026-07-01");
+    click(&mut v, "apply");
+    assert_eq!(error(&v), "");
+    assert_eq!(label(&v), "Review, 2026-06-30 to 2026-07-01, complete");
+    click(&mut v, "undo");
+    assert_eq!(label(&v), ORIGINAL);
+    assert_eq!(value(&v, "start"), "2026-06-02");
+    assert!(!v.document.is_checked(id(&v, "done")));
+    assert!(undo_disabled(&v));
+}
+
+fn drag_preview(v: &mut InputView<'_>) -> [f32; 2] {
+    let r = v.layout.bounds(id(v, "bar-1")).unwrap();
+    let p = |delta| [r.x + 25. + delta, r.y + r.height * 0.5];
+    pointer(v, Down, p(0.));
+    for dx in [10., 20., 30.] {
+        pointer(v, Move, p(dx));
+    }
+    assert_eq!(label(v), MOVED);
+    assert_eq!(value(v, "start"), "2026-06-02");
+    assert!(undo_disabled(v));
+    p(30.)
+}
+
+#[test]
+fn one_drag_commits_once_and_the_keyboard_can_make_the_same_move() {
+    let (mut v, table) = mount();
+    let end = drag_preview(&mut v);
+    pointer(&mut v, Up, end);
+    assert_eq!(label(&v), MOVED);
+    assert_eq!(value(&v, "start"), "2026-06-05");
+    assert_eq!(value(&v, "finish"), "2026-06-11");
+    assert!(!undo_disabled(&v));
+    key(&mut v, "z", false, true);
+    assert_eq!(label(&v), ORIGINAL);
+    assert!(undo_disabled(&v));
+    for _ in 0..3 {
+        key(&mut v, "ArrowRight", true, false);
+    }
+    assert_eq!(label(&v), MOVED);
+    assert_eq!(table.selected(), Some(1));
+    key(&mut v, "ArrowLeft", true, false);
+    assert_eq!(value(&v, "start"), "2026-06-04");
+}
+
+#[test]
+fn cancel_or_escape_discards_the_preview_and_ignores_late_release() {
+    let (mut v, _) = mount();
+    for how in ["Escape", "cancel", "blur"] {
+        let end = drag_preview(&mut v);
+        match how {
+            "Escape" => key(&mut v, "Escape", false, false),
+            "cancel" => pointer(&mut v, Cancel, end),
+            _ => {
+                v.handle(InputEvent::WindowBlur).unwrap();
+            }
+        }
+        assert_eq!(label(&v), ORIGINAL, "{how}");
+        pointer(&mut v, Up, end);
+        assert_eq!(label(&v), ORIGINAL);
+        assert!(undo_disabled(&v));
+    }
+}
+
+#[test]
+fn blank_space_and_sub_day_drags_do_not_edit_and_bounds_preserve_duration() {
+    let (mut v, _) = mount();
+    let r = v.layout.bounds(id(&v, "bar-1")).unwrap();
+    let p = |x| [r.x + x, r.y + r.height / 2.];
+    for (start, end) in [(130., 160.), (40., 44.)] {
+        pointer(&mut v, Down, p(start));
+        pointer(&mut v, Move, p(end));
+        pointer(&mut v, Up, p(end));
+        assert!(undo_disabled(&v));
+        assert_eq!(label(&v), ORIGINAL);
+    }
+    pointer(&mut v, Down, p(20.));
+    pointer(&mut v, Up, p(-10.));
+    assert_eq!(
+        label(&v),
+        "Draft the outline, 2026-06-01 to 2026-06-07, open"
+    );
+    pointer(&mut v, Down, p(5.));
+    pointer(&mut v, Up, p(610.));
+    assert_eq!(
+        label(&v),
+        "Draft the outline, 2026-07-25 to 2026-07-31, open"
+    );
+}
+
+#[test]
+fn task_survives_add_sort_eviction_and_remount() {
+    let (mut v, table) = mount();
+    enter(&mut v, "name", "Atlas");
+    enter(&mut v, "start", "2026-07-02");
+    enter(&mut v, "finish", "2026-07-06");
+    click(&mut v, "done");
+    click(&mut v, "apply");
+    for _ in 0..16 {
+        click(&mut v, "add");
+    }
+    assert_eq!(table.row_count(), 17);
+    assert_eq!(table.selected(), Some(17));
+    click(&mut v, "undo");
+    assert_eq!(table.row_count(), 16);
+    assert_eq!(table.selected(), Some(16));
+
+    let scroll = |v: &mut InputView<'_>, dy| {
+        let body = table.viewport().body;
+        v.handle(InputEvent::Scroll {
+            position: [body.x + 30., body.y + 30.],
+            delta: [0., dy],
+        })
+        .unwrap();
+    };
+    scroll(&mut v, -2000.);
+    click(&mut v, "task-1");
+    assert_eq!(table.selected(), Some(1));
+    key(&mut v, "ArrowUp", false, false);
+    key(&mut v, "Enter", false, false);
+    assert_eq!(table.sort(), Some((0, true)));
+    assert!(table.row_index(10) < table.row_index(2));
+    key(&mut v, "ArrowDown", false, false);
+    table.sort_by_column(0).unwrap();
+    v.refresh().unwrap();
+    assert_eq!(table.row_index(1), Some(15));
+    assert_eq!(table.selected(), Some(1));
+    let mounted = id(&v, "bar-1");
+    scroll(&mut v, -2000.);
+    assert!(v.document.node(mounted).is_none());
+    assert!(!table.visible_keys().contains(&1));
+    assert_eq!(table.selected(), Some(1));
+    scroll(&mut v, 2000.);
+    assert_ne!(id(&v, "bar-1"), mounted);
+    assert_eq!(table.selected(), Some(1));
+    assert_eq!(table.active().record, Some(1));
+    assert_eq!(value(&v, "start"), "2026-07-02");
+    assert_eq!(value(&v, "finish"), "2026-07-06");
+    assert!(v.document.is_checked(id(&v, "done")));
+    let expected = "Atlas, 2026-07-02 to 2026-07-06, complete";
+    assert_eq!(label(&v), expected);
+    let tree = v.accessibility_tree(1.);
+    let (cell, bar) = tree
+        .nodes
+        .iter()
+        .find(|(_, node)| node.role() == Role::GridCell && node.label() == Some(expected))
+        .unwrap();
+    assert_eq!(bar.row_index(), Some(16));
+    let (_, row) = tree
+        .nodes
+        .iter()
+        .find(|(_, node)| node.role() == Role::Row && node.children().contains(cell))
+        .unwrap();
+    assert_eq!(row.is_selected(), Some(true));
+}
+
+#[cfg(all(feature = "headless", feature = "raster-text"))]
+#[test]
+fn paints_ten_logical_pixels_per_day() -> silvan::Result<()> {
+    use silvan::{Color, OffscreenRenderer};
+    let (mut v, _) = mount();
+    let r = v.layout.bounds(id(&v, "bar-1")).unwrap();
+    let mut gpu = OffscreenRenderer::new(&v.scene(Color([255; 4])))?;
+    for left in [10, 40] {
+        if left == 40 {
+            let end = drag_preview(&mut v);
+            pointer(&mut v, Up, end);
+            gpu.set_scene(&v.scene(Color([255; 4])))?;
+        }
+        for scale in [1, 2] {
+            let (w, h) = (940 * scale, 556 * scale);
+            let pixels = gpu.render(w, h, scale as f32)?;
+            let y = (r.y + r.height / 2.) as u32;
+            let blue = |x: u32| {
+                let i = ((y * w + r.x as u32 + x) * scale * 4) as usize;
+                pixels[i..i + 4] == [59, 85, 191, 255]
+            };
+            assert!(
+                !blue(left - 1) && blue(left) && blue(left + 69) && !blue(left + 70),
+                "{r:?}"
+            );
+        }
+    }
+    Ok(())
+}

@@ -45,6 +45,18 @@ Run `cargo run --locked -p silvan --example note_index` to open 100,000 notes. T
 
 With the `macros` feature, `#[component]` turns named parameters into a properties struct with the function’s visibility and public fields. For example, `review_cell(record: u64, reviews: Reviews)` is called as `review_cell(ReviewCellProps { record, reviews })`. Use `#[component(PropsName)]` to choose the struct name. Rust checks the fields, and each call consumes its own properties. The review cell attaches a `CustomElement` to an empty `td`. It measures and paints in content-box pixels and handles the same activation from keyboard, pointer and assistive technology. A changed measurement revision takes effect on the next view refresh. [Review cell](note_index/component.rs) · [Virtual lists and tables](../docs/collections.md)
 
+## Gantt starter
+
+```sh
+cargo run --locked -p silvan --example gantt
+```
+
+The first task runs June 2–8. Drag its blue bar 30 logical pixels to the right or focus the table and press Shift+Right three times. The task now runs June 5–11. Escape cancels a drag. **Undo** reverses the whole drag in one step.
+
+Select a task, edit its name or dates, check **Complete** and choose **Apply**. **Reset** discards that task’s draft. Use **+ Add task** to fill the table, then select a heading to sort. This in-memory schedule covers June and July 2026. The [collections guide](../docs/collections.md#gantt-starter) explains how the example keeps the task and its bar together.
+
+The executable embeds the kit’s Inter font and [license](../assets/fonts/Inter-LICENSE). Pass `-- --font-license` to print the notice. See the [asset credits](../assets/README.md) for redistribution details.
+
 ## Vector gallery
 
 The trail markers share one compiled SVG at its intrinsic size and twice that size. Each marker inherits its own CSS color. The trail-name field sits at an angle inside a rounded, scrollable map backed by a registered image. Edit the name or scroll the map to exercise pointer and caret placement. [Component](vector_gallery/component.rs) · [SVG](vector_gallery/marker.svg) · [CSS](vector_gallery/gallery.css)
