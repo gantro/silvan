@@ -18,6 +18,8 @@ pub struct App<'a> {
     size: [u32; 2],
     clear: Option<Color>,
     theme: Option<crate::ColorScheme>,
+    #[cfg(feature = "desktop")]
+    frame_latency: crate::FrameLatency,
     #[cfg(feature = "hot-reload")]
     watch: Option<std::path::PathBuf>,
     font: Option<Rc<RefCell<FontRegistry>>>,
@@ -33,6 +35,8 @@ impl Default for App<'_> {
             size: [800, 600],
             clear: None,
             theme: None,
+            #[cfg(feature = "desktop")]
+            frame_latency: Default::default(),
             #[cfg(feature = "hot-reload")]
             watch: None,
             font: None,
@@ -59,6 +63,15 @@ impl<'a> App<'a> {
     /// Set the initial width and height in logical pixels. Both must be positive.
     pub fn size(mut self, width: u32, height: u32) -> Self {
         self.size = [width, height];
+        self
+    }
+
+    /// Request one or two frames in flight for this VSync window (default two).
+    /// Each window inherits this setting and can override it in [Windows::open].
+    /// The graphics backend may clamp the request.
+    #[cfg(feature = "desktop")]
+    pub fn frame_latency(mut self, latency: crate::FrameLatency) -> Self {
+        self.frame_latency = latency;
         self
     }
 
@@ -236,6 +249,7 @@ impl<'a, M: Send + 'static> Windows<'a, M> {
         + 'a,
     ) -> crate::Result<crate::WindowHandle<M>> {
         let settings = configure(self.defaults.clone());
+        let latency = settings.frame_latency;
         let (title, size, clear) = (settings.title.clone(), settings.size, settings.clear);
         #[cfg(feature = "hot-reload")]
         let path = settings.watch.clone();
@@ -250,6 +264,7 @@ impl<'a, M: Send + 'static> Windows<'a, M> {
             clear,
             handler,
         );
+        self.native.set_frame_latency(&handle, latency)?;
         #[cfg(feature = "hot-reload")]
         if let Some(path) = path {
             self.watches.subscribe(&path, handle.clone());

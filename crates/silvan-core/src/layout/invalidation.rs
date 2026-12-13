@@ -1,4 +1,4 @@
-//! Invalidate subtrees only when topology and the global style environment are stable.
+//! Invalidate changed branches while the global style environment is stable.
 use super::*;
 
 impl LayoutTree<'_> {
@@ -10,7 +10,7 @@ impl LayoutTree<'_> {
         // Leave the cache empty on errors. Shared font metrics and option
         // fallback text can change independently of selector inputs.
         if let Some(old) = self.style_inputs.take()
-            && let Some(roots) = self.dirty_roots(doc, old, inputs)
+            && let Some((roots, structural)) = self.dirty_roots(doc, old, inputs)
         {
             if roots.is_empty() {
                 return Ok(true);
@@ -47,9 +47,13 @@ impl LayoutTree<'_> {
                     }
                 }
                 if !reproject {
-                    return Ok(visited
-                        .iter()
-                        .all(|id| !self.nodes[id].style.depends_on_font_metrics));
+                    if structural {
+                        self.retain_nodes(|id| doc.node(id).is_some());
+                    }
+                    return Ok(visited.iter().all(|id| {
+                        !self.nodes[id].style.depends_on_font_metrics
+                            && doc.node(*id).and_then(crate::Node::tag) != Some("select")
+                    }));
                 }
             }
         }
@@ -66,19 +70,42 @@ impl LayoutTree<'_> {
         doc: &Document,
         mut old: StyleInputs,
         new: &StyleInputs,
-    ) -> Option<HashSet<NodeId>> {
+    ) -> Option<(HashSet<NodeId>, bool)> {
         if old == *new {
-            return Some(HashSet::new());
+            return Some((HashSet::new(), false));
         }
         let revision = old.revision;
+        let structural = old.structure_revision != new.structure_revision;
         let env = old.env;
         old.revision = new.revision;
+        old.structure_revision = new.structure_revision;
         old.env.keyboard_focus = new.env.keyboard_focus;
         old.env.interaction = new.env.interaction;
         if old != *new {
             return None;
         }
-        let mut edits: HashSet<_> = doc.edits_since(revision)?.collect();
+        let mut edits = HashSet::new();
+        for mut id in doc.edits_since(revision)? {
+            // New nodes and transparent keyed slots have no previous box.
+            // Reconcile their nearest retained parent, including sibling order.
+            while !self.nodes.contains_key(&id) {
+                id = doc.node(id)?.parent()?;
+            }
+            doc.node(id)?;
+            edits.insert(id);
+        }
+        if structural
+            && [
+                env.interaction.hovered,
+                env.interaction.active,
+                env.interaction.focused,
+            ]
+            .into_iter()
+            .flatten()
+            .any(|id| doc.node(id).is_none())
+        {
+            return None;
+        }
         if env != new.env {
             let mut examined = HashSet::new();
             for state in [env.interaction, new.env.interaction] {
@@ -108,7 +135,7 @@ impl LayoutTree<'_> {
                 .collect::<Option<_>>()?;
         }
         if edits.len() <= 1 && edits.iter().all(|id| self.nodes.contains_key(id)) {
-            return Some(edits);
+            return Some((edits, structural));
         }
         // Process overlapping edits once with the updated inherited style.
         let mut minimal = HashSet::new();
@@ -124,6 +151,6 @@ impl LayoutTree<'_> {
                 minimal.insert(id);
             }
         }
-        Some(minimal)
+        Some((minimal, structural))
     }
 }

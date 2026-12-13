@@ -162,6 +162,113 @@ fn drag_profile() {
     assert!(restyled <= 24, "restyled {restyled} nodes");
 }
 
+#[test]
+fn overflow_wheel_keeps_the_task_and_bar_together_without_a_second_gutter() {
+    let (mut v, table) = mount();
+    v.layout.set_scrollbar_metrics(16., false);
+    v.refresh().unwrap();
+    let body = table.viewport().body;
+    let name = [body.x + 32., body.y + 65.];
+    let bar = [body.x + 320., body.y + 65.];
+    assert_eq!(v.table_wheel_target(bar), None);
+    for _ in 1..16 {
+        click(&mut v, "add");
+    }
+    let scroller = v.table_wheel_target(bar).unwrap();
+    assert_eq!(v.table_wheel_target(name), Some(scroller));
+    let grid = v.document.node(scroller).unwrap().parent().unwrap();
+    assert_eq!(v.layout.scroll_limit(grid).unwrap()[0], 0.);
+    let limit = v.layout.scroll_limit(scroller).unwrap()[1];
+    assert_eq!(table.viewport().offset[1], limit);
+    let mut y = limit;
+    for dy in [-3.5, -36., -72., -5000., 4., 36., 5000.] {
+        assert!(
+            v.handle(InputEvent::Scroll {
+                position: bar,
+                delta: [0., dy]
+            })
+            .unwrap()
+        );
+        y = (y + dy).clamp(0., limit);
+        assert_eq!(table.viewport().offset, [0., y]);
+        assert_eq!(table.selected(), Some(16));
+        for key in table.visible_keys() {
+            let task = v.layout.bounds(id(&v, &format!("task-{key}"))).unwrap();
+            let timeline = v.layout.bounds(id(&v, &format!("bar-{key}"))).unwrap();
+            assert_eq!(task.y, timeline.y);
+        }
+    }
+    let seen = silvan::signal(Vec::new());
+    let events = seen.clone();
+    v.document.listen(grid, "wheel", true, move |e| {
+        events.update(|log| log.push(e.wheel_delta().unwrap()[1]));
+        e.prevent_default();
+    });
+    assert_eq!(v.table_wheel_target(name), None);
+    for dy in [-36., -0.5, 10.] {
+        v.handle(InputEvent::Scroll {
+            position: name,
+            delta: [0., dy],
+        })
+        .unwrap();
+    }
+    assert_eq!(seen.get(), [-36., -0.5, 10.]);
+    assert_eq!(table.viewport().offset[1], limit);
+}
+
+#[cfg(feature = "devtools")]
+#[test]
+#[ignore = "process-wide counters, run this profile alone"]
+fn wheel_profile() {
+    use silvan_schema::profile::Counter::{LayoutPasses, NodesRestyled, ParagraphsShaped};
+    let (mut v, table) = mount();
+    v.layout.set_scrollbar_metrics(16., false);
+    for _ in 1..40 {
+        click(&mut v, "add");
+    }
+    let body = table.viewport().body;
+    let position = [body.x + 320., body.y + 75.];
+    assert!(v.table_wheel_target(position).is_some());
+    let scroll = |v: &mut InputView<'_>, dy| {
+        assert!(
+            v.handle(InputEvent::Scroll {
+                position,
+                delta: [0., dy]
+            })
+            .unwrap()
+        );
+        std::hint::black_box(v.scene(silvan::Color([255; 4])));
+    };
+    scroll(&mut v, -108.);
+    let start = table.viewport().offset[1];
+    for step in [36., 3.] {
+        let mut samples = [0u128; 80];
+        let (restyled, layouts, shaped) = (
+            NodesRestyled.read(),
+            LayoutPasses.read(),
+            ParagraphsShaped.read(),
+        );
+        for (i, time) in samples.iter_mut().enumerate() {
+            let now = std::time::Instant::now();
+            scroll(&mut v, if i < 40 { -step } else { step });
+            *time = now.elapsed().as_micros();
+        }
+        samples.sort_unstable();
+        assert_eq!(table.viewport().offset[1], start);
+        let passes = LayoutPasses.read() - layouts;
+        let nodes = NodesRestyled.read() - restyled;
+        eprintln!(
+            "80 wheel events at {step}px, median {} us, p95 {} us, {nodes} nodes restyled, {passes} layouts, {} paragraphs shaped",
+            samples[40],
+            samples[75],
+            ParagraphsShaped.read() - shaped
+        );
+        // At most one layout per scroll and only the body on a row change.
+        assert!(passes <= samples.len() as u64);
+        assert!(nodes <= passes * 64);
+    }
+}
+
 fn painted_bar(v: &InputView<'_>) -> silvan::Rect {
     use silvan::{Color, PaintCommand, Rect};
     fn find(commands: &[PaintCommand]) -> Option<Rect> {

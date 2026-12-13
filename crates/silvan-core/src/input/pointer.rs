@@ -87,15 +87,21 @@ impl InputView<'_> {
     /// pointermove listener anywhere on the dispatch path needs every event.
     /// Direct calls to [Self::handle] always deliver the supplied events.
     pub fn can_coalesce_mouse_moves(&self) -> bool {
-        self.capture.is_some_and(|c| {
-            c.pointer == Pointer::Mouse
-                && self
-                    .document
-                    .custom
-                    .get(&c.target)
-                    .is_some_and(|element| element.coalesce_mouse_moves())
-                && !self.document.listens_on_path(c.target, "pointermove")
-        })
+        // Thumb movement uses the original grab offset and never dispatches
+        // pointermove to the content underneath the scrollbar.
+        if let Some((pointer, ..)) = self.scrollbar_drag {
+            return pointer == Pointer::Mouse;
+        }
+        let Some(c) = self.capture else { return false };
+        if c.pointer != Pointer::Mouse || self.document.listens_on_path(c.target, "pointermove") {
+            return false;
+        }
+        if let Some(element) = self.document.custom.get(&c.target) {
+            return element.coalesce_mouse_moves();
+        }
+        // A range's change event is committed on release. Live input listeners
+        // must still see every intermediate value.
+        self.widget(c.target) == Widget::Range && !self.document.listens_on_path(c.target, "input")
     }
 
     /// True for a button whose press the view accepted and has yet to release or cancel.

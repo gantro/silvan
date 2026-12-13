@@ -4,6 +4,58 @@ use crate::TablePosition;
 use crate::VirtualTable;
 
 impl InputView<'_> {
+    /// Return the virtual table body eligible for frame-paced vertical wheel input.
+    /// Other targets require ordinary, ordered [InputEvent::Scroll] dispatch.
+    pub fn table_wheel_target(&self, position: [f32; 2]) -> Option<NodeId> {
+        if self.document.tables.is_empty()
+            || self.captured().is_some()
+            || self.popup.is_some()
+            || self.modal().is_some()
+            || self.layout.popup.is_some()
+        {
+            return None;
+        }
+        let target = self.hit(position)?;
+        if self.document.listens_on_path(target, "wheel") {
+            return None;
+        }
+        let body = self.layout.single_vertical_scroller(target)?;
+        let root = self.document.node(body)?.parent()?;
+        (self.tag(body) == Some("tbody") && self.document.tables.contains_key(&root))
+            .then_some(body)
+    }
+
+    /// Apply an absolute logical offset to a body from [Self::table_wheel_target].
+    /// A row boundary can change the DOM. A partial-row move often only changes placement.
+    pub fn scroll_table_to(&mut self, body: NodeId, y: f32) -> Result<bool, String> {
+        let Some(root) = self.document.node(body).and_then(crate::Node::parent) else {
+            return Ok(false);
+        };
+        let Some(model) = self.document.tables.get(&root) else {
+            return Ok(false);
+        };
+        let Some(bounds) = self
+            .body_content(body)
+            .filter(|_| self.tag(body) == Some("tbody"))
+        else {
+            return Ok(false);
+        };
+        let Some(offset) = self.layout.update_scroll_y(body, y) else {
+            return Ok(false);
+        };
+        // Reconcile the row window before the first layout pass, so that we
+        // never lay out the old rows at the new offset just to discard them.
+        if !model.place(offset, bounds.height) {
+            self.layout.place();
+            if !self.publish_table_viewports() {
+                self.refresh_visual_state()?;
+                return Ok(true);
+            }
+        }
+        self.refresh()?;
+        Ok(true)
+    }
+
     /// Walk the mounted ancestry. Keys belong to the model; sibling order gives
     /// the column without depending on a document-global HTML id.
     pub(super) fn table_cell(&self, id: NodeId) -> Option<(NodeId, TablePosition)> {
@@ -66,9 +118,12 @@ impl InputView<'_> {
             let height = self.body_content(body).map_or(0., |r| r.height);
             let mut offset = self.layout.scroll_offset(body).unwrap_or_default()[1];
             let reveal = model.take_reveal();
-            if reveal && let Some(y) = model.reveal_offset(offset, height) {
-                self.layout.set_scroll_y(body, y);
-                offset = self.layout.scroll_offset(body).unwrap()[1];
+            if reveal
+                && let Some(y) = model.reveal_offset(offset, height)
+                && let Some(next) = self.layout.update_scroll_y(body, y)
+            {
+                self.layout.place();
+                offset = next;
             }
             if model.place(offset, height) {
                 if reveal {

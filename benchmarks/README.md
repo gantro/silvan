@@ -70,6 +70,66 @@ Both runs moved the seven-day task by 32 days. The [scheduler test](../crates/si
 
 The [two-window probe](desktop_probe.rs) also queues a burst of 480 positions on the first window after both windows settle. On the same Vulkan setup only that window presented again. The probe recorded zero idle submissions.
 
+### Captured drags at window boundaries
+
+For the frame pacing change, the same 960 ms Gantt sweep ran with **all** Windows messages enabled, including repeated cursor-leave notifications caused by the stationary system cursor. Flushing on each crossing left just the press visible during the sweep. Keeping the last move and its boundary state together restored continuous updates. Both runs below committed the correct July 4–10 range. The interval statistics exclude the pause between the press and the first movement.
+
+| Requested frames in flight | Presentations including press | Interval p50 / p95 (ms) | Release to final presentation (ms) |
+| ---: | ---: | ---: | ---: |
+| 1 | 59 | 17.14 / 19.83 | 16.99 |
+| 2 | 59 | 16.61 / 19.89 | 17.09 |
+
+These are local timings for synthetic input on a 60 Hz display. The window callback reports submission to the presentation queue. Physical pointer latency also depends on the mouse, compositor and display.
+
+## Gantt wheel scrolling
+
+Run the [Gantt wheel profile](../tests/gantt.rs) on its own. It mounts 40 tasks at 940 × 556 logical pixels with a 16 px classic scrollbar, warms the view with a 108 px scroll, then scrolls up 40 times and down 40 times over the timeline. Each sample includes logical input dispatch and building the display list at 1×. The test checks work counts and the final position.
+
+```sh
+cargo test --locked -p silvan --features devtools --test gantt wheel_profile -- --ignored --nocapture
+```
+
+The Windows 11 build 26300 machine with a Ryzen 5 5600X and Rust 1.100.1 produced these local debug results on 13 December 2026.
+
+| Wheel step | CPU time before p50 / p95 (ms) | CPU time after p50 / p95 (ms) | Layout passes before → after | Nodes restyled before → after |
+| --- | ---: | ---: | ---: | ---: |
+| 36 px | 15.66 / 24.30 | 7.58 / 8.14 | 148 → 74 | 8,865 → 3,981 |
+| 3 px | 6.95 / 16.25 | 3.62 / 7.00 | 16 → 8 | 972 → 444 |
+
+The outer table reported about 0.000061 px of vertical overflow. An automatic second scrollbar reserved 16 px and triggered a second layout pass. The body now owns vertical scrolling. Row changes invalidate the affected branch, and partial-row moves reuse existing geometry when viewport bindings leave the DOM unchanged.
+
+A separate temporary Windows harness used the 40-task example on a GeForce RTX 4060 at 1.5× and 60 Hz, with the first frame already presented. It sent wheel messages to its own window and suppressed cursor exits caused by the stationary physical cursor. A single notch moved 36 px over several frames. Next, 240 fractional wheel messages at 4 ms intervals moved the body another 720 px. Both backends ended at the expected offset and stopped presenting for at least 350 ms before the check ended.
+
+| Backend | Presentations during the burst and settling | Callback interval p50 / p95 (ms) |
+| --- | ---: | ---: |
+| Vulkan | 63 | 16.28 / 23.18 |
+| DX12 | 64 | 15.88 / 23.47 |
+
+The callback intervals include variation in CPU work as rows mount and unmount. They measure submissions, with physical display timing outside the measurement.
+
+## Desktop frame pacing
+
+The [two-window probe](desktop_probe.rs) accepts an optional maximum frame latency of `1` or `2`. Set `WGPU_BACKEND` to match the first argument. For example, in PowerShell run
+
+```powershell
+$env:WGPU_BACKEND = 'vulkan'
+cargo run --locked -p silvan-winit --example desktop_probe -- vulkan 1
+cargo run --locked -p silvan-winit --example desktop_probe -- vulkan 2
+```
+
+Without a latency argument the probe checks that a burst of 480 positions produces one frame on the first window. With a latency argument it continues redrawing that window for 120 more frames. Both modes check that the other window stays idle and that neither submits a frame during the final 350 ms.
+
+The results below are from 13 December 2026 on Windows 11 build 26300, Ryzen 5 5600X, GeForce RTX 4060, 60 Hz, 1.5× scale, Rust 1.100.1, debug build. Two 180 × 110 logical windows shared one warmed device. The active surface repeated a clear after the initial scene change. Each row covers 120 intervals between redraw starts and 120 CPU wall times inside `SurfaceRenderer::draw`, including acquisition and submission. The probe cannot measure when a pixel reaches the display.
+
+| Backend | Requested frames in flight | Interval p50 / p95 (ms) | Draw p50 / p95 (ms) | Idle submissions |
+| --- | ---: | ---: | ---: | ---: |
+| Vulkan | 1 | 16.637 / 17.141 | 0.476 / 0.720 | 0 |
+| Vulkan | 2 | 16.629 / 17.080 | 0.482 / 0.788 | 0 |
+| DX12 | 1 | 16.655 / 17.149 | 0.565 / 0.781 | 0 |
+| DX12 | 2 | 16.596 / 17.175 | 0.567 / 0.883 | 0 |
+
+Both settings tracked the 60 Hz refresh interval on this light workload. Two remains the default to allow CPU and GPU work to overlap. Repeat the measurement with a representative scene before selecting one for an application.
+
 ## Reading the results
 
 - **Cold and warm frames.** The first frame includes device creation, pipeline setup and resource uploads. Repeating a frame reuses renderer caches. A target resize may require new output and readback buffers.

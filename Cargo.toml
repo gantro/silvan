@@ -59,7 +59,7 @@ silvan-compiler = { version = "0.4.1", path = "crates/silvan-compiler" }
 silvan-core = { version = "0.4.1", path = "crates/silvan-core", default-features = false }
 silvan-text = { version = "0.4.0", path = "crates/silvan-text", default-features = false }
 silvan-vector = { version = "0.4.0", path = "crates/silvan-vector", default-features = false }
-silvan-wgpu = { version = "0.4.0", path = "crates/silvan-wgpu", default-features = false }
+silvan-wgpu = { version = "0.4.1", path = "crates/silvan-wgpu", default-features = false }
 silvan-winit = { version = "0.4.1", path = "crates/silvan-winit", default-features = false }
 
 [workspace.lints.rust]

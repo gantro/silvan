@@ -61,8 +61,10 @@ pub fn virtual_table(
     let selection = table.clone();
     let cell = Rc::new(cell);
     let label = label.into();
+    // The body owns vertical scrolling. An implicit overflow-y:auto on the
+    // table can turn a fractional rounding error into a second classic gutter.
     let view = html! {
-        <table aria-label={label} tabindex="0" style="display:flex;flex-direction:column;height:100%;overflow-x:scroll">
+        <table aria-label={label} tabindex="0" style="display:flex;flex-direction:column;height:100%;overflow-x:scroll;overflow-y:hidden">
             <tr style={header}>
                 for col in 0..column_count {
                     let heading = columns[col].heading.clone();

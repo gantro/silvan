@@ -328,6 +328,7 @@ fn capture_survives_leaving_bounds_but_cancel_and_unmount_release_it() {
     let p = center(&v, check);
     let finger = Pointer::Touch(6);
     pointer(&mut v, finger, PointerPhase::Down, r);
+    assert!(!v.can_coalesce_mouse_moves());
     pointer(&mut v, Pointer::Touch(7), PointerPhase::Up, p);
     assert_eq!(v.captured(), Some(range));
     pointer(&mut v, finger, PointerPhase::Move, [700., 240.]);
@@ -346,6 +347,22 @@ fn capture_survives_leaving_bounds_but_cancel_and_unmount_release_it() {
     v.refresh().unwrap();
     assert!(v.captured().is_none());
     assert!(v.focused().is_none());
+}
+
+#[test]
+fn only_unobserved_mouse_range_moves_are_replaceable() {
+    for listener in ["input", "pointermove"] {
+        let mut v = view(html! {<main><input id="slider" type="range"/></main>});
+        let slider = id(&v, "slider");
+        let at = center(&v, slider);
+        v.document.listen(slider, "change", false, |_| {});
+        pointer(&mut v, Pointer::Mouse, PointerPhase::Down, at);
+        assert!(v.can_coalesce_mouse_moves());
+        v.document.listen(v.root, listener, true, |_| {});
+        assert!(!v.can_coalesce_mouse_moves());
+        pointer(&mut v, Pointer::Mouse, PointerPhase::Up, at);
+        assert!(!v.can_coalesce_mouse_moves());
+    }
 }
 
 #[test]
@@ -659,8 +676,10 @@ fn hidden_scrolls_for_focus_but_passes_wheel_and_classic_thumb_drags() {
     assert_eq!(v.layout.scroll_offset(scroller), Some([0., 15.]));
     assert_eq!(v.layout.hit_test([135., 10.]), Some(scroller));
     pointer(&mut v, Pointer::Mouse, PointerPhase::Down, [135., 10.]);
+    assert!(v.can_coalesce_mouse_moves());
     pointer(&mut v, Pointer::Mouse, PointerPhase::Move, [135., 55.]);
     pointer(&mut v, Pointer::Mouse, PointerPhase::Up, [135., 55.]);
+    assert!(!v.can_coalesce_mouse_moves());
     assert!(v.layout.scroll_offset(scroller).unwrap()[1] > 100.);
 }
 

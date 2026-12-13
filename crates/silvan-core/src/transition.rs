@@ -181,8 +181,11 @@ impl StyleTimeline {
             .values()
             .any(|t| t.contains_key(&Property::Transform))
     }
+    pub fn active(&self) -> bool {
+        !self.tracks.is_empty()
+    }
     pub fn advance(&mut self, now: Duration) -> bool {
-        let changed = !self.tracks.is_empty();
+        let changed = self.active();
         self.begin_update(now);
         self.finish_update();
         changed

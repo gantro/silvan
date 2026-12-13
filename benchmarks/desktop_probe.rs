@@ -3,10 +3,11 @@
 mod heap;
 #[path = "../crates/silvan-winit/src/scheduler.rs"]
 mod scheduler;
-use scheduler::{FrameScheduler, Wake};
+use scheduler::{FrameScheduler, Sample, Wake};
 use silvan_core::Color;
 use silvan_wgpu::{
-    DisplayList, ExternalTextures, FrameStatus, RenderError, SurfaceRenderer, TextureAlpha, wgpu,
+    DisplayList, ExternalTextures, FrameLatency, FrameStatus, RenderError, SurfaceRenderer,
+    TextureAlpha, wgpu,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -30,6 +31,8 @@ struct Pane {
 }
 struct Probe {
     backend: String,
+    latency: Option<FrameLatency>,
+    samples: Vec<(Instant, Duration)>,
     panes: Vec<Pane>,
     started: Instant,
     invalidated: bool,
@@ -93,10 +96,13 @@ impl Probe {
                         .with_position(LogicalPosition::new(80 + 220 * i, 100)),
                 )?,
             );
-            let gpu = match self.panes.first() {
+            let mut gpu = match self.panes.first() {
                 None => SurfaceRenderer::with_textures(window.clone(), &drawing, &textures)?,
                 Some(first) => first.gpu.shared_surface(window.clone(), &drawing)?,
             };
+            if let Some(latency) = self.latency {
+                gpu.set_frame_latency(latency);
+            }
             let info = gpu.adapter_info();
             if format!("{:?}", info.backend).to_lowercase() != self.backend {
                 return Err(
@@ -104,11 +110,14 @@ impl Probe {
                 );
             }
             println!(
-                "surface={} backend={:?} adapter={} scale={}",
+                "surface={} backend={:?} adapter={} scale={} refresh_mhz={:?}",
                 i + 1,
                 info.backend,
                 info.name,
-                window.scale_factor()
+                window.scale_factor(),
+                window
+                    .current_monitor()
+                    .and_then(|m| m.refresh_rate_millihertz())
             );
             let mut frames = FrameScheduler::default();
             frames.invalidate();
@@ -138,12 +147,18 @@ impl ApplicationHandler for Probe {
         }
     }
     fn window_event(&mut self, e: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
-        let Some(p) = self.panes.iter_mut().find(|p| p.window.id() == id) else {
+        let Some((index, p)) = self
+            .panes
+            .iter_mut()
+            .enumerate()
+            .find(|(_, p)| p.window.id() == id)
+        else {
             return;
         };
         match event {
             WindowEvent::RedrawRequested => {
-                if let Some((position, _)) = p.frames.take_move() {
+                let start = Instant::now();
+                if let Some(Sample::Move { position, .. }) = p.frames.take_input() {
                     assert_eq!(position, [480., 30.]);
                     if let Err(err) = p.gpu.set_scene(&scene(Color([45, 65, 85, 255]))) {
                         self.error = Some(err);
@@ -151,12 +166,21 @@ impl ApplicationHandler for Probe {
                         return;
                     }
                 }
-                p.frames.redraw_received();
+                p.frames.begin_frame(&p.window, start);
                 let size = p.window.inner_size();
+                let before_draw = Instant::now();
                 match p.gpu.draw(size.into(), p.window.scale_factor() as f32, || {
                     p.window.pre_present_notify()
                 }) {
-                    Ok(FrameStatus::Presented) => p.presents += 1,
+                    Ok(FrameStatus::Presented) => {
+                        p.presents += 1;
+                        if self.invalidated && index == 0 && self.latency.is_some() {
+                            self.samples.push((start, before_draw.elapsed()));
+                            if self.samples.len() < SAMPLE_FRAMES {
+                                p.frames.invalidate();
+                            }
+                        }
+                    }
                     Ok(FrameStatus::Retry | FrameStatus::Occluded) => {
                         p.frames.retry(Instant::now())
                     }
@@ -170,7 +194,18 @@ impl ApplicationHandler for Probe {
                     }
                 }
             }
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+            WindowEvent::Moved(_) => p.frames.monitor_changed(),
+            WindowEvent::CursorLeft { .. } | WindowEvent::CursorEntered { .. } => {
+                p.frames
+                    .cursor_boundary(matches!(event, WindowEvent::CursorLeft { .. }));
+            }
+            WindowEvent::Resized(size) => {
+                p.frames.try_queue(Sample::Resize(
+                    size.to_logical::<f32>(p.window.scale_factor()).into(),
+                ));
+            }
+            WindowEvent::ScaleFactorChanged { .. } => {
+                p.frames.monitor_changed();
                 p.frames.invalidate()
             }
             WindowEvent::CloseRequested => {
@@ -213,10 +248,18 @@ impl ApplicationHandler for Probe {
             let p = &mut self.panes[0];
             let scale = p.window.scale_factor();
             for x in 1..=480 {
-                p.frames.queue_move([f64::from(x), 30.], scale);
+                assert!(
+                    p.frames
+                        .try_queue(Sample::movement([f64::from(x), 30.], scale))
+                );
             }
             self.invalidated = true;
-            self.quiet = Some((None, [counts[0] + 1, counts[1]]));
+            let frames = if self.latency.is_some() {
+                SAMPLE_FRAMES as u32
+            } else {
+                1
+            };
+            self.quiet = Some((None, [counts[0] + frames, counts[1]]));
         } else if let Some((since, expected)) = self.quiet
             && counts[0] >= expected[0]
         {
@@ -233,6 +276,17 @@ impl ApplicationHandler for Probe {
             let end = since + Duration::from_millis(350);
             if now >= end {
                 self.finished = true;
+                if let Some(latency) = self.latency {
+                    let intervals = self.samples.windows(2).map(|pair| pair[1].0 - pair[0].0);
+                    let draws = self.samples.iter().skip(1).map(|s| s.1);
+                    println!(
+                        "latency={} samples={} interval_ms(p50,p95)={:.3?} draw_ms(p50,p95)={:.3?}",
+                        latency as u32,
+                        SAMPLE_FRAMES - 1,
+                        percentiles(intervals),
+                        percentiles(draws)
+                    );
+                }
                 println!("metric\tidle.submissions\t0\nmetric\twindows.producer_devices\t1");
                 println!("metric\twindows.rust_heap_bytes\t{}", heap::live());
                 if let Some(memory) = self
@@ -264,12 +318,27 @@ impl ApplicationHandler for Probe {
         e.set_control_flow(ControlFlow::WaitUntil(deadline));
     }
 }
+const SAMPLE_FRAMES: usize = 121;
+
+fn percentiles(samples: impl Iterator<Item = Duration>) -> [f64; 2] {
+    let mut samples: Vec<_> = samples.collect();
+    samples.sort_unstable();
+    [50, 95].map(|p| samples[(samples.len() * p).div_ceil(100) - 1].as_secs_f64() * 1000.)
+}
+
 fn main() -> Result<(), RenderError> {
     let backend = std::env::args()
         .nth(1)
         .ok_or("pass the expected WGPU backend")?;
     let mut probe = Probe {
         backend,
+        latency: match std::env::args().nth(2).as_deref() {
+            None => None,
+            Some("1") => Some(FrameLatency::One),
+            Some("2") => Some(FrameLatency::Two),
+            _ => return Err("optional frame latency must be 1 or 2".into()),
+        },
+        samples: vec![],
         panes: vec![],
         started: Instant::now(),
         invalidated: false,

@@ -61,6 +61,43 @@ fn drag(v: &mut InputView<'_>, pointer: Pointer, start: [f32; 2], end: [f32; 2])
 }
 
 #[test]
+fn nested_and_transformed_tables_keep_native_wheel_routing() {
+    let (grid, table) = tasks((1..=20).collect(), Rc::default());
+    let grid = RefCell::new(Some(grid));
+    let mut v = app()
+        .mount(|| {
+            html! {
+                <main style="height:100%;overflow:auto">
+                    <section style="height:90px">
+                        if true { grid.borrow_mut().take().unwrap() }
+                    </section>
+                    <div style="height:240px"/>
+                </main>
+            }
+        })
+        .unwrap();
+    assert_eq!(v.table_wheel_target([30., 46.]), None);
+    let limit = v.layout.scroll_limit(body(&v)).unwrap()[1];
+    scroll(&mut v, [0., limit + 12.]);
+    assert_eq!(table.viewport().offset[1], limit);
+    assert_eq!(v.layout.scroll_offset(v.root).unwrap()[1], 12.);
+
+    let (grid, table) = tasks((1..=20).collect(), Rc::default());
+    let mut v = app()
+        .stylesheet(css!("table{transform-origin:0 0;transform:scale(0.5)}"))
+        .mount(|| grid)
+        .unwrap();
+    let position = [15., 25.];
+    assert_eq!(v.table_wheel_target(position), None);
+    v.handle(InputEvent::Scroll {
+        position,
+        delta: [0., 12.],
+    })
+    .unwrap();
+    assert_eq!(table.viewport().offset[1], 24.);
+}
+
+#[test]
 fn partial_scroll_updates_a_bound_overlay_without_rebuilding_cells() {
     let builds = Rc::new(Cell::new(0));
     let (grid, table) = tasks((1..=1_000).collect(), builds.clone());

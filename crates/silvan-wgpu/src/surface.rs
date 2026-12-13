@@ -8,6 +8,27 @@ use crate::{
     renderer::{self, PreparedScene, Renderer},
 };
 
+/// Requested maximum frames in flight for a VSync surface. Drivers may clamp this hint.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[repr(u32)]
+pub enum FrameLatency {
+    /// Minimize queuing. Acquiring the next frame may block the UI thread.
+    One = 1,
+    /// Allow overlap between CPU and GPU work.
+    #[default]
+    Two = 2,
+}
+
+fn surface_config(
+    surface: &wgpu::Surface<'_>,
+    adapter: &wgpu::Adapter,
+) -> Option<wgpu::SurfaceConfiguration> {
+    let mut config = surface.get_default_config(adapter, 1, 1)?;
+    config.present_mode = wgpu::PresentMode::Fifo;
+    config.desired_maximum_frame_latency = FrameLatency::default() as u32;
+    Some(config)
+}
+
 pub enum FrameStatus {
     Presented,
     Retry,
@@ -60,9 +81,8 @@ impl SurfaceRenderer {
     {
         let surface = instance.create_surface(window)?;
         let adapter = renderer::adapter(&instance, Some(&surface))?;
-        let mut config = surface
-            .get_default_config(&adapter, 1, 1)
-            .ok_or("adapter cannot present to the window")?;
+        let mut config =
+            surface_config(&surface, &adapter).ok_or("adapter cannot present to the window")?;
         config.format = surface
             .get_capabilities(&adapter)
             .formats
@@ -113,7 +133,7 @@ impl SurfaceRenderer {
         {
             return Ok(None);
         }
-        let Some(mut config) = surface.get_default_config(&self.adapter, 1, 1) else {
+        let Some(mut config) = surface_config(&surface, &self.adapter) else {
             return Ok(None);
         };
         config.format = self.config.format;
@@ -132,6 +152,14 @@ impl SurfaceRenderer {
             scene,
         }))
     }
+    /// Apply a new queue depth on the next draw of this window only.
+    pub fn set_frame_latency(&mut self, latency: FrameLatency) {
+        if self.config.desired_maximum_frame_latency != latency as u32 {
+            self.config.desired_maximum_frame_latency = latency as u32;
+            self.configured = false;
+        }
+    }
+
     /// Wake the native event loop when the shared device needs to be recreated.
     pub fn on_device_lost(&self, notify: impl Fn() + Send + 'static) -> Result<(), RenderError> {
         let renderer = self.renderer.lock().map_err(|_| "renderer lock poisoned")?;

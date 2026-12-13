@@ -153,6 +153,30 @@ A text field's `beforeinput` carries the proposed complete value. Rejecting it p
 
 ## Platform integration
 
+### Desktop frame pacing and input
+
+Each desktop window presents with FIFO VSync. Silvan schedules redraws for dirty windows using the refresh rate reported by the current monitor. A monitor move triggers a new rate check. When the rate is unknown the window relies on FIFO alone. The scheduler sleeps while idle, skips hidden or zero-sized windows and samples active transitions at redraw time. Native expose requests can still repaint a window.
+
+The UI thread dispatches keys, buttons, IME, touch and wheel events in order as they arrive. All wheel deltas contribute to scrolling, including changes of direction and movement passed to a parent. Silvan builds the resulting display list once at redraw. Input and drawing share the UI thread, so slow callbacks or GPU waits can still delay delivery.
+
+For unmodified vertical wheel input over a virtual table, the desktop host accumulates an offset and updates the body once per redraw. A line wheel moves 36 logical pixels per line over 100 ms. Pixel deltas and reduced motion go directly to the requested position on the next redraw. The host clamps each delta in order, including reversals at the ends of the table. Button and key events settle pending scrolling before dispatch.
+
+This applies when the body is the only vertical scroll target. Wheel listeners on the dispatch path, nested scrolling, transformed axes, popups and captured gestures retain ordinary event handling. Direct `InputView::handle` calls continue to apply scrolling synchronously.
+
+Consecutive resizes, mouse drags on scrollbars and unobserved range slider drags use the latest sample before a redraw or the next ordered event. A slider with an `input` or `pointermove` listener on its dispatch path keeps every move. [Custom elements](collections.md) can opt in when the final pointer position determines the result. The Gantt example does this for task bars. Leave it off for freehand drawing.
+
+During an eligible drag, the host remembers a cursor exit with the pending position. Releasing after that exit without a new position cancels the drag. A new position supersedes the exit. Direct calls to `InputView::handle` and raw `SceneEvent` callbacks continue to receive every event.
+
+The default is `FrameLatency::Two`. To request a shorter GPU queue for one window, use the builder before `run` or inside the configuration closure of `Windows::open`.
+
+```rust
+use silvan::{App, FrameLatency};
+
+let app = App::new().frame_latency(FrameLatency::One);
+```
+
+Windows inherit the builder setting and retain their own choice across surface and device recovery. A driver can clamp the requested depth. One frame in flight can reduce queuing but may stall the UI thread during acquisition. Compare the [native timing probe](../benchmarks/README.md#desktop-frame-pacing) on the target hardware.
+
 ### Menus and anchored popups
 
 A button with `command="show-popover"` and `commandfor="file-menu"` opens the element with that ID and a `popover` attribute. Use a named `<menu popover="" aria-label="File">` with `<button role="menuitem">` children for commands. Use a `<div popover="">` for a panel with ordinary controls. An application can also call `view.show_popup(opener, panel)` and `view.close_popup()`.

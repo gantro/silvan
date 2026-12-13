@@ -909,6 +909,14 @@ impl<'a> InputView<'a> {
                 }
             }
             InputEvent::Scroll { position, delta } => {
+                if delta[0] == 0.
+                    && let Some(body) = self.table_wheel_target(position)
+                {
+                    return self.scroll_table_to(
+                        body,
+                        self.layout.scroll_offset(body).unwrap()[1] + delta[1],
+                    );
+                }
                 if let Some(select) = self.popup
                     && delta[1] != 0.
                     && self

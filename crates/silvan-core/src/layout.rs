@@ -89,6 +89,7 @@ pub(crate) struct AnchoredPopup {
 struct StyleInputs {
     root: NodeId,
     revision: u64,
+    structure_revision: u64,
     env: StyleEnv,
     scrollbar_width: f32,
     overlay_bars: bool,
@@ -219,6 +220,10 @@ impl<'a> LayoutTree<'a> {
     /// Set the per-view preference used by the prefers-reduced-motion media query.
     pub fn set_reduced_motion(&mut self, reduce: bool) -> bool {
         std::mem::replace(&mut self.reduced_motion, reduce) != reduce
+    }
+    /// Whether the view should avoid nonessential motion.
+    pub fn reduced_motion(&self) -> bool {
+        self.reduced_motion
     }
     pub fn system_theme(&self) -> Option<ColorScheme> {
         self.system_theme
@@ -523,6 +528,17 @@ impl<'a> LayoutTree<'a> {
         }
         changed
     }
+    /// Whether a transition still needs a future sample after painting the current frame.
+    pub fn animations_active(&self) -> bool {
+        #[cfg(any(feature = "animations", feature = "canvas"))]
+        {
+            self.timeline.active()
+        }
+        #[cfg(not(any(feature = "animations", feature = "canvas")))]
+        {
+            false
+        }
+    }
     /// True requests another paint, including the final frame of a transition.
     pub fn advance_animations(&mut self) -> bool {
         #[cfg(any(feature = "animations", feature = "canvas"))]
@@ -562,6 +578,7 @@ impl<'a> LayoutTree<'a> {
         let inputs = StyleInputs {
             root,
             revision: doc.style_revision,
+            structure_revision: doc.structure_revision,
             env,
             scrollbar_width: self.scrollbar_width,
             overlay_bars: self.overlay_bars,
@@ -646,12 +663,17 @@ impl<'a> LayoutTree<'a> {
         self.fixed_children.clear();
         let mut live = HashSet::with_capacity(self.nodes.len());
         self.sync(doc, root, None, &ComputedStyle::default(), env, &mut live)?;
+        self.retain_nodes(|id| live.contains(&id));
+        Ok(())
+    }
+
+    fn retain_nodes(&mut self, live: impl Fn(NodeId) -> bool) {
         #[cfg(feature = "canvas")]
-        self.drawings.retain(|id, _| live.contains(id));
+        self.drawings.retain(|id, _| live(*id));
         let stale: Vec<_> = self
             .nodes
             .keys()
-            .filter(|id| !live.contains(id))
+            .filter(|id| !live(**id))
             .copied()
             .collect();
         for id in stale {
@@ -663,7 +685,6 @@ impl<'a> LayoutTree<'a> {
             }
             self.tree.remove(old.key).unwrap();
         }
-        Ok(())
     }
 
     fn sync(
@@ -1185,7 +1206,7 @@ impl<'a> LayoutTree<'a> {
     pub(crate) fn paint_rank(&self, id: NodeId) -> Option<usize> {
         self.order.ranks.get(&id).copied()
     }
-    fn place(&mut self) {
+    pub(crate) fn place(&mut self) {
         self.position_boxes();
         self.order = stacking::Order::new(self, &self.placed);
     }
@@ -1597,11 +1618,16 @@ impl<'a> LayoutTree<'a> {
         }
         changed
     }
-    pub(crate) fn set_scroll_y(&mut self, id: NodeId, y: f32) {
-        let offset = self.nodes[&id].offset[1];
-        if self.consume(id, &mut [0., y - offset]) {
-            self.place();
+    // The caller must place the boxes or perform a layout after a change.
+    // Virtual rows can be replaced before placement at the new offset.
+    pub(crate) fn update_scroll_y(&mut self, id: NodeId, y: f32) -> Option<f32> {
+        let node = self.nodes.get_mut(&id)?;
+        let next = y.clamp(0., node.limit[1]);
+        if !y.is_finite() || next == node.offset[1] {
+            return None;
         }
+        node.offset[1] = next;
+        Some(next)
     }
     fn consume(&mut self, id: NodeId, delta: &mut [f32; 2]) -> bool {
         let n = self.nodes.get_mut(&id).unwrap();

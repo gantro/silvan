@@ -193,9 +193,10 @@ pub struct Document {
     // Selectors can observe attributes, structure and sibling order. Text
     // content is handled separately by paragraph projection and native selects.
     pub(crate) style_revision: u64,
-    // A bounded suffix of attribute and live state edits. Each layout has its own
+    pub(crate) structure_revision: u64,
+    // A bounded suffix of attribute, child list and live state edits. Each layout has its own
     // cursor, so updating one view never consumes another view's changes.
-    attribute_edits: VecDeque<NodeId>,
+    style_edits: VecDeque<NodeId>,
     nodes: SlotMap<DefaultKey, Node>,
     // A keyed child joins its radio group only after its fragment is attached.
     pending_radios: HashSet<NodeId>,
@@ -225,7 +226,8 @@ impl Default for Document {
         Self {
             id,
             style_revision: 0,
-            attribute_edits: VecDeque::new(),
+            structure_revision: 0,
+            style_edits: VecDeque::new(),
             nodes: SlotMap::new(),
             pending_radios: HashSet::new(),
             selections: HashMap::new(),
@@ -251,15 +253,15 @@ impl Document {
     }
 
     fn node_mut(&mut self, id: NodeId) -> Option<&mut Node> {
-        self.style_revision = self.style_revision.wrapping_add(1);
-        self.attribute_edits.clear();
+        self.structure_revision = self.structure_revision.wrapping_add(1);
+        self.invalidate_state(id);
         self.nodes.get_mut(id.key_for(self.id)?)
     }
 
     pub(crate) fn edits_since(&self, revision: u64) -> Option<impl Iterator<Item = NodeId> + '_> {
         let delta = usize::try_from(self.style_revision.wrapping_sub(revision)).ok()?;
-        let start = self.attribute_edits.len().checked_sub(delta)?;
-        Some(self.attribute_edits.range(start..).copied())
+        let start = self.style_edits.len().checked_sub(delta)?;
+        Some(self.style_edits.range(start..).copied())
     }
 
     /// Instantiate the compiled preorder table once; subsequent updates address its live IDs.
@@ -525,10 +527,10 @@ impl Document {
     }
     fn invalidate_state(&mut self, id: NodeId) {
         self.style_revision = self.style_revision.wrapping_add(1);
-        if self.attribute_edits.len() == 64 {
-            self.attribute_edits.pop_front();
+        if self.style_edits.len() == 64 {
+            self.style_edits.pop_front();
         }
-        self.attribute_edits.push_back(id);
+        self.style_edits.push_back(id);
     }
     pub fn subtree(&self, root: NodeId) -> Vec<NodeId> {
         let mut result = vec![];

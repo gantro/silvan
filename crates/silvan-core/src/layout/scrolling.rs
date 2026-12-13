@@ -9,6 +9,40 @@ pub(crate) struct Bar {
 }
 
 impl LayoutTree<'_> {
+    // A host can accumulate an absolute wheel destination only when a
+    // vertical delta has one untransformed recipient. Leave chaining,
+    // containment and transformed input to scroll_from.
+    pub(crate) fn single_vertical_scroller(&self, id: NodeId) -> Option<NodeId> {
+        let mut recipient = None;
+        let mut current = Some(id);
+        while let Some(id) = current {
+            let node = self.nodes.get(&id)?;
+            current = node.parent;
+            let Some(frame) = self.first_box(id) else {
+                continue;
+            };
+            if frame.space.world.with_translation(kurbo::Vec2::ZERO) != Affine::IDENTITY {
+                return None;
+            }
+            let overflow = node.style.word(P::OverflowY);
+            if matches!(overflow, Some("scroll" | "auto")) && node.limit[1] > 0. {
+                if recipient.is_some() {
+                    return None;
+                }
+                recipient = Some(id);
+            }
+            if matches!(overflow, Some("scroll" | "auto" | "hidden"))
+                && matches!(
+                    node.style.word(P::OverscrollBehaviorY),
+                    Some("contain" | "none")
+                )
+            {
+                break;
+            }
+        }
+        recipient
+    }
+
     /// Set per-window scrollbar metrics in logical pixels. Zero suppresses the
     /// visual affordance (the headless default). Refresh after changing metrics.
     pub fn set_scrollbar_metrics(&mut self, width: f32, overlay: bool) -> bool {

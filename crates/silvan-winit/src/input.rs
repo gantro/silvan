@@ -1,6 +1,7 @@
 use crate::{InputWindowEvent, InputWindows, WindowAction};
 use silvan_core::{Color, InputEvent, InputView, Modifiers, Pointer, PointerPhase};
 use silvan_wgpu::RenderError;
+use std::time::{Duration, Instant};
 use winit::{
     dpi::{LogicalPosition, LogicalSize},
     event::{ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent},
@@ -60,15 +61,13 @@ fn mouse_button(button: MouseButton) -> Option<silvan_core::MouseButton> {
     }
 }
 
-fn wheel_input(cursor: [f64; 2], delta: MouseScrollDelta, scale: f64) -> InputEvent {
+fn wheel_input(cursor: [f64; 2], delta: MouseScrollDelta, scale: f64) -> ([f32; 2], [f32; 2]) {
     let logical = |p: [f64; 2]| p.map(|n| (n / scale) as f32);
-    InputEvent::Scroll {
-        position: logical(cursor),
-        delta: match delta {
-            MouseScrollDelta::LineDelta(x, y) => [-x * 36., -y * 36.],
-            MouseScrollDelta::PixelDelta(d) => logical([-d.x, -d.y]),
-        },
-    }
+    let delta = match delta {
+        MouseScrollDelta::LineDelta(x, y) => [-x * 36., -y * 36.],
+        MouseScrollDelta::PixelDelta(d) => logical([-d.x, -d.y]),
+    };
+    (logical(cursor), delta)
 }
 
 fn input_modifiers(state: ModifiersState) -> Modifiers {
@@ -83,10 +82,52 @@ fn input_modifiers(state: ModifiersState) -> Modifiers {
     }
 }
 
+// A line wheel sends discrete notches. Follow their cumulative destination
+// using the frame clock. Pixel devices already supply their own motion curve.
+struct WheelMotion {
+    target: f32,
+    sampled: Instant,
+    end: Instant,
+}
+
+impl WheelMotion {
+    fn new(offset: f32, now: Instant) -> Self {
+        Self {
+            target: offset,
+            sampled: now,
+            end: now,
+        }
+    }
+
+    fn push(&mut self, dy: f32, limit: f32, smooth: bool, now: Instant) {
+        // Clamp each event separately. A reversal at the end of the list
+        // must respond immediately, even within a single frame.
+        let target = (self.target + dy).clamp(0., limit);
+        if target != self.target {
+            self.target = target;
+            self.end = if smooth {
+                now + Duration::from_millis(100)
+            } else {
+                now
+            };
+        }
+    }
+
+    fn sample(&mut self, current: f32, now: Instant) -> f32 {
+        if now >= self.end || self.end <= self.sampled {
+            return self.target;
+        }
+        let remaining = (self.end - now).as_secs_f32() / (self.end - self.sampled).as_secs_f32();
+        self.sampled = now;
+        self.target + (current - self.target) * remaining * remaining
+    }
+}
+
 pub(super) struct DesktopInput<'a> {
     pub view: InputView<'a>,
     clear: Option<Color>,
     cursor: Option<[f64; 2]>,
+    wheel: Option<(silvan_core::NodeId, WheelMotion)>,
     cursor_icon: Option<CursorIcon>,
     modifiers: ModifiersState,
     clipboard: Option<arboard::Clipboard>,
@@ -98,6 +139,7 @@ impl<'a> DesktopInput<'a> {
             view,
             clear,
             cursor: None,
+            wheel: None,
             cursor_icon: Some(CursorIcon::Default),
             modifiers: ModifiersState::empty(),
             clipboard: None,
@@ -174,24 +216,86 @@ impl<'a> DesktopInput<'a> {
         self.synchronize(window);
     }
 
-    pub fn mouse_move(&mut self, position: [f64; 2], scale: f64) -> Result<WindowAction, String> {
-        self.cursor = Some(position);
-        let changed = self.view.handle_with_modifiers(
+    pub fn mouse_move(
+        &mut self,
+        position: [f64; 2],
+        scale: f64,
+        left: bool,
+    ) -> Result<bool, String> {
+        self.cursor = (!left).then_some(position);
+        let modifiers = input_modifiers(self.modifiers);
+        let mut changed = self.view.handle_with_modifiers(
             InputEvent::Pointer {
                 pointer: Pointer::Mouse,
                 phase: PointerPhase::Move,
                 position: position.map(|p| (p / scale) as f32),
             },
-            input_modifiers(self.modifiers),
+            modifiers,
         )?;
+        if left {
+            changed |= self
+                .view
+                .handle_with_modifiers(InputEvent::Leave, modifiers)?;
+        }
         self.after_input(changed)
     }
 
-    pub fn dispatch(
-        &mut self,
-        window: &Window,
-        event: &WindowEvent,
-    ) -> Result<WindowAction, String> {
+    pub fn resize(&mut self, size: [f32; 2]) -> Result<bool, String> {
+        self.view
+            .handle_with_modifiers(InputEvent::Resize(size), input_modifiers(self.modifiers))
+    }
+
+    pub fn scrolling(&self) -> bool {
+        self.wheel.is_some()
+    }
+
+    pub fn queue_wheel(&mut self, delta: MouseScrollDelta, scale: f64) -> bool {
+        let Some(cursor) = self.cursor else {
+            return false;
+        };
+        let (position, [dx, dy]) = wheel_input(cursor, delta, scale);
+        if dx != 0. || dy == 0. || !dy.is_finite() || !self.modifiers.is_empty() {
+            return false;
+        }
+        let Some(body) = self.view.table_wheel_target(position) else {
+            return false;
+        };
+        if self.wheel.as_ref().is_some_and(|(id, _)| *id != body) {
+            return false;
+        }
+        let now = Instant::now();
+        let current = self.view.layout.scroll_offset(body).unwrap()[1];
+        let limit = self.view.layout.scroll_limit(body).unwrap()[1];
+        let smooth =
+            matches!(delta, MouseScrollDelta::LineDelta(..)) && !self.view.layout.reduced_motion();
+        let (_, motion) = self
+            .wheel
+            .get_or_insert_with(|| (body, WheelMotion::new(current, now)));
+        motion.push(dy, limit, smooth, now);
+        if motion.target == current {
+            self.wheel = None;
+        }
+        true
+    }
+
+    // Ordered input settles pending movement before hit testing. During a
+    // redraw advance at most once, even after a long burst of wheel events.
+    pub fn advance_wheel(&mut self, frame: Option<Instant>) -> Result<bool, String> {
+        let Some((body, mut motion)) = self.wheel.take() else {
+            return Ok(false);
+        };
+        let Some(offset) = self.view.layout.scroll_offset(body) else {
+            return Ok(false);
+        };
+        let next = frame.map_or(motion.target, |now| motion.sample(offset[1], now));
+        let changed = self.view.scroll_table_to(body, next)?;
+        if next != motion.target {
+            self.wheel = Some((body, motion));
+        }
+        Ok(changed)
+    }
+
+    pub fn dispatch(&mut self, window: &Window, event: &WindowEvent) -> Result<bool, String> {
         let scale = window.scale_factor();
         let logical = |p: [f64; 2]| p.map(|n| (n / scale) as f32);
         let modifiers = input_modifiers(self.modifiers);
@@ -204,7 +308,8 @@ impl<'a> DesktopInput<'a> {
                     .set_reduced_motion(crate::motion_preference::reduced());
                 if self.view.layout.set_scrollbar_metrics(width, overlay) || motion_changed {
                     self.view.handle(InputEvent::WindowFocus)?;
-                    return Ok(WindowAction::Refresh);
+                    self.view.refresh()?;
+                    return Ok(true);
                 }
                 InputEvent::WindowFocus
             }
@@ -213,12 +318,13 @@ impl<'a> DesktopInput<'a> {
                 self.cursor = None;
                 InputEvent::WindowBlur
             }
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+            WindowEvent::Resized(size) => return self.resize(size.to_logical::<f32>(scale).into()),
+            WindowEvent::ScaleFactorChanged { .. } => {
                 let s = window.inner_size();
                 InputEvent::Resize(logical([s.width.into(), s.height.into()]))
             }
             WindowEvent::CursorMoved { position, .. } => {
-                return self.mouse_move([position.x, position.y], scale);
+                return self.mouse_move([position.x, position.y], scale, false);
             }
             WindowEvent::CursorLeft { .. } => {
                 self.cursor = None;
@@ -226,7 +332,7 @@ impl<'a> DesktopInput<'a> {
             }
             WindowEvent::MouseInput { button, state, .. } => {
                 let Some(button) = mouse_button(*button) else {
-                    return Ok(WindowAction::Keep);
+                    return Ok(false);
                 };
                 let pressed = *state == ElementState::Pressed;
                 if let Some(p) = self.cursor {
@@ -236,7 +342,7 @@ impl<'a> DesktopInput<'a> {
                     return self.after_input(changed);
                 }
                 if pressed || !self.view.mouse_button_held(button) {
-                    return Ok(WindowAction::Keep);
+                    return Ok(false);
                 }
                 InputEvent::Pointer {
                     pointer: Pointer::Mouse,
@@ -256,13 +362,14 @@ impl<'a> DesktopInput<'a> {
             },
             WindowEvent::MouseWheel { delta, .. } => {
                 let Some(p) = self.cursor else {
-                    return Ok(WindowAction::Keep);
+                    return Ok(false);
                 };
-                wheel_input(p, *delta, scale)
+                let (position, delta) = wheel_input(p, *delta, scale);
+                InputEvent::Scroll { position, delta }
             }
             WindowEvent::ModifiersChanged(m) => {
                 self.modifiers = m.state();
-                return Ok(WindowAction::Keep);
+                return Ok(false);
             }
             WindowEvent::KeyboardInput {
                 event,
@@ -273,7 +380,7 @@ impl<'a> DesktopInput<'a> {
                     Key::Named(NamedKey::Space) => " ".into(),
                     Key::Named(n) => format!("{n:?}"),
                     Key::Character(c) => c.to_string(),
-                    _ => return Ok(WindowAction::Keep),
+                    _ => return Ok(false),
                 };
                 let pressed = event.state == ElementState::Pressed;
                 let text = if pressed
@@ -298,22 +405,18 @@ impl<'a> DesktopInput<'a> {
                 InputEvent::Preedit(text.clone(), *cursor)
             }
             WindowEvent::Ime(Ime::Disabled) => InputEvent::CancelIme,
-            _ => return Ok(WindowAction::Keep),
+            _ => return Ok(false),
         };
         let changed = self.view.handle_with_modifiers(event, modifiers)?;
         self.after_input(changed)
     }
 
-    fn after_input(&mut self, changed: bool) -> Result<WindowAction, String> {
-        if changed {
-            if let Some(text) = self.view.pending_clipboard_text().map(str::to_owned) {
-                let written = self.clipboard().is_some_and(|c| c.set_text(text).is_ok());
-                self.view.finish_clipboard_write(written)?;
-            }
-            Ok(WindowAction::Replace(self.scene()))
-        } else {
-            Ok(WindowAction::Keep)
+    fn after_input(&mut self, changed: bool) -> Result<bool, String> {
+        if changed && let Some(text) = self.view.pending_clipboard_text().map(str::to_owned) {
+            let written = self.clipboard().is_some_and(|c| c.set_text(text).is_ok());
+            self.view.finish_clipboard_write(written)?;
         }
+        Ok(changed)
     }
 }
 
@@ -331,6 +434,42 @@ mod tests {
     }
 
     #[test]
+    fn wheel_motion_is_time_based_and_settles_exactly() {
+        let now = Instant::now();
+        let at = |ms| now + Duration::from_millis(ms);
+        let mut motion = WheelMotion::new(10., now);
+        motion.push(36., 500., true, now);
+        let first = motion.sample(10., at(25));
+        assert!(10. < first && first < 46.);
+        let middle = motion.sample(first, at(50));
+        assert!((middle - 37.).abs() < 0.001);
+        assert_eq!(motion.sample(middle, at(100)), 46.);
+        let mut delayed = WheelMotion::new(10., now);
+        delayed.push(36., 500., true, now);
+        assert_eq!(delayed.sample(10., at(50)), middle);
+        assert_eq!(delayed.sample(middle, at(600)), 46.);
+    }
+
+    #[test]
+    fn wheel_bursts_keep_fractional_distance_and_reverse_at_the_limit() {
+        let now = Instant::now();
+        let mut motion = WheelMotion::new(10., now);
+        for i in 0..40 {
+            motion.push(0.25, 60., true, now + Duration::from_millis(i));
+        }
+        let partial = motion.sample(10., now + Duration::from_millis(40));
+        assert!(10. < partial && partial < 20.);
+        assert_eq!(motion.target, 20.);
+        motion.push(90., 60., true, now + Duration::from_millis(41));
+        motion.push(-4., 60., true, now + Duration::from_millis(42));
+        assert_eq!(motion.target, 56.);
+        // Pixel deltas and reduced motion settle on the first redraw.
+        let next = now + Duration::from_millis(43);
+        motion.push(-5.5, 60., false, next);
+        assert_eq!(motion.sample(partial, next), 50.5);
+    }
+
+    #[test]
     fn wheel_units_direction_and_modifiers_match_the_logical_host() {
         for scale in [1., 2.] {
             let cursor = [12.5 * scale, 31. * scale];
@@ -344,9 +483,7 @@ mod tests {
                     [-3., 7.5],
                 ),
             ] {
-                let InputEvent::Scroll { position, delta } = wheel_input(cursor, raw, scale) else {
-                    panic!()
-                };
+                let (position, delta) = wheel_input(cursor, raw, scale);
                 assert_eq!(position, [12.5, 31.]);
                 assert_eq!(delta, expected);
             }

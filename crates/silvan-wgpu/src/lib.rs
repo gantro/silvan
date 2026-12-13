@@ -18,5 +18,5 @@ mod surface;
 #[cfg(feature = "headless")]
 pub use offscreen::{FrameProfile, InstanceUpload, OffscreenRenderer, ReadbackProfile};
 pub use silvan_schema::DisplayList;
-pub use surface::{FrameStatus, SurfaceRenderer};
+pub use surface::{FrameLatency, FrameStatus, SurfaceRenderer};
 pub type RenderError = Box<dyn std::error::Error + Send + Sync>;

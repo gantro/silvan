@@ -1,7 +1,7 @@
 use crate::{
-    FileDialog, FileSelection, SceneEvent, WindowAction,
+    FileDialog, FileSelection, FrameLatency, SceneEvent, WindowAction,
     input::DesktopInput,
-    scheduler::{FrameScheduler, Wake},
+    scheduler::{FrameScheduler, Sample, Wake},
 };
 use silvan_core::{Color, ColorScheme, InputView};
 use silvan_wgpu::{DisplayList, ExternalTextures, FrameStatus, RenderError, SurfaceRenderer, wgpu};
@@ -160,6 +160,12 @@ impl Surface {
         }
     }
 }
+#[derive(PartialEq)]
+enum SceneUpdate {
+    Clean,
+    Repaint,
+    Replace,
+}
 struct Pane<'a, M: Send + 'static> {
     handle: WindowHandle<M>,
     title: String,
@@ -171,7 +177,8 @@ struct Pane<'a, M: Send + 'static> {
     adapter: Option<accesskit_winit::Adapter>,
     native: Option<Arc<Window>>,
     frames: FrameScheduler,
-    changed: bool,
+    frame_latency: FrameLatency,
+    update: SceneUpdate,
     occluded: bool,
     picking: bool,
     close_request: Option<Box<dyn FnMut() -> M + 'a>>,
@@ -206,12 +213,36 @@ impl<M: Send + 'static> Pane<'_, M> {
             }
         }
     }
-    fn flush_move(&mut self) -> Result<(), RenderError> {
-        if let Some((position, scale)) = self.frames.take_move()
-            && let Content::Input(input, _) = &mut self.content
+    fn invalidate(&mut self, update: SceneUpdate) {
+        // Cursor, IME and accessibility follow input immediately. Build the
+        // display list once at redraw, even for a burst of ordered events.
+        self.synchronize();
+        self.update = update;
+        self.frames.invalidate();
+    }
+    fn flush_input(&mut self) -> Result<(), RenderError> {
+        self.flush_samples()?;
+        if let Content::Input(input, _) = &mut self.content
+            && input.advance_wheel(None)?
         {
-            let action = input.mouse_move(position, scale)?;
-            self.apply(action)?;
+            self.invalidate(SceneUpdate::Repaint);
+        }
+        Ok(())
+    }
+    fn flush_samples(&mut self) -> Result<(), RenderError> {
+        if let Content::Input(input, _) = &mut self.content {
+            let changed = match self.frames.take_input() {
+                Some(Sample::Resize(size)) => input.resize(size)?,
+                Some(Sample::Move {
+                    position,
+                    scale,
+                    left,
+                }) => input.mouse_move(position, scale, left)?,
+                None => false,
+            };
+            if changed {
+                self.invalidate(SceneUpdate::Repaint);
+            }
         }
         Ok(())
     }
@@ -219,29 +250,26 @@ impl<M: Send + 'static> Pane<'_, M> {
         match action {
             WindowAction::Keep => return Ok(true),
             WindowAction::Close => return Ok(false),
-            WindowAction::Replace(scene) => self.scene = scene,
+            WindowAction::Replace(scene) => {
+                self.scene = scene;
+                self.invalidate(SceneUpdate::Replace);
+            }
             WindowAction::Refresh => {
                 if let Content::Input(input, _) = &mut self.content {
                     input.view.refresh()?;
-                    self.scene = input.scene();
                 }
+                self.invalidate(SceneUpdate::Repaint);
             }
         }
-        self.synchronize();
-        self.changed = true;
-        self.frames.invalidate();
         Ok(true)
     }
     fn restyled(&mut self, event: InputWindowEvent<M>, changed: bool) -> Result<bool, RenderError> {
         if changed && let Content::Input(input, _) = &mut self.content {
             input.view.refresh()?;
         }
-        let mut action = self.notify(event)?;
-        if changed
-            && matches!(action, WindowAction::Keep)
-            && let Content::Input(input, _) = &self.content
-        {
-            action = WindowAction::Replace(input.scene());
+        let action = self.notify(event)?;
+        if changed && matches!(action, WindowAction::Keep) {
+            self.invalidate(SceneUpdate::Repaint);
         }
         self.apply(action)
     }
@@ -333,6 +361,22 @@ impl<'a, M: Send + 'static> InputWindows<'a, M> {
     pub fn set_external_textures(&mut self, textures: ExternalTextures) {
         self.app.textures = textures
     }
+    fn pane(&mut self, handle: &WindowHandle<M>) -> Result<&mut Pane<'a, M>, String> {
+        self.app
+            .panes
+            .get_mut(handle.key as usize)
+            .filter(|pane| Arc::ptr_eq(&pane.handle.open, &handle.open))
+            .ok_or_else(|| "window belongs to a different event loop".into())
+    }
+    /// Choose the requested VSync queue depth for one window before running.
+    pub fn set_frame_latency(
+        &mut self,
+        handle: &WindowHandle<M>,
+        latency: FrameLatency,
+    ) -> Result<(), String> {
+        self.pane(handle)?.frame_latency = latency;
+        Ok(())
+    }
     /// Route native close requests for one window to its ordinary message handler.
     /// Returning Close accepts the request. Any other action keeps the window open.
     pub fn on_close_requested(
@@ -340,13 +384,7 @@ impl<'a, M: Send + 'static> InputWindows<'a, M> {
         handle: &WindowHandle<M>,
         message: impl FnMut() -> M + 'a,
     ) -> Result<(), String> {
-        let pane = self
-            .app
-            .panes
-            .iter_mut()
-            .find(|pane| Arc::ptr_eq(&pane.handle.open, &handle.open))
-            .ok_or("window belongs to a different event loop")?;
-        pane.close_request = Some(Box::new(message));
+        self.pane(handle)?.close_request = Some(Box::new(message));
         Ok(())
     }
     pub fn add(
@@ -404,10 +442,11 @@ impl<'a, M: Send + 'static> InputWindows<'a, M> {
             surface: None,
             native: None,
             frames: Default::default(),
+            frame_latency: Default::default(),
             occluded: false,
             picking: false,
             close_request: None,
-            changed: false,
+            update: SceneUpdate::Clean,
             #[cfg(feature = "accessibility")]
             adapter: None,
         });
@@ -520,24 +559,46 @@ impl<M: Send + 'static> Desktop<'_, M> {
         })?;
         Ok(Surface::new(gpu, generation))
     }
-    fn draw(&mut self, events: &ActiveEventLoop, i: usize) -> Result<bool, RenderError> {
+    fn draw(
+        &mut self,
+        events: &ActiveEventLoop,
+        i: usize,
+        start: Instant,
+    ) -> Result<bool, RenderError> {
         let pane = &mut self.panes[i];
-        pane.frames.redraw_received();
         let window = pane.native.as_ref().unwrap().clone();
+        pane.frames.begin_frame(&window, start);
         let size = window.inner_size();
         if pane.occluded || size.width == 0 || size.height == 0 {
             return Ok(true);
         }
+        // Sample both kinds of motion at redraw time so hit testing and
+        // painting use the geometry for the same frame.
+        if pane.update != SceneUpdate::Replace
+            && let Content::Input(input, _) = &mut pane.content
+        {
+            let scrolled = input.advance_wheel(Some(start))?;
+            if input.view.advance_animations()? || scrolled {
+                pane.update = SceneUpdate::Repaint;
+                pane.synchronize();
+            }
+        }
+        if pane.update == SceneUpdate::Repaint
+            && let Content::Input(input, _) = &pane.content
+        {
+            pane.scene = input.scene();
+        }
         if let Some(s) = &mut pane.surface {
-            if pane.changed {
+            if pane.update != SceneUpdate::Clean {
                 s.gpu.set_scene(&pane.scene)?;
             }
         } else {
-            let s = self.surface(i, events)?;
+            let mut s = self.surface(i, events)?;
+            s.gpu.set_frame_latency(self.panes[i].frame_latency);
             self.panes[i].surface = Some(s);
         }
         let pane = &mut self.panes[i];
-        pane.changed = false;
+        pane.update = SceneUpdate::Clean;
         let s = pane.surface.as_mut().unwrap();
         match s.gpu.draw(size.into(), window.scale_factor() as f32, || {
             window.pre_present_notify()
@@ -554,12 +615,11 @@ impl<M: Send + 'static> Desktop<'_, M> {
                         physical_size: size.into(),
                     });
                 }
-                let mut action = pane.notify(InputWindowEvent::Presented)?;
-                if let Content::Input(input, _) = &mut pane.content
-                    && input.view.advance_animations()?
-                    && matches!(action, WindowAction::Keep)
+                let action = pane.notify(InputWindowEvent::Presented)?;
+                if let Content::Input(input, _) = &pane.content
+                    && (input.scrolling() || input.view.layout.animations_active())
                 {
-                    action = WindowAction::Replace(input.scene());
+                    pane.frames.invalidate();
                 }
                 return pane.apply(action);
             }
@@ -583,23 +643,64 @@ impl<M: Send + 'static> Desktop<'_, M> {
         event: &WindowEvent,
     ) -> Result<bool, RenderError> {
         let p = &mut self.panes[i];
+        let start = matches!(event, WindowEvent::RedrawRequested).then(Instant::now);
+        if matches!(
+            event,
+            WindowEvent::Moved(_)
+                | WindowEvent::ScaleFactorChanged { .. }
+                | WindowEvent::Focused(true)
+                | WindowEvent::Occluded(false)
+        ) {
+            p.frames.monitor_changed();
+        }
         #[cfg(feature = "accessibility")]
         if let Some(a) = &mut p.adapter {
             a.process_event(p.native.as_ref().unwrap(), event);
         }
-        // Draining a high-rate mouse queue must stay cheaper than producing a
-        // frame. Deliver the last move before the next redraw or ordered event.
-        if let WindowEvent::CursorMoved { position, .. } = event
-            && let Content::Input(input, _) = &p.content
-            && input.view.can_coalesce_mouse_moves()
-        {
-            p.frames.queue_move(
-                [position.x, position.y],
-                p.native.as_ref().unwrap().scale_factor(),
-            );
-            return Ok(true);
+        // Raw scene callbacks receive every event. Ordered input must observe
+        // the latest drag position and the latest viewport geometry.
+        if let Content::Input(input, _) = &p.content {
+            let scale = || p.native.as_ref().unwrap().scale_factor();
+            let sample = match event {
+                WindowEvent::Resized(size) if !input.scrolling() => {
+                    Some(Sample::Resize(size.to_logical::<f32>(scale()).into()))
+                }
+                WindowEvent::CursorMoved { position, .. }
+                    if input.view.can_coalesce_mouse_moves() =>
+                {
+                    Some(Sample::movement([position.x, position.y], scale()))
+                }
+                WindowEvent::CursorLeft { .. } if p.frames.cursor_boundary(true) => {
+                    return Ok(true);
+                }
+                WindowEvent::CursorEntered { .. } if p.frames.cursor_boundary(false) => {
+                    return Ok(true);
+                }
+                _ => None,
+            };
+            if sample.is_some_and(|sample| p.frames.try_queue(sample)) {
+                return Ok(true);
+            }
         }
-        p.flush_move()?;
+        if let WindowEvent::MouseWheel { delta, .. } = event {
+            p.flush_samples()?;
+            if let Content::Input(input, _) = &mut p.content
+                && input.queue_wheel(*delta, p.native.as_ref().unwrap().scale_factor())
+            {
+                if input.scrolling() {
+                    p.frames.invalidate();
+                }
+                return Ok(true);
+            }
+        }
+        if matches!(
+            event,
+            WindowEvent::RedrawRequested | WindowEvent::CursorMoved { .. }
+        ) {
+            p.flush_samples()?;
+        } else {
+            p.flush_input()?;
+        }
         let w = p.native.as_ref().unwrap();
         if matches!(event, WindowEvent::CloseRequested)
             && let Some(request) = &mut p.close_request
@@ -615,11 +716,19 @@ impl<M: Send + 'static> Desktop<'_, M> {
                 }
                 p.notify(InputWindowEvent::File(file))?
             }
-            Content::Input(input, _) => input.dispatch(w, event)?,
+            Content::Input(input, _) => {
+                if input.dispatch(w, event)? {
+                    p.invalidate(SceneUpdate::Repaint);
+                }
+                WindowAction::Keep
+            }
             Content::Scene(f) => f(SceneEvent::Window(event), w.scale_factor()),
         };
         if !p.apply(action)? {
             return Ok(false);
+        }
+        if let Some(start) = start {
+            return self.draw(events, i, start);
         }
         match event {
             WindowEvent::CloseRequested => return Ok(false),
@@ -635,14 +744,13 @@ impl<M: Send + 'static> Desktop<'_, M> {
                     p.frames.invalidate();
                 }
             }
-            WindowEvent::RedrawRequested => return self.draw(events, i),
             _ => {}
         }
         Ok(true)
     }
     fn command(&mut self, i: usize, c: Command<M>) -> Result<bool, RenderError> {
         let p = &mut self.panes[i];
-        p.flush_move()?;
+        p.flush_input()?;
         match c {
             Command::Pick(dialog, suggested) => {
                 if p.picking {
@@ -712,7 +820,7 @@ impl<M: Send + 'static> Desktop<'_, M> {
         event: accesskit_winit::WindowEvent,
     ) -> Result<bool, RenderError> {
         let p = &mut self.panes[i];
-        p.flush_move()?;
+        p.flush_input()?;
         let Content::Input(input, _) = &mut p.content else {
             return Ok(true);
         };
@@ -721,8 +829,7 @@ impl<M: Send + 'static> Desktop<'_, M> {
             accesskit_winit::WindowEvent::InitialTreeRequested => p.synchronize(),
             accesskit_winit::WindowEvent::ActionRequested(request) => {
                 if input.view.accessibility_action(&request)? {
-                    let scene = input.scene();
-                    return p.apply(WindowAction::Replace(scene));
+                    p.invalidate(SceneUpdate::Repaint);
                 }
             }
         }
@@ -742,6 +849,11 @@ impl<M: Send + 'static> ApplicationHandler<Event<M>> for Desktop<'_, M> {
     }
     fn suspended(&mut self, events: &ActiveEventLoop) {
         for p in &mut self.panes {
+            if let Err(error) = p.flush_input() {
+                self.error = Some(error);
+                events.exit();
+                return;
+            }
             if p.native.is_some()
                 && let Content::Input(input, _) = &mut p.content
                 && let Err(error) = input.view.handle(silvan_core::InputEvent::WindowBlur)
@@ -766,7 +878,7 @@ impl<M: Send + 'static> ApplicationHandler<Event<M>> for Desktop<'_, M> {
             Event::SystemTheme(theme) => {
                 self.desktop_theme = theme;
                 self.each_pane(e, |p| {
-                    p.flush_move()?;
+                    p.flush_input()?;
                     let Some(window) = &p.native else {
                         return Ok(true);
                     };

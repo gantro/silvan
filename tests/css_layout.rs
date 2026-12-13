@@ -1254,6 +1254,7 @@ fn transition_list_matching_delays_reversal_and_reduced_motion_use_the_update_cl
         .unwrap()
     };
     assert_eq!(color(&t), 0);
+    assert!(t.animations_active());
     t.advance_animations_at(ms(60));
     near(t.bounds(root).unwrap().x, 75.);
     assert!(color(&t).abs_diff(51) <= 1);
@@ -1268,6 +1269,7 @@ fn transition_list_matching_delays_reversal_and_reduced_motion_use_the_update_cl
     doc.flush();
     refresh(&mut t, &doc, 120);
     near(t.bounds(root).unwrap().x, 100.);
+    assert!(!t.animations_active());
     assert!(!t.advance_animations_at(ms(121)));
 }
 
@@ -2288,6 +2290,38 @@ fn incremental_styles_match_full_cascade_across_views_and_input_changes() {
     }
     compare(&mut occasional, &doc, Interaction::default());
     compare(&mut current, &doc, Interaction::default());
+}
+
+#[test]
+fn keyed_child_changes_reconcile_siblings_and_retire_evicted_boxes() {
+    let keys = signal(vec![1, 2]);
+    let read = keys.clone();
+    let mut doc = Document::new();
+    let root = doc.mount(html! {
+        <main><section><div>
+            for key in read.get() {
+                html! { <p id={format!("row-{key}")}>{key}</p> }
+            }
+        </div></section><footer/></main>
+    });
+    let sheet = css!("section{color:blue} p{height:20px} p + p{height:30px;color:red}");
+    let mut tree = layout(&[], &[sheet]);
+    let viewport = [300., 200.];
+    update(&mut tree, &doc, root, viewport);
+    let first = doc.find_id(root, "row-1").unwrap();
+    let second = doc.find_id(root, "row-2").unwrap();
+    near(tree.bounds(second).unwrap().height, 30.);
+    keys.set(vec![2, 3]);
+    doc.flush();
+    update(&mut tree, &doc, root, viewport);
+    assert!(tree.style(first).is_none());
+    assert!(tree.bounds(first).is_none());
+    assert_eq!(doc.find_id(root, "row-2"), Some(second));
+    near(tree.bounds(second).unwrap().height, 20.);
+    assert_eq!(tree.style(second).unwrap().color(), Color([0, 0, 255, 255]));
+    let third = doc.find_id(root, "row-3").unwrap();
+    near(tree.bounds(third).unwrap().y, 20.);
+    assert_eq!(tree.style(third).unwrap().color(), Color([255, 0, 0, 255]));
 }
 
 #[test]
