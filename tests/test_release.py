@@ -10,6 +10,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from verify_assets import SOURCE_FIXTURES, verify
+from verify_dependencies import advisories, compare_licenses, licenses
+from package_release import verify_manifest, verify_versions
 
 spec = importlib.util.spec_from_file_location("benchmarks_run", ROOT / "benchmarks/run.py")
 runner = importlib.util.module_from_spec(spec)
@@ -17,6 +19,31 @@ spec.loader.exec_module(runner)
 
 
 class ReleaseChecks(unittest.TestCase):
+    def test_version_mismatch_fails_before_distribution(self):
+        sibling = {"name": "silvan-core", "version": "1.0.0-rc.2"}
+        config = {"package": sibling, "members": ["crates/silvan-core"],
+                  "dependencies": {"silvan-core": {"version": sibling["version"]}}}
+        with self.assertRaisesRegex(ValueError, "Cargo.lock"):
+            verify_versions(config, {"packages": [sibling]}, {"package": []})
+        manifest = {"package": sibling, "dependencies": {"silvan-text": {"version": "0.1"}}}
+        with self.assertRaisesRegex(ValueError, "silvan-text"):
+            verify_manifest(manifest, Path("silvan-core-1.0.0-rc.2.crate"),
+                            {"silvan-core", "silvan-text"}, sibling["version"])
+
+    def test_dependency_failures_identify_package_and_remedy(self):
+        package = {"name": "sample", "version": "1.2.3", "license": "MIT", "source": "registry"}
+        changed = licenses([package | {"license": "GPL-3.0-only"}])
+        error, = compare_licenses(licenses([package]), changed)
+        self.assertIn("sample 1.2.3: MIT -> GPL-3.0-only", error)
+        self.assertIn("Review", error)
+        entry = {"package": package, "advisory": {"id": "TEST-1", "title": "fixture"},
+                 "versions": {"patched": [">=1.2.4"]}}
+        findings = advisories({"vulnerabilities": {"list": [entry]}, "warnings": {"yanked": [{"package": package}]}})
+        self.assertEqual(list(findings), [
+            ("vulnerability", "sample 1.2.3: vulnerability TEST-1 fixture. Upgrade to >=1.2.4."),
+            ("yanked", "sample 1.2.3: yanked. Update the parent dependency or replace the crate."),
+        ])
+
     def test_asset_inventory_requires_notices_and_rejects_drift(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

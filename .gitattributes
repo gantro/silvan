@@ -2,3 +2,5 @@ assets/fonts/*.ttf -text
 assets/fonts/Inter-LICENSE text eol=crlf
 assets/fonts/NotoSans-LICENSE text eol=lf
 assets/leaf.svg text eol=lf
+docs/media/*.png binary
+docs/media/*.apng binary

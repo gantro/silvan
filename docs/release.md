@@ -1,5 +1,7 @@
 # Building and checking a Silvan release
 
+For 0.4.0-rc.2 see [release notes and compatibility](v0.4.0-rc.2.md), [installation](getting-started.md), [features](features.md) and [verification](rc2-verification.md). The CSS priorities below refer to the CSS roadmap.
+
 P1 changes the control theme’s keyboard focus border to an outline. Custom themes can use `:focus-visible` and `outline-offset` to preserve control geometry. A transformed static container now anchors its absolute descendants, including when its transform is an explicit identity. [P1 behavior and limits](css-support.md#p1-verification-and-remaining-deviations)
 
 The [P0 CSS migration notes](css-support.md#p0-verification-and-migration) cover changed background defaults, gradient and transition midpoints, flex bases, scrollbars and shadow edges.
@@ -15,14 +17,57 @@ python tools/package_release.py
 
 The packaging command reads the current workspace, including local changes. It builds the normalized Cargo archives, unpacks them into a clean workspace with local patches for the nine sibling crates, and runs their unit and documentation tests with all features. A standalone consumer depends on the archived facade and runs a compiled template. Pass `--consumer-target i686-pc-windows-msvc` on a Windows host with that target installed to build the same consumer for a second architecture. Verification checks external pins against the source lockfile and resolves relative documentation links inside the extracted kit. It also unpacks the source ZIP, checks every Cargo target there, and verifies the three font fixtures, the three SVG assets and their notices. Use `--offline` with a populated Cargo cache.
 
-The verified artifacts and their SHA-256 manifest are written under `target/dist/silvan-0.3.0/`. The source kit contains the lockfile, test fixtures, galleries, workloads and guides. Each crate contains an MIT notice, a README and redistributable Rust sources. Embedded WGSL and the default stylesheet travel with their owning crates. The galleries use the fonts and copyright notices supplied together in the source kit. A downstream application embedding the font must distribute its OFL notice alongside its executable. Registry publishing and crate-name ownership are separate release operations.
+The verified artifacts and their SHA-256 manifest are written under `target/dist/silvan-0.4.0-rc.2/`. The source kit contains the lockfile, test fixtures, galleries, workloads and guides. Each crate contains an MIT notice, a README and redistributable Rust sources. Embedded WGSL and the default stylesheet travel with their owning crates. The galleries use the fonts and copyright notices supplied together in the source kit. A downstream application embedding the font must distribute its OFL notice alongside its executable. Registry publishing and crate-name ownership are separate release operations.
 
 To use the source kit from another project, extract it alongside the application and add the facade to the application's manifest.
 
 ```toml
 [dependencies]
-silvan = { path = "../silvan-0.3.0/crates/silvan" }
+silvan = { path = "../silvan-0.4.0-rc.2/crates/silvan" }
 ```
+
+### Archive-only installation
+
+For a standalone project, verify each archive against `SHA256SUMS`. Extract all nine with `tar -xzf <archive>.crate` into a sibling folder named `vendor`. Each archive contains its own versioned directory. Put these sections in the application's root manifest, replacing its empty dependencies section.
+
+```toml
+[dependencies]
+silvan = "=0.4.0-rc.2"
+
+[patch.crates-io]
+silvan = { path = "../vendor/silvan-0.4.0-rc.2" }
+silvan-schema = { path = "../vendor/silvan-schema-0.4.0-rc.2" }
+silvan-vector = { path = "../vendor/silvan-vector-0.4.0-rc.2" }
+silvan-text = { path = "../vendor/silvan-text-0.4.0-rc.2" }
+silvan-core = { path = "../vendor/silvan-core-0.4.0-rc.2" }
+silvan-compiler = { path = "../vendor/silvan-compiler-0.4.0-rc.2" }
+silvan-macros = { path = "../vendor/silvan-macros-0.4.0-rc.2" }
+silvan-wgpu = { path = "../vendor/silvan-wgpu-0.4.0-rc.2" }
+silvan-winit = { path = "../vendor/silvan-winit-0.4.0-rc.2" }
+```
+
+For a font-free check, put the following in `src/main.rs` and run `cargo run`. A desktop application needs its own licensed font or the kit's font and notice.
+
+```rust
+use silvan::{Document, html};
+fn main() {
+    let mut doc = Document::new();
+    let root = doc.mount(html! { <p id="note">"Field note"</p> });
+    assert_eq!(doc.find_id(root, "note"), Some(root));
+}
+```
+
+### Dependency review
+
+Run the checks from the workspace root. CI compares all resolved external package names, versions and declared license expressions with the reviewed inventory. A change, missing license, failed audit, vulnerability or unsoundness fails the gate. Review maintenance warnings and yanked releases before shipping.
+
+```sh
+cargo install cargo-audit --version 0.23.0 --locked
+python tools/verify_dependencies.py
+python tests/test_release.py
+```
+
+Use `cargo tree --locked --all-features --target all -i NAME` to trace each finding. Upgrade the affected package or its parent, then run the audit again. For an intentional change, inspect the package license and notices, update attribution where required and run `python tools/verify_dependencies.py --write-inventory`. Review the diff before committing. The inventory records Cargo metadata only. The separate asset check verifies the bundled files and notices. With a populated cache, `--licenses-only` skips the live advisory lookup.
 
 ## Native verification
 
@@ -44,7 +89,7 @@ The native probe opens two windows, samples a producer texture created once on a
 
 For the Windows picker test, build `editor_preview` with its default features and run `powershell -NoProfile -File tests/editor_files_uia.ps1`. On a physical Windows desktop with different scales on its first two displays, `tests/window_dpi_uia.ps1` moves the editor between them and verifies the draft's accessible bounds, focus and selected text. The preview remains on the first display. [0.3.0 release gates](roadmap-v0.3.0.md#native-behavior-and-remaining-blockers)
 
-### Release verification results
+### Earlier 0.3 verification results
 
 The Windows 11 run used an NVIDIA RTX 4060 at 150% display scale. Windows UI Automation exercised text editing, toggling, modal scope and dismissal. D3D12 and Vulkan presented both surfaces and kept the second window idle when the first scene changed. Ubuntu 26.04 under WSLg used Mesa llvmpipe (LLVM 21.1.8) at scale 1. Both Vulkan and OpenGL passed the native probe and offscreen pixel suite. One concurrent Ubuntu Vulkan test process exited with SIGSEGV. Running the GPU cases sequentially with the Mesa software ICD selected passed, including the test that creates two devices. The Linux GPU CI steps run these cases sequentially.
 

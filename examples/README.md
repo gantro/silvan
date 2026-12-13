@@ -1,5 +1,13 @@
 # Application examples
 
+The screenshots below show the examples rendered by Silvan at 1×. Open an animated PNG in a browser to play the short demonstration twice.
+
+| Example and run command | Screenshot | Demonstration |
+| --- | --- | --- |
+| [Editor and preview](#editor-and-preview) | ![Field notes editor with a multilingual draft, File menu and preview button](../docs/media/editor.png) | [Edit a note, open the unsaved changes dialog and return to the draft](../docs/media/editor.apng) |
+| [CSS gallery](#css-gallery) | ![Four cascade cards in a wide panel below the flex and grid samples](../docs/media/gallery.png) | [Narrow the panel so its four cards wrap into two rows without resizing the window](../docs/media/gallery.apng) |
+| [Wind farm dashboard](#wind-farm-dashboard) | ![A power chart, the wind field with turbine T-13 selected and a compass](../docs/media/dashboard.png) | [Drag the time cursor, then move between turbines to update output, wind and heading](../docs/media/dashboard.apng) |
+
 ## Wind farm dashboard
 
 ```sh

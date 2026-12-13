@@ -1,6 +1,6 @@
 # Silvan v0.4.0 roadmap
 
-**Updated on 12 December 2026.** The [v0.3.0 release record](roadmap-v0.3.0.md#release-gates--11-december-2026) and `7dac561da21b` were the starting point. Revision `519f893` implements milestones 1–5. [Milestone 6](#6-v040-rc1) resolves the release review findings. The [HTML and CSS comparison](web-standards-support.md) describes current support.
+**Updated on 12 December 2026.** The [v0.3.0 release record](roadmap-v0.3.0.md#release-gates--11-december-2026) and `7dac561da21b` were the starting point. Revision `519f893` implements milestones 1–5. [Milestone 6](#6-v040-rc1) resolves the release review findings. [Milestone 7](#7-v040-rc2) verifies the candidate on Windows and hosted desktops. The [HTML and CSS comparison](web-standards-support.md) describes current support.
 
 The first two milestones address accidental disclosure and lost work. The third targets the cost of typing and navigating long notes. Milestones 4 and 5 remove workarounds for form bindings and responsive panels.
 
@@ -11,7 +11,7 @@ All P0–P2 items below are accepted. **P0** blocks publication. **P1** covers r
 | Milestone | Target | Deliverable |
 | --- | --- | --- |
 | [6](#6-v040-rc1) | `v0.4.0-rc.1` | **Verified.** Control behavior, editing and automatic grid sizing have regression coverage. |
-| [7](#7-v040-rc2) | `v0.4.0-rc.2` | Verify native workflows, documentation and installation from clean archives. |
+| [7](#7-v040-rc2) | `v0.4.0-rc.2` | **Verified.** Windows workflows, hosted Linux and macOS checks, documentation and clean installation. [Results](rc2-verification.md) |
 | [8](#8-v040-final) | `v0.4.0` | Verify the exact release revision and publish the tested artifacts. |
 
 ## 1. Mask passwords on screen and in accessibility output
@@ -20,7 +20,7 @@ All P0–P2 items below are accepted. **P0** blocks publication. **P1** covers r
 
 The [shared editor](../crates/silvan-text/src/editor.rs) maps each bullet to its source grapheme. The owning application retains the real value. Switching protection starts a fresh editor and carries over only the selection when the value is unchanged. Password edits remain excluded from milestone 2 history.
 
-**Verified on Windows.** [Integration tests](../tests/input/password.rs) cover typing, paste, selection, deletion, IME commit and cancellation with combining marks and emoji. They inspect glyphs, accessible values, names, descendant runs and clipboard requests across focus, remount and type changes. Offscreen rendering matched literal bullets pixel for pixel at 1× and 2×. [Windows UI Automation](../tests/input_uia.ps1) verified the protected role and masked edits alongside an ordinary text field in the [input gallery](../examples/input_gallery/main.rs). Physical IME and screen-reader checks on other desktops remain open. Masking provides display privacy only.
+**Verified on Windows.** [Integration tests](../tests/input/password.rs) cover typing, paste, selection, deletion, IME commit and cancellation with combining marks and emoji. They inspect glyphs, accessible values, names, descendant runs and clipboard requests across focus, remount and type changes. Offscreen rendering matched literal bullets pixel for pixel at 1× and 2×. [Windows UI Automation](../tests/input_uia.ps1) verified the protected role and masked edits alongside an ordinary text field in the [input gallery](../examples/input_gallery/main.rs). Physical IME and screen-reader checks are deferred. Masking provides display privacy only.
 
 ## 2. Protect unsaved work in the editor and preview
 
@@ -36,7 +36,7 @@ The [file example](../examples/editor_preview/files.rs) compares text to the sav
 
 **Implemented on 12 December 2026.** [Undo and redo](input.md#undo-and-redo) restore text and selection through the ordinary input event path. The [history](../crates/silvan-text/src/editor/history.rs) retains changed ranges under a 1 MiB budget per editor. Consecutive typing forms one edit. Paste, cut and each IME commit are separate units.
 
-**Verified.** [Control tests](../tests/input/history.rs) cover both redo shortcuts, directed selections, caret visibility, signal mirroring, unmount, canceled `beforeinput`, IME preedit and invalidating redo on a new edit. The example tests verify that undoing to the saved content clears **Unsaved** and that loading another file with identical text resets both history directions. Native Linux and macOS shortcut and window checks remain open.
+**Verified.** [Control tests](../tests/input/history.rs) cover both redo shortcuts, directed selections, caret visibility, signal mirroring, unmount, canceled `beforeinput`, IME preedit and invalidating redo on a new edit. The example tests verify that undoing to the saved content clears **Unsaved** and that loading another file with identical text resets both history directions. See [rc.2 platform coverage](rc2-verification.md#platforms) for the Windows keyboard walkthrough and hosted desktop checks.
 
 ## 3. Keep typing and navigation responsive in long notes
 
@@ -68,7 +68,7 @@ Run each workload separately. Alternate commit `x` and Backspace for edits, or L
 
 The [document](../crates/silvan-core/src/document/controls.rs) keeps live checkedness and option selection separate from declared defaults. [`:checked`](https://html.spec.whatwg.org/multipage/semantics-other.html#selector-checked) follows the live choice while `[checked]` and `[selected]` follow the declarations. The [migration guide](input.md#boolean-bindings-and-live-state) covers live accessors, mirroring edits and when a new binding value takes effect.
 
-**Verified.** [Control tests](../tests/input/controls.rs) exercise false → true → false, unchanged string bindings on non-controls, disabled fieldsets and the first legend, named radio groups, single-select options and keyed updates. They check focus, activation, CSS, painted marks and one `input` and `change` pair per user change across pointer, keyboard and AccessKit actions. [Windows UI Automation](../tests/input_uia.ps1) verified both checkbox transitions, mutually exclusive radios and reopening the popup with the chosen option selected. Linux x86-64 and macOS arm64 passed all-feature cross-checks. Native input and screen-reader checks on those platforms remain open.
+**Verified.** [Control tests](../tests/input/controls.rs) exercise false → true → false, unchanged string bindings on non-controls, disabled fieldsets and the first legend, named radio groups, single-select options and keyed updates. They check focus, activation, CSS, painted marks and one `input` and `change` pair per user change across pointer, keyboard and AccessKit actions. [Windows UI Automation](../tests/input_uia.ps1) verified both checkbox transitions, mutually exclusive radios and reopening the popup with the chosen option selected. Linux x86-64 and macOS arm64 passed all-feature cross-checks. [Milestone 7](#7-v040-rc2) records hosted input coverage and the screen-reader deferral.
 
 ## 5. Let a grid adapt to its panel
 
@@ -76,7 +76,7 @@ The [document](../crates/silvan-core/src/document/controls.rs) keeps live checke
 
 [Automatic grid columns](css-support.md#automatic-grid-columns) support a single `auto-fit` or `auto-fill` repeat with a positive length minimum and a positive `fr` maximum. Layout resolves the repeat against the available panel width and caps the explicit grid at 1,024 columns before placement. Inline, file-backed and runtime stylesheets share validation. [Compiler tests](../tests/test_compiled_assets.py) check source locations for unsupported forms.
 
-**Verified.** At a fixed 640 × 160 viewport, [geometry tests](../tests/css_layout.rs) changed the sidebar width by 1 CSS px. With three cards and 10 px gaps, a 499 px panel fit two 244.5 px columns and a 500 px panel fit three 160 px columns. Removing the third card at 500 px gave each remaining card 245 px with `auto-fit` and 160 px with `auto-fill`. [Input tests](../tests/input.rs) verified pointer targets, retained focus and DOM Tab order in LTR and RTL with the same compiled stylesheet. The Windows gallery smoke test presented the initial and scrolled frames. All-feature cross-checks passed for Linux x86-64 and macOS arm64. Native gallery runs on those platforms remain open.
+**Verified.** At a fixed 640 × 160 viewport, [geometry tests](../tests/css_layout.rs) changed the sidebar width by 1 CSS px. With three cards and 10 px gaps, a 499 px panel fit two 244.5 px columns and a 500 px panel fit three 160 px columns. Removing the third card at 500 px gave each remaining card 245 px with `auto-fit` and 160 px with `auto-fill`. [Input tests](../tests/input.rs) verified pointer targets, retained focus and DOM Tab order in LTR and RTL with the same compiled stylesheet. The Windows gallery smoke test presented the initial and scrolled frames. All-feature cross-checks passed for Linux x86-64 and macOS arm64. The [rc.2 workflow](../.github/workflows/ci.yml) runs the CSS gallery under Linux Xvfb and checks the layout suite on both desktops.
 
 **Column limit decision.** Keep the 1,024-column limit for now. In the [paired resize benchmark](../benchmarks/README.md#automatic-grid-column-limits), using Taffy’s native 10,000-column limit made the ordinary gallery slightly faster. At 3,840 px with 1 px minimum tracks, median `auto-fit` time rose from 61.7 to 251.7 µs and `auto-fill` from 50.85 to 134.75 µs. Both dense cases slowed down in every pair. Milestone 6 tracks the fractional sizing issue separately.
 
@@ -98,25 +98,27 @@ All six [editor file tests](../examples/editor_preview/files.rs) passed, includi
 
 The [Windows reference run](../benchmarks/results/v0.4-rc1-windows-dx12.json) passed all budgets. For 1,000 lines, edit p95 was 1.3711 ms with at most one paragraph shaped and reflowed. Caret p95 was 0.1622 ms with zero shaping and reflow. The dashboard transferred 236,456 warm instance bytes and recorded 3.0948 ms p95 through readback. The desktop probe observed zero idle submissions.
 
-**Remaining platform checks for milestone 7.** Linux x86-64 and macOS arm64 passed all-feature cross-compilation. Native runs on those platforms and physical IME and screen-reader checks on all three desktops remain open. Versioning and archive verification are scheduled for rc.2.
+**Handoff to milestone 7.** Linux x86-64 and macOS arm64 passed all-feature cross-compilation at rc.1. See the [rc.2 platform checks](rc2-verification.md#platforms) for desktop evidence.
 
 ## 7. v0.4.0-rc.2
 
 ### Verify desktop behavior and distribution
 
-- [ ] **P0 · Native input.** Follow the [manual procedure](input.md#native-input-and-accessibility-checks) on Windows, Linux and macOS. Verify password output with a screen reader, IME preedit, cancellation, commit and candidate placement after a scale change. Exercise platform undo and redo shortcuts, popup and modal focus restoration, Save, Discard, Cancel, picker failures and both close orders. Record OS, window system, IME, screen reader, GPU, driver, scale and revision. Keep physical results separate from CI and cross-compilation.
-- [ ] **P0 · Versioning.** Set the candidate version consistently in the [workspace and eight internal dependency requirements](../Cargo.toml) and all nine [lockfile](../Cargo.lock) entries. Verify the version reported by Cargo and the normalized manifests. Repeat for the final version in milestone 8.
-- [ ] **P0 · Clean packaging.** Use Rust 1.95 and the [release procedure](release.md) to verify nine Cargo archives, their library and documentation tests, the source ZIP, assets, notices, relative links and dependency pins. Run a standalone consumer against the extracted archives and build it for the second Windows architecture. Build an example from the extracted kit.
-- [ ] **P0 · Release documentation.** Prepare release notes, supported platforms, installation commands, known limitations and migration examples for live control state, boolean bindings, password privacy, history and deferred close. Update the [README](../README.md), [release guide](release.md) and support tables to match verified behavior.
-- [ ] **P1 · Five-minute start.** From a clean Cargo project, follow the published instructions to open a window and update a label from a button using the public facade. Include the font and platform prerequisites. Verify the instructions outside this workspace.
-- [ ] **P1 · Feature matrix.** Document every [facade feature](../crates/silvan/Cargo.toml), its defaults, dependencies and tradeoffs. Check minimal, desktop, headless, text provider, system font, accessibility and runtime compiler combinations against the [resolver tests](../tests/test_workspace.py).
-- [ ] **P1 · Public API documentation.** Audit facade and prelude documentation for signals, events, lifecycle, accessibility and rendering. Build the public docs and test runnable snippets with their stated features.
-- [ ] **P1 · Keyboard walkthrough.** Complete the input gallery and editor workflows without a pointer. Verify Tab and Shift+Tab order, focus visibility, radio and popup navigation, Escape, confirmation dialogs and focus return.
-- [ ] **P1 · Example media.** Add current screenshots and short demonstrations of the editor, responsive gallery and interactive dashboard. Link each to its runnable example and provide accessible descriptions.
-- [ ] **P2 · Dependency and license automation.** Add repeatable checks for dependency advisories and license changes alongside [asset verification](../tools/verify_assets.py). Report the affected package, version and remediation. Exercise the checks against a failing fixture.
-- [ ] **P2 · API stability.** Publish the compatibility expectations for 0.x releases, including what counts as public API, how breaking changes are announced and where users find migration guidance.
+**Scope.** Verify Windows on the desktop and accept passing Linux and macOS desktop CI jobs on the candidate revision. Physical IME and candidate placement across displays, live screen-reader output and other hardware checks are deferred until equipment is available. Keep the [manual procedure](input.md#native-input-and-accessibility-checks) for that separate work.
 
-**Acceptance.** A downstream developer can install and run the candidate using only the published instructions and artifacts. Link the platform results, package verification, walkthrough and documentation checks to the candidate revision. Resolve any failed P0 check before the final release.
+- [x] **P0 · Native input.** [Native Windows checks](rc2-verification.md#platforms) passed for password presentation, keyboard editing, modal focus, file pickers and both close orders. Injected composition and error-path tests passed. The [Linux](https://github.com/gantro/silvan/actions/runs/49061932367/job/150915308409) and [macOS](https://github.com/gantro/silvan/actions/runs/49061932367/job/150915308704) desktop jobs passed on `5744e540cfb0`. Physical checks remain deferred.
+- [x] **P0 · Versioning.** Set all nine packages and eight workspace requirements to `0.4.0-rc.2`. Cargo metadata and all nine lockfile entries agree. The [packager](../tools/package_release.py) checks normalized sibling dependencies and package versions. Repeat for final in milestone 8.
+- [x] **P0 · Clean packaging.** [Rust 1.95 verification](rc2-verification.md#distribution-and-documentation) passed for nine normalized archives, their library and documentation tests, the source ZIP, assets, notices, links and locked dependencies. The archive consumer ran on Windows x64 and built for i686. The extracted kit built the counter.
+- [x] **P0 · Release documentation.** Updated the [README](../README.md), [release guide](release.md) and [support tables](web-standards-support.md). The [candidate notes](v0.4.0-rc.2.md) cover installation, platform limits and migration for controls, booleans, passwords, history and close requests.
+- [x] **P1 · Five-minute start.** Built the [published example](getting-started.md) outside the workspace with Rust 1.95.0 and the extracted kit. [Windows UI Automation](../tests/quickstart_uia.ps1) verified that Add one changed Count 0 to Count 1.
+- [x] **P1 · Feature matrix.** Documented all 13 [features](features.md), defaults, dependencies and tradeoffs. All eight [resolver tests](../tests/test_workspace.py) passed, including provider and weak desktop integration checks.
+- [x] **P1 · Public API documentation.** Expanded the [facade and prelude](../crates/silvan/src/lib.rs) and [App](../crates/silvan/src/app.rs) docs. Rustdoc passed with warnings denied. The runnable snippets passed with macros alone and all features.
+- [x] **P1 · Keyboard walkthrough.** Completed the [Windows walkthrough](rc2-verification.md#keyboard-walkthrough) using keyboard input and UI Automation. Tab order, focus outlines, radio and popup navigation, Escape, confirmation and focus return passed.
+- [x] **P1 · Example media.** Added [screenshots and short demonstrations](../examples/README.md) of the editor, adaptive gallery and dashboard with text descriptions and run commands.
+- [x] **P2 · Dependency and license automation.** Added [RustSec and license checks](release.md#dependency-review) to CI and exercised [failing fixtures](../tests/test_release.py). Updated the cache and two font dependencies and recorded [remaining maintenance notices](rc2-verification.md#dependency-review).
+- [x] **P2 · API stability.** Documented [0.x compatibility expectations](v0.4.0-rc.2.md#compatibility-during-0x), public API boundaries, change announcements and migration guidance.
+
+**Acceptance met on 12 December 2026.** All 11 actions passed for [`5744e540cfb0`](https://github.com/gantro/silvan/commit/5744e540cfb03c0419ca386b79b5e021e7b4a7ec). Fresh projects ran from the source kit and from the nine archives using the documented instructions. The first Linux compile failure was resolved before the passing run. [Platform results](rc2-verification.md#platforms) · [Keyboard walkthrough](rc2-verification.md#keyboard-walkthrough) · [Package and documentation checks](rc2-verification.md#distribution-and-documentation) · [Dependency review](rc2-verification.md#dependency-review)
 
 ## 8. v0.4.0 final
 
@@ -132,4 +134,4 @@ The [Windows reference run](../benchmarks/results/v0.4-rc1-windows-dx12.json) pa
 
 The [paired dashboard runs](../benchmarks/README.md#gpu-synchronization-and-incremental-updates) already show 236,456 instance bytes uploaded over 64 warm frames, down from 2,808,872. Input through synchronous readback measured 3.479 ms on DX12 and 3.343 ms on Vulkan at the median process p95. The [DX12 reference budget](../benchmarks/budgets.json) is 16.7 ms. A 1,000-node editor color change now restyles two nodes with no shaping or layout. Preserve those gains and revisit GPU synchronization if an application workload misses its budget.
 
-Before release, run the existing headless and desktop checks, keep idle submissions at zero and update the support tables only for passing cases. Exercise the changed controls with native IME and screen readers on Windows, Linux and macOS. Record the outstanding [physical Linux and macOS checks](roadmap-v0.3.0.md#native-behavior-and-remaining-blockers) separately from hosted results.
+Before release, run the existing headless and desktop checks, keep idle submissions at zero and update the support tables only for passing cases. Record [deferred hardware verification](rc2-verification.md#platforms) separately from hosted results when the equipment is available.

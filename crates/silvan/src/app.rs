@@ -44,20 +44,25 @@ impl Default for App<'_> {
 }
 
 impl<'a> App<'a> {
+    /// Start with an 800 × 600 logical viewport and automatic text rendering.
+    /// Register a font before mounting or running the application.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Set the native window title.
     pub fn title(mut self, title: impl Into<String>) -> Self {
         self.title = title.into();
         self
     }
 
+    /// Set the initial width and height in logical pixels. Both must be positive.
     pub fn size(mut self, width: u32, height: u32) -> Self {
         self.size = [width, height];
         self
     }
 
+    /// Set the window background behind the document.
     pub fn clear_color(mut self, color: Color) -> Self {
         self.clear = Some(color);
         self
@@ -85,6 +90,7 @@ impl<'a> App<'a> {
         self.watch = Some(path.into());
         self
     }
+    /// Choose a glyph provider or let the renderer select from enabled providers.
     pub fn text_mode(mut self, mode: TextRenderMode) -> Self {
         self.mode = mode;
         self
@@ -158,6 +164,8 @@ impl<'a> App<'a> {
     }
 
     #[cfg(feature = "desktop")]
+    /// Mount the root once and run the desktop event loop until the window closes.
+    /// Call this on the main thread. Use [Self::windows] for multiple windows.
     pub fn run(self, root: impl FnOnce() -> View) -> crate::Result<()> {
         self.run_with(root, |_| Ok(crate::WindowAction::Keep))
     }

@@ -18,7 +18,8 @@ from verify_assets import ROOT, verify
 SOURCE_DIRS = ("assets", "benchmarks", "crates", "docs", "examples", "tests", "tools")
 SOURCE_FILES = ("Cargo.toml", "Cargo.lock", "LICENSE", "README.md", "AGENTS.md", ".gitattributes",
                 "silvan_technical_architecture.docx", ".github/workflows/ci.yml")
-EXTENSIONS = {".rs", ".toml", ".wgsl", ".html", ".css", ".svg", ".ttf", ".py", ".ps1", ".md", ".json"}
+BINARY = {".ttf", ".docx", ".png", ".apng"}
+EXTENSIONS = {".rs", ".toml", ".wgsl", ".html", ".css", ".svg", ".py", ".ps1", ".md", ".json"} | BINARY
 
 
 def cargo(args, cwd, offline):
@@ -35,7 +36,7 @@ def source_kit(path, prefix):
             member = zipfile.ZipInfo(prefix + "/" + p.relative_to(ROOT).as_posix())
             member.external_attr = 0o100644 << 16
             data = p.read_bytes()
-            if p.suffix not in {".ttf", ".docx"} and p.name != "Inter-LICENSE":
+            if p.suffix not in BINARY and p.name != "Inter-LICENSE":
                 data = data.replace(b"\r\n", b"\n")
             archive.writestr(member, data, zipfile.ZIP_DEFLATED)
 
@@ -51,7 +52,32 @@ def verify_document_links(root):
                 raise ValueError(f"{page.relative_to(root)}: missing source-kit link {dest}")
 
 
-def verify_crates(archives, work, target, offline, consumer_target, version):
+def verify_versions(workspace, metadata, lock):
+    version = workspace["package"]["version"]
+    names = {Path(member).name for member in workspace["members"]}
+    for source, packages in [("Cargo.lock", lock["package"]), ("cargo metadata", metadata["packages"])]:
+        actual = sorted((p["name"], p["version"]) for p in packages if p["name"] in names)
+        if actual != sorted((name, version) for name in names):
+            raise ValueError(f"{source}: expected one {version} entry per workspace member, got {actual}")
+    for name in names - {"silvan"}:
+        if workspace["dependencies"][name]["version"] != version:
+            raise ValueError(f"{name}: update workspace dependency to {version}")
+    return names
+
+
+def verify_manifest(manifest, archive, names, version):
+    package = manifest["package"]
+    name = package["name"]
+    if name not in names or package["version"] != version or archive.name != f"{name}-{version}.crate":
+        raise ValueError(f"{archive.name}: expected {name} at {version}")
+    for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+        for dep, spec in manifest.get(section, {}).items():
+            sibling = spec.get("package", dep)
+            if sibling in names and (spec.get("version") != version or "path" in spec):
+                raise ValueError(f"{name}: expected normalized {sibling} dependency at {version}")
+
+
+def verify_crates(archives, work, target, offline, consumer_target, version, names):
     members = []
     patches = []
     for archive in archives:
@@ -59,6 +85,7 @@ def verify_crates(archives, work, target, offline, consumer_target, version):
             src.extractall(work, filter="data")
         member = work / archive.stem
         manifest = tomllib.loads((member / "Cargo.toml").read_text(encoding="utf-8"))
+        verify_manifest(manifest, archive, names, version)
         name = manifest["package"]["name"]
         if manifest["package"]["license"] != "MIT" or (member / "LICENSE").read_text() != (ROOT / "LICENSE").read_text():
             raise ValueError(f"{name}: missing MIT metadata or notice")
@@ -87,8 +114,10 @@ def verify_crates(archives, work, target, offline, consumer_target, version):
         cargo(["build", "--locked", "--target", consumer_target, "--target-dir", str(target)], consumer, offline)
     def registry_pins(lock):
         return {(p["name"], p["version"], p["checksum"]) for p in tomllib.loads(lock.read_text())["package"] if "checksum" in p}
-    if not (registry_pins(work / "Cargo.lock") | registry_pins(consumer / "Cargo.lock")) <= registry_pins(ROOT / "Cargo.lock"):
-        raise ValueError("archive verification resolved dependencies outside the workspace lock")
+    pins = registry_pins(work / "Cargo.lock") | registry_pins(consumer / "Cargo.lock")
+    unexpected = pins - registry_pins(ROOT / "Cargo.lock")
+    if unexpected:
+        raise ValueError(f"archive verification resolved dependencies outside the workspace lock: {sorted(unexpected)}")
 
 
 def package(offline, consumer_target):
@@ -97,7 +126,9 @@ def package(offline, consumer_target):
     version = config["workspace"]["package"]["version"]
     prefix = "silvan-" + version
     metadata = subprocess.check_output(["cargo", "metadata", "--no-deps", "--locked", "--format-version=1"], cwd=ROOT)
-    target = Path(json.loads(metadata)["target_directory"])
+    metadata = json.loads(metadata)
+    names = verify_versions(config["workspace"], metadata, tomllib.loads((ROOT / "Cargo.lock").read_text()))
+    target = Path(metadata["target_directory"])
     cargo(["package", "--workspace", "--allow-dirty", "--locked", "--no-verify", "--target-dir", str(target)], ROOT, offline)
     archives = [target / "package" / (Path(member).name + "-" + version + ".crate")
                 for member in config["workspace"]["members"]]
@@ -115,7 +146,7 @@ def package(offline, consumer_target):
             raise ValueError("source kit changed the architecture document")
         cargo(["check", "--workspace", "--all-targets", "--all-features", "--locked", "--target-dir", str(target)], work / prefix, offline)
         cargo(["build", "-p", "silvan", "--example", "counter", "--locked", "--target-dir", str(target)], work / prefix, offline)
-        verify_crates(archives, work / "crates-check", target, offline, consumer_target, version)
+        verify_crates(archives, work / "crates-check", target, offline, consumer_target, version, names)
         sums = work / "SHA256SUMS"
         files = [*archives, source]
         sums.write_text("".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in files), encoding="ascii")

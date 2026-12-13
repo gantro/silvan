@@ -1,6 +1,40 @@
 //! Application-facing crate for the Silvan retained-mode GUI toolkit.
 //!
-//! Use the same display list with a desktop window or a headless renderer.
+//! Start with [prelude] and supply [App::font] or [App::font_registry] before
+//! mounting. [App::mount] builds an [InputView] without opening a window. With
+//! `desktop`, `App::run` drives it on the UI thread. For independent documents
+//! use `App::windows` and send worker results through each window's handle.
+//!
+//! # Bindings and lifetime
+//!
+//! Clone a [Signal] to share its value between a binding and a handler.
+//! [Document::flush] batches changes. A hosted view refreshes after input.
+//! For direct edits to a mounted view call [InputView::refresh] to reconcile
+//! controls and layout. Removing a subtree releases its bindings and handlers.
+//! Resolve fresh IDs when remounting.
+//!
+//! ```
+//! use silvan::prelude::*;
+//! let count = signal(1);
+//! let other = count.clone();
+//! other.update(|value| *value += 1);
+//! assert_eq!(count.get(), 2);
+//! ```
+//!
+//! # Input and output
+//!
+//! [InputView::handle] routes [InputEvent]s through capture, target and bubble.
+//! Use [Document::listen] for capture or cancellation and [DomEvent] for the
+//! value supplied by an input event. Label controls with a matching `for` and
+//! `id`. With `accessibility`, `InputView::accessibility_tree` takes the window
+//! scale for physical bounds. The desktop adapter forwards actions to the view.
+//! Password masking covers display and accessibility. Application callbacks
+//! still receive the real text.
+//!
+//! [InputView::scene] produces a [DisplayList] in logical pixels. With `headless`,
+//! pass it to `OffscreenRenderer::new` and reuse the renderer via `set_scene`.
+//! Render at the physical target dimensions and matching scale. Select
+//! `raster-text` or `slug` for text when disabling defaults.
 
 mod app;
 pub use app::App;
@@ -18,6 +52,30 @@ pub use hot_reload::StylesheetFile;
 pub type Result<T, E = Box<dyn std::error::Error + Send + Sync>> = std::result::Result<T, E>;
 
 /// Common imports for building a retained application.
+///
+/// The following example needs only `macros`. Desktop window handles and
+/// file dialogs require `desktop`. Renderer types live at the crate root.
+///
+#[cfg_attr(
+    feature = "macros",
+    doc = r#"
+```
+use silvan::prelude::*;
+let enabled = signal(false);
+let visible = enabled.clone();
+let mut doc = Document::new();
+let id = doc.mount(html! {
+    <input type="checkbox" checked={move || visible.get()}/>
+});
+assert!(!doc.is_checked(id));
+enabled.set(true);
+doc.flush();
+assert!(doc.is_checked(id));
+assert!(doc.unmount(id));
+assert!(doc.node(id).is_none());
+```
+"#
+)]
 pub mod prelude {
     pub use crate::ColorScheme;
     pub use crate::{

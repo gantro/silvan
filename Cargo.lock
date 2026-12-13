@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "ab_glyph"
-version = "0.2.32"
+version = "0.2.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01c0457472c38ea5bd1c3b5ada5e368271cb550be7a4ca4a0b4634e9913f6cc2"
+checksum = "b197ad61b81eb8cd7e6feaab2e6c3bbca6c3a6f0ab37555c193658a7ff2bffe9"
 dependencies = [
  "ab_glyph_rasterizer",
  "owned_ttf_parser",
@@ -1321,11 +1321,11 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lru"
-version = "0.16.4"
+version = "0.18.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f66e8d5d03f609abc3a39e6f08e4164ebf1447a732906d39eb9b99b7919ef39"
+checksum = "ef9ac18847474e638e3702b76c65d4eb93428471a74778ef0f1be711717f89b5"
 dependencies = [
- "hashbrown 0.16.1",
+ "hashbrown 0.17.2",
 ]
 
 [[package]]
@@ -1848,9 +1848,9 @@ dependencies = [
 
 [[package]]
 name = "owned_ttf_parser"
-version = "0.25.1"
+version = "0.25.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36820e9051aca1014ddc75770aab4d68bc1e9e632f0f5627c4086bc216fb583b"
+checksum = "9940e65afd456f5d960fb31337ddc19f3ab0d29683527145bde9b68d6a1cf17f"
 dependencies = [
  "ttf-parser",
 ]
@@ -2462,7 +2462,7 @@ dependencies = [
 
 [[package]]
 name = "silvan"
-version = "0.3.0"
+version = "0.4.0-rc.2"
 dependencies = [
  "png",
  "silvan-compiler",
@@ -2478,7 +2478,7 @@ dependencies = [
 
 [[package]]
 name = "silvan-compiler"
-version = "0.3.0"
+version = "0.4.0-rc.2"
 dependencies = [
  "cssparser",
  "precomputed-hash",
@@ -2491,7 +2491,7 @@ dependencies = [
 
 [[package]]
 name = "silvan-core"
-version = "0.3.0"
+version = "0.4.0-rc.2"
 dependencies = [
  "accesskit",
  "kurbo",
@@ -2503,7 +2503,7 @@ dependencies = [
 
 [[package]]
 name = "silvan-macros"
-version = "0.3.0"
+version = "0.4.0-rc.2"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2514,7 +2514,7 @@ dependencies = [
 
 [[package]]
 name = "silvan-schema"
-version = "0.3.0"
+version = "0.4.0-rc.2"
 dependencies = [
  "cssparser",
  "kurbo",
@@ -2523,7 +2523,7 @@ dependencies = [
 
 [[package]]
 name = "silvan-text"
-version = "0.3.0"
+version = "0.4.0-rc.2"
 dependencies = [
  "fontdb",
  "harfrust",
@@ -2540,7 +2540,7 @@ dependencies = [
 
 [[package]]
 name = "silvan-vector"
-version = "0.3.0"
+version = "0.4.0-rc.2"
 dependencies = [
  "kurbo",
  "roxmltree",
@@ -2549,7 +2549,7 @@ dependencies = [
 
 [[package]]
 name = "silvan-wgpu"
-version = "0.3.0"
+version = "0.4.0-rc.2"
 dependencies = [
  "bytemuck",
  "lru",
@@ -2562,7 +2562,7 @@ dependencies = [
 
 [[package]]
 name = "silvan-winit"
-version = "0.3.0"
+version = "0.4.0-rc.2"
 dependencies = [
  "accesskit_winit",
  "arboard",

@@ -65,6 +65,22 @@ class WorkspaceBoundaries(unittest.TestCase):
                 self.assertIn("silvan-compiler", target)
                 self.assertTrue(target.isdisjoint({"winit", "silvan-winit"}))
 
+    def test_providers_and_weak_forwarding(self):
+        for feature, required in (
+            ("raster-text", {"silvan-wgpu", "png"}),
+            ("slug", {"silvan-wgpu"}),
+            ("svg", {"silvan-wgpu", "roxmltree"}),
+            ("canvas", {"silvan-wgpu"}),
+            ("accessibility", {"accesskit"}),
+            ("animations", {"silvan-core"}),
+        ):
+            with self.subTest(feature=feature):
+                target = packages("silvan", "--no-default-features", "--features", feature)
+                self.assertTrue(required <= target, required - target)
+                self.assertTrue(target.isdisjoint({"silvan-winit", "accesskit_winit", "silvan-compiler"}))
+        desktop = packages("silvan", "--no-default-features", "--features", "desktop,accessibility")
+        self.assertIn("accesskit_winit", desktop)
+
 
 if __name__ == "__main__":
     unittest.main()
