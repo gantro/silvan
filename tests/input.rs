@@ -12,8 +12,12 @@ mod controls;
 mod history;
 #[path = "input/long_notes.rs"]
 mod long_notes;
+#[path = "input/mouse.rs"]
+mod mouse;
 #[path = "input/password.rs"]
 mod password;
+#[path = "input/wheel.rs"]
+mod wheel;
 
 fn view(body: View) -> InputView<'static> {
     let styles = css!(

@@ -1,6 +1,7 @@
 //! Window-independent interaction with the mounted, styled document.
 use crate::{
-    Document, EventData, Interaction, LayoutTree, Modifiers, NodeId, Pointer, PointerPhase,
+    Document, EventData, Interaction, LayoutTree, Modifiers, MouseButton, NodeId, Pointer,
+    PointerPhase, events::EventContext,
 };
 use silvan_schema::{Color, DisplayList, PaintCommand, Rect, TextRenderMode};
 use silvan_text::editor::{Edit, Editor};
@@ -22,6 +23,7 @@ pub enum InputEvent {
         position: [f32; 2],
     },
     Leave,
+    /// A wheel request in logical window pixels, positive right and down.
     Scroll {
         position: [f32; 2],
         delta: [f32; 2],
@@ -89,6 +91,9 @@ pub struct InputView<'a> {
     viewport: [f32; 2],
     mode: TextRenderMode,
     state: Interaction,
+    modifiers: Modifiers,
+    buttons: [bool; 3],
+    auxiliary: Option<(NodeId, [f32; 2])>,
     capture: Option<Capture>,
     scrollbar_drag: Option<(Pointer, NodeId, usize, f32)>,
     space_down: Option<NodeId>,
@@ -124,6 +129,9 @@ impl<'a> InputView<'a> {
             viewport,
             mode,
             state: Interaction::default(),
+            modifiers: Modifiers::default(),
+            buttons: [false; 3],
+            auxiliary: None,
             capture: None,
             scrollbar_drag: None,
             space_down: None,
@@ -171,6 +179,7 @@ impl<'a> InputView<'a> {
     pub fn captured(&self) -> Option<NodeId> {
         self.capture
             .map(|c| c.target)
+            .or_else(|| self.auxiliary.map(|(id, _)| id))
             .or_else(|| self.scrollbar_drag.map(|(_, id, _, _)| id))
     }
     pub fn modal(&self) -> Option<NodeId> {
@@ -488,6 +497,9 @@ impl<'a> InputView<'a> {
             }
             if self.captured().is_some_and(|id| !self.eligible(id)) {
                 self.cancel_capture();
+                // Cancellation handlers can write signals even when there
+                // was no active primary control to change interaction state.
+                continue;
             }
             if self.state.hovered.is_some_and(|id| !self.eligible(id)) {
                 self.state.hovered = None;
@@ -854,8 +866,31 @@ impl<'a> InputView<'a> {
         let text = self.field_text(id, text);
         self.edit(id, Edit::Replace(&text));
     }
+    fn event_context(&self, id: NodeId, position: [f32; 2]) -> EventContext {
+        #[cfg(not(feature = "canvas"))]
+        let _ = (id, position);
+        EventContext {
+            #[cfg(feature = "canvas")]
+            canvas_position: self.layout.canvas_point(id, position),
+            modifiers: self.modifiers,
+            buttons: self.buttons,
+            ..Default::default()
+        }
+    }
+
     /// Apply a logical input event and flush its signal writes. True requests a new frame.
     pub fn handle(&mut self, event: InputEvent) -> Result<bool, String> {
+        self.handle_with_modifiers(event, Modifiers::default())
+    }
+
+    /// Like [Self::handle], supplying modifiers for pointer and wheel dispatch.
+    /// Key events always carry their own modifiers.
+    pub fn handle_with_modifiers(
+        &mut self,
+        event: InputEvent,
+        modifiers: Modifiers,
+    ) -> Result<bool, String> {
+        self.modifiers = modifiers;
         let editing = matches!(
             &event,
             InputEvent::Key { pressed: true, .. } | InputEvent::Commit(_) | InputEvent::Preedit(..)
@@ -885,10 +920,20 @@ impl<'a> InputView<'a> {
                     self.rebuild_visuals()?;
                     return Ok(true);
                 }
-                if self.hit(position).is_none() || !self.layout.scroll_at(position, delta) {
+                let Some(target) = self.hit(position) else {
+                    return Ok(false);
+                };
+                let mut context = self.event_context(target, position);
+                context.wheel = Some((position, delta));
+                let allowed = self
+                    .document
+                    .dispatch_at(target, "wheel", EventData::None, context);
+                if allowed && self.layout.scroll_at(position, delta) {
+                    self.popup = None;
+                } else if self.document.flush().is_empty() {
+                    // Cancellation and scroll limits can still leave a dirty drawing.
                     return Ok(false);
                 }
-                self.popup = None;
             }
             InputEvent::Leave => {
                 if self.state.hovered.take().is_none() {

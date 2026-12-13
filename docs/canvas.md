@@ -63,11 +63,36 @@ doc.bind_canvas(id, move || {
 })?;
 ```
 
-`EventData::Pointer.position` stays in logical window pixels. During pointer dispatch by `InputView`, `DomEvent::canvas_position()` reports coordinates in the **target** canvas's drawing, including during capture and bubbling. It uses the same transform as paint, accounting for scrolling, CSS transforms, border, padding, `object-fit` and `object-position`. A non-canvas target, missing layout box, singular transform or manual `Document::dispatch` has no canvas position.
+`DomEvent::position()` reports logical window pixels for pointer and wheel events. `EventData::Pointer.position` keeps the same units. During dispatch by `InputView`, `DomEvent::canvas_position()` reports coordinates in the **target** canvas's drawing, including during capture and bubbling. It uses the same transform as paint, accounting for scrolling, CSS transforms, border, padding, `object-fit` and `object-position`. A non-canvas target, missing layout box, singular transform or manual `Document::dispatch` has no canvas position.
 
 For picking, use `layout.hit_test(point)` to respect clipping and stacking. Then use `layout.canvas_point(id, point)` to convert the point. Conversion alone does not test visibility or clamp coordinates. Points on padding, letterboxing or captured drags can lie outside the drawing. Apply any further transforms inside the recording when calling `canvas::hit_test`.
 
 Give an interactive canvas a descriptive `aria-label` and `tabindex="0"`. Handle `keydown` for keyboard equivalents. Let the default pointer-down action focus and capture the canvas. Track dragging through `pointermove` and clear it on both `pointerup` and `pointercancel`. Use `prevent_default()` on consumed moves to keep touch drags from panning the parent. [Dashboard input example](../examples/dashboard/model.rs)
+
+### Wheel zoom
+
+Try the [part inspector](../examples/README.md#part-inspector). Its [camera and picking code](../examples/viewport/view.rs) uses the same transform to paint both parts and map input back to the model.
+
+Bind `on:wheel={handler}` in `html!`, `on-wheel="{zoom}"` in an HTML file or use `doc.listen(id, "wheel", false, handler)`. Wheel events carry `EventData::None`. Read the following values from `DomEvent` throughout capture, target and bubble.
+
+| Accessor | Value during wheel dispatch |
+|---|---|
+| `position()` | Cursor position in logical window pixels from the top left |
+| `canvas_position()` | Cursor in the target drawing, before the application's own camera transform |
+| `wheel_delta()` | Requested movement in logical window pixels, positive right and down. CSS scaling and zoom leave this value unchanged. |
+| `modifiers()` | Shift, Alt and the keyboard shortcut modifier. The shortcut is Command on macOS and Control without Alt on Windows and Linux. |
+
+The desktop host reverses Winit's wheel sign on both axes. One line is 36 logical pixels. Pixel deltas and the cursor are divided by the window scale. Synthetic hosts pass these logical values directly to `view.handle(InputEvent::Scroll { position, delta })` for empty modifiers or `view.handle_with_modifiers(event, modifiers)` for a specific gesture. Key events keep their own modifiers.
+
+Call `prevent_default()` when consuming a gesture. For cursor-centered zoom, map the cursor back to the model with the old camera, then choose the new translation so that model point stays under the cursor. Signal writes flush even at a scroll limit. An unchanged view needs no redraw. Leave the event uncanceled to scroll the hit container and pass unused movement to its ancestors, subject to overscroll and modal boundaries. `stop_propagation()` alone allows scrolling. Vertical wheel input over open select options moves the highlight first and never reaches the drawing underneath.
+
+### Middle and secondary buttons
+
+Register `on:auxdown` on the canvas or an ancestor to opt in. An auxiliary press captures the hit target for `auxmove`, `auxup` and `auxcancel`. Middle and secondary buttons can be held together. Releasing the last one ends capture even outside the drawing. Clear any drag state on cancellation, including loss of window focus. A primary or touch drag already in progress keeps its capture.
+
+These events carry `EventData::Pointer` with `Pointer::Mouse` and share the position and modifier accessors above. They have no built-in focus, click or menu action. Use `event.button()` to identify a press or release and `event.button_held(MouseButton::Middle)` to track an orbit during movement. Held state reflects the change just delivered. On a secondary release, the application can request a menu and call `view.show_popup(anchor, panel)` from its window handler. See the [orbit and menu tests](../tests/input/mouse.rs).
+
+Synthetic hosts send button changes through `view.handle_mouse_button(button, pressed, position, modifiers)` and send mouse moves or cancellation through `handle_with_modifiers` with `InputEvent::Pointer`. `MouseButton::Primary` follows the existing pointer path. Only the primary button and touch use ordinary pointer activation. The returned boolean requests a frame when the view changes.
 
 ## Paint and composition
 

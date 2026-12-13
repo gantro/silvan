@@ -4,6 +4,9 @@ use silvan::{Color, Easing, FillRule, Transition, canvas::*};
 #[cfg(feature = "headless")]
 #[path = "canvas/pixels.rs"]
 mod pixels;
+#[cfg(feature = "macros")]
+#[path = "canvas/viewport.rs"]
+mod viewport;
 
 use std::time::Duration;
 #[test]

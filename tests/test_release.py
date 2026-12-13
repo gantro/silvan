@@ -74,7 +74,20 @@ class ReleaseChecks(unittest.TestCase):
         manifest = {"package": sibling, "dependencies": {"silvan-text": {"version": "0.1"}}}
         with self.assertRaisesRegex(ValueError, "silvan-text"):
             verify_manifest(manifest, Path("silvan-core-1.0.0-rc.2.crate"),
-                            {"silvan-core", "silvan-text"}, sibling["version"])
+                            {"silvan-core": sibling["version"], "silvan-text": "1.0.0"})
+
+    def test_patch_reuses_an_unchanged_sibling_at_its_declared_version(self):
+        app = {"name": "silvan", "version": "0.4.1"}
+        schema = {"name": "silvan-schema", "version": "0.4.0"}
+        config = {"package": app, "members": ["crates/silvan", "crates/silvan-schema"],
+                  "dependencies": {"silvan-schema": {"version": "0.4.0"}}}
+        versions = verify_versions(config, {"packages": [app, schema]}, {"package": [app, schema]})
+        manifest = {"package": app, "dependencies": {"silvan-schema": {"version": "0.4.0"}}}
+        archive = Path("silvan-0.4.1.crate")
+        verify_manifest(manifest, archive, versions)
+        manifest["dependencies"]["silvan-schema"]["version"] = "0.4.1"
+        with self.assertRaisesRegex(ValueError, "silvan-schema"):
+            verify_manifest(manifest, archive, versions)
 
     def test_dependency_failures_identify_package_and_remedy(self):
         package = {"name": "sample", "version": "1.2.3", "license": "MIT", "source": "registry"}

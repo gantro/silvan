@@ -70,28 +70,29 @@ def verify_document_links(root):
 
 
 def verify_versions(workspace, metadata, lock):
-    version = workspace["package"]["version"]
     names = {Path(member).name for member in workspace["members"]}
+    # A patch can reuse unchanged siblings at their previous version.
+    versions = {name: workspace["dependencies"][name]["version"] for name in names - {"silvan"}}
+    if "silvan" in names:
+        versions["silvan"] = workspace["package"]["version"]
     for source, packages in [("Cargo.lock", lock["package"]), ("cargo metadata", metadata["packages"])]:
         actual = sorted((p["name"], p["version"]) for p in packages if p["name"] in names)
-        if actual != sorted((name, version) for name in names):
-            raise ValueError(f"{source}: expected one {version} entry per workspace member, got {actual}")
-    for name in names - {"silvan"}:
-        if workspace["dependencies"][name]["version"] != version:
-            raise ValueError(f"{name}: update workspace dependency to {version}")
-    return names
+        if actual != sorted(versions.items()):
+            raise ValueError(f"{source}: expected {sorted(versions.items())}, got {actual}")
+    return versions
 
 
-def verify_manifest(manifest, archive, names, version):
+def verify_manifest(manifest, archive, versions):
     package = manifest["package"]
     name = package["name"]
-    if name not in names or package["version"] != version or archive.name != f"{name}-{version}.crate":
+    version = versions.get(name)
+    if not version or package["version"] != version or archive.name != f"{name}-{version}.crate":
         raise ValueError(f"{archive.name}: expected {name} at {version}")
     for section in ("dependencies", "dev-dependencies", "build-dependencies"):
         for dep, spec in manifest.get(section, {}).items():
             sibling = spec.get("package", dep)
-            if sibling in names and (spec.get("version") != version or "path" in spec):
-                raise ValueError(f"{name}: expected normalized {sibling} dependency at {version}")
+            if sibling in versions and (spec.get("version") != versions[sibling] or "path" in spec):
+                raise ValueError(f"{name}: expected normalized {sibling} dependency at {versions[sibling]}")
 
 
 def verify_crate_files(member, name):
@@ -113,7 +114,8 @@ def verify_crate_files(member, name):
     verify_document_links(member)
 
 
-def verify_crates(archives, work, target, offline, consumer_target, version, names):
+def verify_crates(archives, work, target, offline, consumer_target, versions):
+    version = versions["silvan"]
     members = []
     patches = []
     for archive in archives:
@@ -121,7 +123,7 @@ def verify_crates(archives, work, target, offline, consumer_target, version, nam
             src.extractall(work, filter="data")
         member = work / archive.stem
         manifest = tomllib.loads((member / "Cargo.toml").read_text(encoding="utf-8"))
-        verify_manifest(manifest, archive, names, version)
+        verify_manifest(manifest, archive, versions)
         name = manifest["package"]["name"]
         verify_crate_files(member, name)
         if manifest["package"]["license"] != "MIT" or (member / "LICENSE").read_text() != (ROOT / "LICENSE").read_text():
@@ -174,11 +176,10 @@ def package(offline, consumer_target):
     prefix = "silvan-" + version
     metadata = subprocess.check_output(["cargo", "metadata", "--no-deps", "--locked", "--format-version=1"], cwd=ROOT)
     metadata = json.loads(metadata)
-    names = verify_versions(config["workspace"], metadata, tomllib.loads((ROOT / "Cargo.lock").read_text()))
+    versions = verify_versions(config["workspace"], metadata, tomllib.loads((ROOT / "Cargo.lock").read_text()))
     target = Path(metadata["target_directory"])
     cargo(["package", "--workspace", "--allow-dirty", "--locked", "--no-verify", "--target-dir", str(target)], ROOT, offline)
-    archives = [target / "package" / (Path(member).name + "-" + version + ".crate")
-                for member in config["workspace"]["members"]]
+    archives = [target / "package" / f"{name}-{versions[name]}.crate" for name in sorted(versions)]
     dest = target / "dist" / prefix
     dest.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target, prefix="release-") as staging:
@@ -191,7 +192,7 @@ def package(offline, consumer_target):
         verify_document_links(work / prefix)
         cargo(["check", "--workspace", "--all-targets", "--all-features", "--locked", "--target-dir", str(target)], work / prefix, offline)
         cargo(["build", "-p", "silvan", "--example", "counter", "--locked", "--target-dir", str(target)], work / prefix, offline)
-        verify_crates(archives, work / "crates-check", target, offline, consumer_target, version, names)
+        verify_crates(archives, work / "crates-check", target, offline, consumer_target, versions)
         sums = work / "SHA256SUMS"
         files = [*archives, source]
         sums.write_text("".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in files), encoding="ascii")

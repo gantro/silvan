@@ -1,4 +1,4 @@
-use crate::events::{DomEvent, EventData, Listener, Phase};
+use crate::events::{DomEvent, EventContext, EventData, Listener, Phase};
 use crate::reactive::{Effect, Queue, Update, untracked};
 use silvan_schema::{
     NodeId,
@@ -430,16 +430,23 @@ impl Document {
         });
         true
     }
+    pub(crate) fn listens_on_path(&self, target: NodeId, kind: &str) -> bool {
+        std::iter::successors(Some(target), |&id| self.node(id)?.parent()).any(|id| {
+            self.listeners
+                .get(&id)
+                .is_some_and(|listeners| listeners.iter().any(|l| l.kind == kind))
+        })
+    }
     /// Deliver an event synchronously. Returns whether the target's default action may run.
     pub fn dispatch(&mut self, target: NodeId, kind: &'static str, data: EventData) -> bool {
-        self.dispatch_at(target, kind, data, None)
+        self.dispatch_at(target, kind, data, EventContext::default())
     }
     pub(crate) fn dispatch_at(
         &mut self,
         target: NodeId,
         kind: &'static str,
         data: EventData,
-        canvas_position: Option<[f32; 2]>,
+        context: EventContext,
     ) -> bool {
         if self.node(target).is_none() {
             return false;
@@ -455,7 +462,7 @@ impl Document {
             current_target: target,
             phase: Phase::Target,
             data,
-            canvas_position,
+            context,
             prevented: false,
             stopped: false,
         };

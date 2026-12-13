@@ -73,14 +73,94 @@ impl InputView<'_> {
         pointer: Pointer,
         position: [f32; 2],
     ) -> bool {
-        #[cfg(feature = "canvas")]
-        let local = self.layout.canvas_point(id, position);
-        #[cfg(not(feature = "canvas"))]
-        let local = None;
+        let mut context = self.event_context(id, position);
+        if pointer == Pointer::Mouse && matches!(kind, "pointerdown" | "pointerup") {
+            context.button = Some(MouseButton::Primary);
+        } else if pointer != Pointer::Mouse {
+            context.buttons = [false; 3];
+        }
         self.document
-            .dispatch_at(id, kind, EventData::Pointer { pointer, position }, local)
+            .dispatch_at(id, kind, EventData::Pointer { pointer, position }, context)
     }
+
+    /// True for a button whose press the view accepted and has yet to release or cancel.
+    pub fn mouse_button_held(&self, button: MouseButton) -> bool {
+        self.buttons[button as usize]
+    }
+
+    /// Supply a mouse press or release in logical window pixels. Primary input
+    /// follows the ordinary pointer path. An `auxdown` listener on the hit path
+    /// opts into middle and secondary gestures with separate capture.
+    /// Send motion and cancellation through [Self::handle_with_modifiers].
+    pub fn handle_mouse_button(
+        &mut self,
+        button: MouseButton,
+        pressed: bool,
+        position: [f32; 2],
+        modifiers: Modifiers,
+    ) -> Result<bool, String> {
+        if button == MouseButton::Primary {
+            let phase = if pressed {
+                PointerPhase::Down
+            } else {
+                PointerPhase::Up
+            };
+            return self.handle_with_modifiers(
+                InputEvent::Pointer {
+                    pointer: Pointer::Mouse,
+                    phase,
+                    position,
+                },
+                modifiers,
+            );
+        }
+        if self.capture.is_some()
+            || self.scrollbar_drag.is_some()
+            || self.mouse_button_held(MouseButton::Primary)
+            || self.mouse_button_held(button) == pressed
+        {
+            return Ok(false);
+        }
+        let id = if let Some((target, _)) = self.auxiliary {
+            target
+        } else {
+            let Some((id, None)) = self.hit_with_bar(position) else {
+                return Ok(false);
+            };
+            if !self.eligible(id) || !self.document.listens_on_path(id, "auxdown") {
+                return Ok(false);
+            }
+            id
+        };
+        self.modifiers = modifiers;
+        self.buttons[button as usize] = pressed;
+        self.auxiliary = (self.mouse_button_held(MouseButton::Middle)
+            || self.mouse_button_held(MouseButton::Secondary))
+        .then_some((id, position));
+        let kind = if pressed { "auxdown" } else { "auxup" };
+        let mut context = self.event_context(id, position);
+        context.button = Some(button);
+        self.document.dispatch_at(
+            id,
+            kind,
+            EventData::Pointer {
+                pointer: Pointer::Mouse,
+                position,
+            },
+            context,
+        );
+        if self.document.flush().is_empty() {
+            return Ok(false);
+        }
+        self.refresh()?;
+        Ok(true)
+    }
+
     pub(super) fn cancel_capture(&mut self) {
+        self.buttons = [false; 3];
+        if let Some((id, last)) = self.auxiliary.take() {
+            self.dispatch_pointer(id, "auxcancel", Pointer::Mouse, last);
+        }
         self.scrollbar_drag = None;
         if let Some(c) = self.capture.take() {
             self.custom_pointer(c.target, c.pointer, PointerPhase::Cancel, c.last);
@@ -94,13 +174,28 @@ impl InputView<'_> {
         phase: PointerPhase,
         p: [f32; 2],
     ) -> Result<bool, String> {
-        if self.capture.is_some_and(|c| c.pointer != pointer) {
+        if let Some((id, _)) = self.auxiliary {
+            match (pointer, phase) {
+                (Pointer::Mouse, PointerPhase::Move) => {
+                    self.auxiliary = Some((id, p));
+                    self.dispatch_pointer(id, "auxmove", pointer, p);
+                }
+                (Pointer::Mouse, PointerPhase::Cancel) => self.cancel_capture(),
+                _ => return Ok(false),
+            }
+            return Ok(!self.document.flush().is_empty());
+        }
+        if self.capture.is_some_and(|c| c.pointer != pointer)
+            || self
+                .scrollbar_drag
+                .is_some_and(|(owner, ..)| owner != pointer)
+        {
             return Ok(false);
         }
-        if let Some((owner, id, axis, grab)) = self.scrollbar_drag {
-            if owner != pointer {
-                return Ok(false);
-            }
+        if pointer == Pointer::Mouse && phase != PointerPhase::Move {
+            self.buttons[MouseButton::Primary as usize] = phase == PointerPhase::Down;
+        }
+        if let Some((_, id, axis, grab)) = self.scrollbar_drag {
             if phase == PointerPhase::Move {
                 self.layout.drag_scrollbar(id, axis, p, grab);
             }

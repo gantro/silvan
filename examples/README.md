@@ -27,6 +27,16 @@ cargo run --locked --release -p silvan --features headless --example dashboard -
 
 [Dashboard](dashboard/main.rs) · [Input and data](dashboard/model.rs) · [Chart and markers](dashboard/chart.rs) · [WGPU passes](dashboard/surfaces.rs) · [Shaders](dashboard/wind.wgsl) · [Canvas API](../docs/canvas.md)
 
+## Part inspector
+
+```sh
+cargo run --locked -p silvan --example viewport
+```
+
+Select a part in the drawing or use **Next part**. The inspector shows its name and the zoom percentage. Wheel zoom keeps the model point beneath the cursor fixed. Hold Shift while scrolling or move over the inspector to scroll the page. Tab to the drawing and use **+**, **-** and **0** to zoom in, zoom out and reset.
+
+Add `-- --smoke` to check the native window after a scripted pick and zoom. The [viewport code](viewport/view.rs) also drives the [offscreen and input checks](../tests/canvas/viewport.rs).
+
 ## Field note index
 
 Run `cargo run --locked -p silvan --example note_index` to open 100,000 notes. Tab enters the table. Arrow keys move between column headers and data cells. Home and End move to the first and last columns, Page Up and Page Down move a viewport, and Ctrl+Home/End (Command on macOS) reach the first header and last cell. Enter or Space on a header sorts that column. Activate **Review progress** on a data row to change that note’s review level. The edit follows the record through sorting and scrolling. [Example](note_index/component.rs)

@@ -50,6 +50,39 @@ pub fn run_input_window_with_textures<'a>(
     );
     windows.run()
 }
+fn mouse_button(button: MouseButton) -> Option<silvan_core::MouseButton> {
+    use silvan_core::MouseButton as Button;
+    match button {
+        MouseButton::Left => Some(Button::Primary),
+        MouseButton::Middle => Some(Button::Middle),
+        MouseButton::Right => Some(Button::Secondary),
+        _ => None,
+    }
+}
+
+fn wheel_input(cursor: [f64; 2], delta: MouseScrollDelta, scale: f64) -> InputEvent {
+    let logical = |p: [f64; 2]| p.map(|n| (n / scale) as f32);
+    InputEvent::Scroll {
+        position: logical(cursor),
+        delta: match delta {
+            MouseScrollDelta::LineDelta(x, y) => [-x * 36., -y * 36.],
+            MouseScrollDelta::PixelDelta(d) => logical([-d.x, -d.y]),
+        },
+    }
+}
+
+fn input_modifiers(state: ModifiersState) -> Modifiers {
+    Modifiers {
+        shortcut: if cfg!(target_os = "macos") {
+            state.super_key()
+        } else {
+            state.control_key() && !state.alt_key()
+        },
+        shift: state.shift_key(),
+        alt: state.alt_key(),
+    }
+}
+
 pub(super) struct DesktopInput<'a> {
     pub view: InputView<'a>,
     clear: Option<Color>,
@@ -147,6 +180,7 @@ impl<'a> DesktopInput<'a> {
     ) -> Result<WindowAction, String> {
         let scale = window.scale_factor();
         let logical = |p: [f64; 2]| p.map(|n| (n / scale) as f32);
+        let modifiers = input_modifiers(self.modifiers);
         let event = match event {
             WindowEvent::Focused(true) => {
                 let (width, overlay) = crate::scrollbar::metrics();
@@ -181,31 +215,24 @@ impl<'a> DesktopInput<'a> {
                 self.cursor = None;
                 InputEvent::Leave
             }
-            WindowEvent::MouseInput {
-                button: MouseButton::Left,
-                state: ElementState::Released,
-                ..
-            } if self.cursor.is_none() => InputEvent::Pointer {
-                pointer: Pointer::Mouse,
-                phase: PointerPhase::Cancel,
-                position: [0.; 2],
-            },
-            WindowEvent::MouseInput {
-                button: MouseButton::Left,
-                state,
-                ..
-            } => {
-                let Some(p) = self.cursor else {
+            WindowEvent::MouseInput { button, state, .. } => {
+                let Some(button) = mouse_button(*button) else {
                     return Ok(WindowAction::Keep);
                 };
+                let pressed = *state == ElementState::Pressed;
+                if let Some(p) = self.cursor {
+                    let changed =
+                        self.view
+                            .handle_mouse_button(button, pressed, logical(p), modifiers)?;
+                    return self.after_input(changed);
+                }
+                if pressed || !self.view.mouse_button_held(button) {
+                    return Ok(WindowAction::Keep);
+                }
                 InputEvent::Pointer {
                     pointer: Pointer::Mouse,
-                    phase: if *state == ElementState::Pressed {
-                        PointerPhase::Down
-                    } else {
-                        PointerPhase::Up
-                    },
-                    position: logical(p),
+                    phase: PointerPhase::Cancel,
+                    position: [0.; 2],
                 }
             }
             WindowEvent::Touch(t) => InputEvent::Pointer {
@@ -222,13 +249,7 @@ impl<'a> DesktopInput<'a> {
                 let Some(p) = self.cursor else {
                     return Ok(WindowAction::Keep);
                 };
-                InputEvent::Scroll {
-                    position: logical(p),
-                    delta: match delta {
-                        MouseScrollDelta::LineDelta(x, y) => [-x * 36., -y * 36.],
-                        MouseScrollDelta::PixelDelta(d) => logical([-d.x, -d.y]),
-                    },
-                }
+                wheel_input(p, *delta, scale)
             }
             WindowEvent::ModifiersChanged(m) => {
                 self.modifiers = m.state();
@@ -245,19 +266,9 @@ impl<'a> DesktopInput<'a> {
                     Key::Character(c) => c.to_string(),
                     _ => return Ok(WindowAction::Keep),
                 };
-                let shortcut = if cfg!(target_os = "macos") {
-                    self.modifiers.super_key()
-                } else {
-                    self.modifiers.control_key() && !self.modifiers.alt_key()
-                };
-                let modifiers = Modifiers {
-                    shortcut,
-                    shift: self.modifiers.shift_key(),
-                    alt: self.modifiers.alt_key(),
-                };
                 let pressed = event.state == ElementState::Pressed;
                 let text = if pressed
-                    && shortcut
+                    && modifiers.shortcut
                     && key.eq_ignore_ascii_case("v")
                     && self.view.accepts_ime()
                 {
@@ -280,7 +291,12 @@ impl<'a> DesktopInput<'a> {
             WindowEvent::Ime(Ime::Disabled) => InputEvent::CancelIme,
             _ => return Ok(WindowAction::Keep),
         };
-        if self.view.handle(event)? {
+        let changed = self.view.handle_with_modifiers(event, modifiers)?;
+        self.after_input(changed)
+    }
+
+    fn after_input(&mut self, changed: bool) -> Result<WindowAction, String> {
+        if changed {
             if let Some(text) = self.view.pending_clipboard_text().map(str::to_owned) {
                 let written = self.clipboard().is_some_and(|c| c.set_text(text).is_ok());
                 self.view.finish_clipboard_write(written)?;
@@ -289,5 +305,51 @@ impl<'a> DesktopInput<'a> {
         } else {
             Ok(WindowAction::Keep)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_mouse_maps_only_the_supported_buttons() {
+        use silvan_core::MouseButton as Button;
+        assert_eq!(mouse_button(MouseButton::Left), Some(Button::Primary));
+        assert_eq!(mouse_button(MouseButton::Middle), Some(Button::Middle));
+        assert_eq!(mouse_button(MouseButton::Right), Some(Button::Secondary));
+        assert_eq!(mouse_button(MouseButton::Back), None);
+    }
+
+    #[test]
+    fn wheel_units_direction_and_modifiers_match_the_logical_host() {
+        for scale in [1., 2.] {
+            let cursor = [12.5 * scale, 31. * scale];
+            for (raw, expected) in [
+                (MouseScrollDelta::LineDelta(0.5, -1.), [-18., 36.]),
+                (
+                    MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(
+                        3. * scale,
+                        -7.5 * scale,
+                    )),
+                    [-3., 7.5],
+                ),
+            ] {
+                let InputEvent::Scroll { position, delta } = wheel_input(cursor, raw, scale) else {
+                    panic!()
+                };
+                assert_eq!(position, [12.5, 31.]);
+                assert_eq!(delta, expected);
+            }
+        }
+        let shortcut = if cfg!(target_os = "macos") {
+            ModifiersState::SUPER
+        } else {
+            ModifiersState::CONTROL
+        };
+        let m = input_modifiers(shortcut | ModifiersState::SHIFT);
+        assert!(m.shortcut && m.shift && !m.alt);
+        let m = input_modifiers(ModifiersState::CONTROL | ModifiersState::ALT);
+        assert!(m.alt && !m.shortcut);
     }
 }

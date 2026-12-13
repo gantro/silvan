@@ -82,6 +82,11 @@ fn supported_event(key: &str) -> bool {
             | "on:pointerup"
             | "on:pointermove"
             | "on:pointercancel"
+            | "on:wheel"
+            | "on:auxdown"
+            | "on:auxmove"
+            | "on:auxup"
+            | "on:auxcancel"
             | "on:cancel"
             | "on:close"
             | "on:compositionstart"
@@ -352,6 +357,24 @@ mod tests {
     }
 
     #[test]
+    fn wheel_bindings_share_the_event_slot_and_locate_misspellings() {
+        let bindings = [("handler".into(), syn::parse_quote!(handler))].into();
+        for html in [
+            syn::parse_str::<Html>("<canvas on:wheel={handler}/>").unwrap(),
+            compile_html_file(r#"<canvas on-wheel="{handler}"/>"#, &bindings).unwrap(),
+        ] {
+            let SlotKind::Event(i) = html.slots[0].kind else {
+                panic!()
+            };
+            assert_eq!(html.strings[i], "wheel");
+        }
+        let error = compile_html_file("<canvas\n  on-whell=\"{handler}\"/>", &bindings)
+            .err()
+            .unwrap();
+        assert_eq!(error, "2:3: unsupported event binding `on:whell`");
+    }
+
+    #[test]
     fn rejects_invalid_markup_at_compile_time() {
         for (source, message) in [
             ("<div><b/></span>", "expected </div>"),
@@ -368,7 +391,10 @@ mod tests {
             ),
             (r#"<input read-only=""/>"#, "use `readonly`"),
             (r#"<input Type="pasword"/>"#, "unknown input type `pasword`"),
-            ("<x on:wheel={handler}/>", "unsupported event"),
+            (
+                "<x on:whell={handler}/>",
+                "unsupported event binding `on:whell`",
+            ),
             ("<x/><y/>", "one root"),
         ] {
             assert!(

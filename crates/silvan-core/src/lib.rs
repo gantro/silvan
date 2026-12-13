@@ -19,7 +19,7 @@ mod input;
 mod layout;
 #[cfg(any(feature = "animations", feature = "canvas"))]
 pub mod transition;
-pub use events::{DomEvent, EventData, Modifiers, Phase, Pointer, PointerPhase};
+pub use events::{DomEvent, EventData, Modifiers, MouseButton, Phase, Pointer, PointerPhase};
 pub use input::{InputEvent, InputView};
 mod virtual_list;
 pub use virtual_list::{RowWindow, VirtualList};
