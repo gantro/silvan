@@ -2,6 +2,30 @@
 
 Use the `macros` feature to display large collections without mounting every row. Give the container a definite height and each row a fixed height in logical pixels, including spacing. Choose a small overscan to keep nearby rows ready for scrolling.
 
+## Validate record IDs before importing
+
+An `html!` loop such as `for id in rows.get() { ... }` requires unique keys. Duplicate keys panic when Silvan reconciles the children during mounting or a later flush. The `virtual_table` builder checks its initial keys and returns `Err` on duplicates. Handle that error before replacing a mounted view.
+
+For a keyed loop, validate the entire incoming batch before publishing it. This example replaces the order of task IDs. If a task also has imported data, stage that data alongside the IDs until validation succeeds.
+
+```rust
+use silvan::Signal;
+use std::collections::HashSet;
+
+fn import(rows: &Signal<Vec<u64>>, incoming: Vec<u64>) -> Result<(), u64> {
+    let mut seen = HashSet::new();
+    for &id in &incoming {
+        if !seen.insert(id) {
+            return Err(id);
+        }
+    }
+    rows.set(incoming);
+    Ok(())
+}
+```
+
+On error, show the duplicate ID alongside the current view. Leaving the signal alone preserves the mounted rows, keyboard focus, pending edits and undo history. For an append, check the combined old and new IDs. Use durable record IDs so a successful reorder can retain the same controls.
+
 ## Fixed-height lists
 
 `virtual_list` returns a scrolling view and its controller. Bind a separate controller to each mounted list. The controller follows normal wheel, touch, focus-reveal and resize updates. Scrolling preserves IDs in overlapping rows. Leaving the mounted range releases a row's handlers, effects and local editor state. Keep persistent row data in the application model. Rows are keyed by index and each row must occupy the declared height, including spacing.

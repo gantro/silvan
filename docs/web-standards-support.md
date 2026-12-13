@@ -28,6 +28,11 @@ Silvan sources include [input controls](../crates/silvan-core/src/input.rs), [la
 | [`<label>`](https://html.spec.whatwg.org/multipage/forms.html#the-label-element) | Partial | A for/id pair or wrapping label names and activates a control. The first matching external label supplies its accessible name. |
 | [`<button>`, `<input type="button">`](https://html.spec.whatwg.org/multipage/form-elements.html#the-button-element) | Partial | Pointer, Enter and Space activate the button. Input buttons display value. Buttons support modal commands. Standard submit and reset behavior is unavailable. |
 | [`<input type="text">`](https://html.spec.whatwg.org/multipage/input.html) | Partial | This is the default when type is omitted. Supports selection, clipboard, IME, [undo and redo](input.md#undo-and-redo), `readonly` and `maxlength`. Recognized types without a specialized widget also use this editor. For example, number has no numeric validation. [Unknown input types](input.md#boolean-bindings-and-live-state) produce diagnostics. |
+| `date`, `datetime-local`, `month`, `week`, `time` inputs | Text fallback | Single-line editor. No calendar, time picker or date validation. Even `2026-02-31` remains a text draft. |
+| `number` input | Text fallback | Single-line editor. Accepts `abc`. No numeric parsing, spinner or enforcement of `min`, `max` or `step`. |
+| `email`, `search`, `tel`, `url` inputs | Text fallback | Single-line editor with ordinary text actions. No format validation or specialized search controls. |
+| `color`, `file` inputs | Text fallback | Single-line editor. No color or file picker. Applications can [request file selection](input.md#window-owned-file-selection) separately. |
+| `image`, `reset`, `submit` inputs | Text fallback | Single-line editor. No image button, form reset or submission. Use a button with a Rust handler for commands. |
 | [`<input type="password">`](https://html.spec.whatwg.org/multipage/input.html#password-state-(type=password)) | Partial | [Password fields](input.md#password-fields) mask committed and composing text, expose protected accessibility semantics and block copy, cut and history. The application retains the value. Browser password management and autofill are outside this control. |
 | `<input type="checkbox">`, `<input type="radio">` | Partial | Pointer, Space and AccessKit change live checkedness independently of the declared default. A changed Rust binding updates both. Radios group by nonempty name and enclosing form. Explicit form owners and form reset are unavailable. |
 | `<input type="range">` | Partial | Pointer and keyboard adjust value using min, max and `step`. A slider with `step="any"` falls back to a `step` of 1. |
@@ -40,6 +45,16 @@ Silvan sources include [input controls](../crates/silvan-core/src/input.rs), [la
 | `<table>`, `<thead>`, `<tbody>`, `<tfoot>`, `<tr>`, `<th>`, `<td>` | Partial | Expose table, row-group, row, column/row-header and cell roles. The virtual table uses an interactive grid role, fixed-height rows, explicit tracks, logical indices and a single keyboard focus stop. |
 | `<menu popover>` | Partial | A button can open an anchored menu. Arrow keys navigate enabled menu items and Escape restores focus to the trigger. |
 | Other tag names | Generic only | Names that fit the template grammar can be styled and receive events. An `<a>` has no link navigation. Use a registered `<img src>` for an SVG parsed by `svg!` or `svg_file!`. |
+
+### Fallbacks and accessibility
+
+**Text fallback** preserves the declared input type and uses the same editor as `text`. [Validate drafts in application code](input.md#validating-text-drafts) before changing the model. With accessibility enabled, these are the AccessKit roles and actions for ordinary enabled elements without scrollable overflow.
+
+| Element | Role | Actions |
+| --- | --- | --- |
+| Every editable text fallback above | `TextInput` | `Focus`, `ScrollIntoView`, `SetTextSelection`, `SetValue`, `ReplaceSelectedText`. Read-only fields omit the last two. No increment, decrement or picker actions. |
+| `div` with `role="tree"` or `role="treeitem"` | `GenericContainer` | Adding `tabindex` enables `Focus` and `ScrollIntoView`. No built-in tree navigation, expansion or selection. |
+| Labelled, focusable `canvas` | `Canvas` | `Focus` and `ScrollIntoView`. Drawing commands create no accessible children or per-shape actions. |
 
 ## CSS selectors
 

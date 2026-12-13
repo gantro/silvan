@@ -215,6 +215,15 @@ pub struct Windows<'a, M: Send + 'static> {
 #[cfg(feature = "desktop")]
 impl<'a, M: Send + 'static> Windows<'a, M> {
     /// Mount an independent document and return its address for callbacks and background workers.
+    ///
+    /// Configure windows before [Self::run]. Returning `Err` from a handler exits the
+    /// shared event loop and makes [Self::run] return the error for the whole group.
+    /// Use [crate::WindowAction::Close] to close just this window.
+    ///
+    /// For a recoverable error such as a failed save, keep the draft, clear the
+    /// pending operation, set a status signal and return `Ok(WindowAction::Refresh)`.
+    /// A worker can send its result back via [crate::WindowHandle::send]. Check
+    /// that the saved revision is still current before resuming a deferred close.
     pub fn open(
         &mut self,
         configure: impl FnOnce(App<'a>) -> App<'a>,

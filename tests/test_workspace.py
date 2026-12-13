@@ -1,7 +1,11 @@
 """Check Silvan's host, target and windowing boundaries using Cargo's resolver."""
 
+import os
 from pathlib import Path
+import re
+import shutil
 import subprocess
+import tempfile
 import unittest
 
 
@@ -20,6 +24,38 @@ def packages(crate, *options, include_macros=False):
 
 
 class WorkspaceBoundaries(unittest.TestCase):
+    def test_downstream_window_handlers(self):
+        # Exercise the guide verbatim. Only a second package requests hot reload.
+        guide = (ROOT / "docs/features.md").read_text(encoding="utf-8")
+        handler, = (code for code in re.findall(r"```rust\n(.*?)```", guide, re.S)
+                    if "fn open_status(" in code)
+        target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
+        target.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=target, prefix="window-consumer-") as tmp:
+            app = Path(tmp)
+            watcher = app / "watcher"
+            watcher.mkdir()
+            silvan = (ROOT / "crates/silvan").as_posix()
+            (watcher / "Cargo.toml").write_text(
+                '[package]\nname = "watcher"\nversion = "0.0.0"\nedition = "2024"\n'
+                '[lib]\npath = "lib.rs"\n[dependencies]\n'
+                f'silvan = {{ path = "{silvan}", features = ["hot-reload"] }}\n', encoding="utf-8")
+            (watcher / "lib.rs").write_text(
+                'pub use silvan::InputWindowEvent::{StylesheetReloaded, StylesheetError};\n',
+                encoding="utf-8")
+            (app / "Cargo.toml").write_text(
+                '[workspace]\n[package]\nname = "window-consumer"\nversion = "0.0.0"\nedition = "2024"\n'
+                '[lib]\npath = "lib.rs"\n'
+                '[[example]]\nname = "legacy"\n'
+                f'path = "{(ROOT / "tests/downstream_windows/legacy.rs").as_posix()}"\n'
+                '[dependencies]\nwatcher = { path = "watcher", optional = true }\n'
+                f'silvan = {{ path = "{silvan}" }}\n', encoding="utf-8")
+            (app / "lib.rs").write_text(handler, encoding="utf-8")
+            shutil.copyfile(ROOT / "Cargo.lock", app / "Cargo.lock")
+            for args in (["--lib", "--example", "legacy"], ["--locked", "--lib", "--features", "watcher"]):
+                subprocess.run(["cargo", "check", *args], cwd=app, check=True,
+                               env={**os.environ, "CARGO_TARGET_DIR": str(target)})
+
     def test_default_compiler_is_host_only(self):
         host_and_target = packages("silvan", include_macros=True)
         self.assertIn("silvan-macros", host_and_target)

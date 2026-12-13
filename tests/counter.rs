@@ -17,6 +17,32 @@ fn subtree(doc: &Document, root: NodeId) -> Vec<NodeId> {
 }
 
 #[test]
+fn file_backed_inspector_rebinds_its_hide_button_on_remount() {
+    fn panel(visible: silvan::Signal<bool>) -> silvan::View {
+        silvan::html_file!("counter/inspector.html", hide = move |_| visible.set(false))
+    }
+
+    let visible = signal(true);
+    let is_visible = visible.clone();
+    let hide = visible.clone();
+    let mut doc = Document::new();
+    let root = doc.mount(html! {
+        <main>if is_visible.get() { panel(hide.clone()) }</main>
+    });
+    let first = doc.find_id(root, "hide").unwrap();
+    doc.click(first);
+    assert!(doc.find_id(root, "inspector").is_none());
+    visible.set(true);
+    doc.flush();
+    let second = doc.find_id(root, "hide").unwrap();
+    assert_ne!(first, second);
+    doc.click(first);
+    assert!(visible.get());
+    doc.click(second);
+    assert!(!visible.get());
+}
+
+#[test]
 fn clicking_the_example_updates_only_the_bound_text_in_the_original_mount() {
     let view = counter();
     let another = counter();

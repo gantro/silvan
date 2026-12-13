@@ -25,6 +25,39 @@ Mount an `html!` view in a `Document`. Pass `control_stylesheet()` to the defaul
 
 Associate a label through `<label for="...">` and a matching control ID, wrap the control in a label, or provide an accessible name with `aria-label`. Set boolean attributes by presence, for example `disabled=""`. Disabled controls skip focus and activation. Read-only fields permit selection and copying, except that passwords still block copying. A negative `tabindex` allows explicit focus and skips sequential traversal. Positive values precede ordinary DOM-order stops.
 
+### Validating text drafts
+
+Silvan recognizes more input types than it has specialized controls. The following types all use the single-line text editor. They support selection, clipboard, undo, IME and `maxlength`. AccessKit exposes an enabled editable field as `TextInput` with `Focus`, `ScrollIntoView`, `SetTextSelection`, `SetValue` and `ReplaceSelectedText`. Read-only fields keep the first three actions.
+
+| Input types | What the application supplies |
+| --- | --- |
+| `date`, `datetime-local`, `month`, `week`, `time` | Calendar and time parsing, range checks and any picker |
+| `number` | Parsing, finite values, bounds and steps. For a bounded slider use `range`. |
+| `email`, `tel`, `url`, `search` | Format checks and search commands |
+| `file`, `color` | A [file dialog](#window-owned-file-selection) or a color chooser |
+| `image`, `reset`, `submit` | Explicit button actions for these operations |
+
+Keep the draft from `on:input` separate from the saved value. For example, a booking app can offer a list of available days and require a positive seat count. Call this function on **Apply** and display any error beside the fields. Both `2026-02-31` and `abc` remain editable after rejection.
+
+```rust
+fn apply_booking(
+    day: &str,
+    seats: &str,
+    available_days: &[&str],
+    booking: &mut (String, u32),
+) -> Result<(), &'static str> {
+    if !available_days.contains(&day) {
+        return Err("Choose an available day");
+    }
+    let count = seats.parse::<u32>().ok().filter(|&n| n > 0)
+        .ok_or("Enter a positive seat count")?;
+    *booking = (day.to_owned(), count);
+    Ok(())
+}
+```
+
+For a parts list, a `div` with `role="tree"` or `role="treeitem"` remains a `GenericContainer`. A drawing is one `Canvas` node. On these elements `tabindex="0"` enables focus and scroll-into-view actions. Provide keyboard controls and expose selectable objects through labelled controls alongside the drawing. See the [role and action matrix](web-standards-support.md#fallbacks-and-accessibility).
+
 ### Boolean bindings and live state
 
 Both template formats accept ASCII case variants of `type`, `disabled`, `readonly`, `checked`, `selected` and `maxlength`. Read these attribute names in lowercase. The compiler rejects conflicting declarations such as `type="text" TYPE="password"`. Use `readonly` or `readOnly` instead of `read-only`.
@@ -135,6 +168,14 @@ windows.on_close_requested(&editor, || Message::CloseRequested)?;
 ```
 
 Handle `InputWindowEvent::Message(Message::CloseRequested)` on the UI thread. Return `WindowAction::Close` to accept, `Keep` to cancel or `Refresh` after opening a confirmation dialog. While the window stays open, further requests can arrive. Reuse the active confirmation. A later handler can return `Close`, or a worker can call `handle.close()` to close directly. Other windows retain their own behavior. See the [editor and preview](../examples/editor_preview/main.rs).
+
+### Recovering from a failed save
+
+An `Err` from a `Windows::open` handler ends the shared event loop. `Windows::run` returns that error, even if another window was still open. Reserve this path for failures that prevent the application from continuing. Use `Ok(WindowAction::Close)` to retire only the addressed window.
+
+In the [editor](../examples/editor_preview/main.rs), the file worker sends the result back as a message. [`Note::finish`](../examples/editor_preview/files.rs) clears the pending operation and takes the deferred close request. On failure it puts the path and error into the status signal, leaves the saved revision alone and returns a task that restores focus. The handler returns `Ok(WindowAction::Refresh)`, so the user can correct the problem and retry while the preview stays open.
+
+A successful retry saves the revision captured when the worker started. If a newer edit arrived, that revision becomes the saved baseline and the current draft stays open. The **Unsaved** indicator compares their contents. Only a successful save of the still-current revision can resume the deferred close.
 
 ### Window-owned file selection
 

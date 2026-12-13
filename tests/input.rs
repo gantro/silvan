@@ -4,6 +4,8 @@ use silvan::{
 };
 use std::{cell::RefCell, rc::Rc};
 
+#[path = "input/contracts.rs"]
+mod contracts;
 #[path = "input/controls.rs"]
 mod controls;
 #[path = "input/history.rs"]

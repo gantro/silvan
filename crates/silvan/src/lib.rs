@@ -180,6 +180,8 @@ pub use silvan_core::accesskit;
 /// In child position, `if condition { view }` mounts a child while the condition is true.
 /// `for key in keys { view }` retains a child per unique key. The body returns a `View` and
 /// runs only when a new child is needed. Both forms own a stable fragment in the document.
+/// Duplicate keys panic when the loop mounts or reconciles. Validate imported keys
+/// before updating the signal. [`virtual_table`] returns an error for duplicate initial keys.
 ///
 /// ```
 /// use silvan::{html, signal};
@@ -192,6 +194,44 @@ pub use silvan_core::accesskit;
 ///     </section>
 /// };
 /// ```
+///
+/// # Mounting an inspector panel
+///
+/// In child position, `{panel()}` is a text binding. It requires `ToString`, so
+/// returning a [View] there produces a formatting error. Return the child view
+/// from an `if` or keyed `for` block. Keep state that should survive hiding the
+/// panel outside the block. Each new mount gets fresh node IDs and handlers.
+///
+/// ```
+/// use silvan::prelude::*;
+///
+/// fn panel(visible: Signal<bool>) -> View {
+///     html! {
+///         <aside id="inspector">
+///             <button id="hide" on:click={move |_| visible.set(false)}>"Hide"</button>
+///         </aside>
+///     }
+/// }
+///
+/// let visible = signal(true);
+/// let show = visible.clone();
+/// let is_visible = visible.clone();
+/// let mut doc = Document::new();
+/// let root = doc.mount(html! {
+///     <main>
+///         <button id="show" on:click={move |_| show.set(true)}>"Inspect"</button>
+///         if is_visible.get() { panel(visible.clone()) }
+///     </main>
+/// });
+/// let first = doc.find_id(root, "inspector").unwrap();
+/// doc.click(doc.find_id(root, "hide").unwrap());
+/// assert!(doc.node(first).is_none());
+/// assert!(doc.find_id(root, "inspector").is_none());
+/// doc.click(doc.find_id(root, "show").unwrap());
+/// assert_ne!(doc.find_id(root, "inspector").unwrap(), first);
+/// ```
+///
+/// The panel itself can also use [`html_file!`]. Keep the Rust `if` in the inline parent.
 #[cfg(feature = "macros")]
 #[macro_export]
 macro_rules! html {
@@ -199,6 +239,19 @@ macro_rules! html {
 }
 
 /// Compile a source-relative HTML file with named Rust slot expressions.
+///
+/// For the [`html!`] inspector, put this in `inspector.html` beside the Rust file.
+/// Write literal text without Rust quotes and use a quoted `on-click` slot in
+/// place of the inline `on:click={...}` expression.
+///
+/// ```html
+/// <aside id="inspector">
+///     <button id="hide" on-click="{hide}">Hide</button>
+/// </aside>
+/// ```
+///
+/// The body of `panel` becomes
+/// `html_file!("inspector.html", hide = move |_| visible.set(false))`.
 #[cfg(feature = "macros")]
 #[macro_export]
 macro_rules! html_file {

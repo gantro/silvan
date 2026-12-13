@@ -26,6 +26,32 @@ silvan = { version = "0.4.0", default-features = false, features = ["headless", 
 
 Both text providers consume the same positioned glyphs. Without either, leave text out of rendered scenes.
 
+## Window handlers across feature sets
+
+With desktop defaults, `InputWindowEvent` has five variants. Enabling `hot-reload` also compiles in `StylesheetReloaded` and `StylesheetError(String)` so a window can react to stylesheet saves. Another dependency on the same version of Silvan can enable this feature for the whole application. A previously exhaustive five-arm match then fails to compile, even if this window never watches a file.
+
+Match the events your window owns and return `Keep` for the rest. This handler works in both builds. An application that explicitly enables `hot-reload` can handle the two stylesheet events before the fallback arm.
+
+```rust
+use silvan::prelude::*;
+
+pub fn open_status(windows: &mut silvan::Windows<'_, String>) -> silvan::Result<WindowHandle<String>> {
+    let status = signal(String::new());
+    let label = status.clone();
+    windows.open(
+        |app| app.title("Status"),
+        || html! { <p>{move || label.get()}</p> },
+        move |event, _, _| match event {
+            InputWindowEvent::Message(text) => {
+                status.set(text);
+                Ok(WindowAction::Refresh)
+            }
+            _ => Ok(WindowAction::Keep),
+        },
+    )
+}
+```
+
 ## Font selection and rendering
 
 Supply a primary face with `App::font` or build a `FontRegistry` and pass it to `App::font_registry`. For installed fallback faces, enable `system-fonts` and call `fonts.discover_system_fonts()`. Explicit faces take precedence for each grapheme. Without discovery, the registry uses only the faces your application supplies.

@@ -1,4 +1,4 @@
-use super::{Message, passage};
+use super::{Message, files, passage};
 use silvan::{InputEvent, InputView, NodeId, Pointer, PointerPhase, prelude::*};
 use std::{
     sync::mpsc::{Receiver, RecvTimeoutError, Sender},
@@ -23,6 +23,8 @@ pub enum Check {
     Modal,
     Operate,
     Publish,
+    Edit,
+    Republish,
     Retire,
     Late,
     Survivor,
@@ -31,6 +33,7 @@ pub enum Check {
 pub enum Notice {
     Frame(Role, u32),
     Published(usize),
+    SaveFinished,
     Theme(Role, ColorScheme),
     #[cfg(feature = "hot-reload")]
     Reloaded(Role),
@@ -115,6 +118,11 @@ pub fn check(
             }
             click(view, "publish")?;
         }
+        (Role::Editor, Check::Edit) => {
+            view.focus_node(node(view, "draft")?)?;
+            view.handle(InputEvent::Commit(" first ".into()))?;
+        }
+        (Role::Editor, Check::Republish) => click(view, "publish")?,
         (_, Check::Retire) => {
             // Both commands enter the same proxy queue before this callback returns.
             if !handle.close() || !handle.send(Message::Check(Check::Late)) {
@@ -139,6 +147,83 @@ pub fn check(
         _ => return Err("check reached wrong window".into()),
     }
     Ok(WindowAction::Refresh)
+}
+
+/// Supply deterministic picker results during smoke runs. Both writes still
+/// use the editor's worker, completion message and deferred close handler.
+pub struct SaveProbe {
+    dir: tempfile::TempDir,
+    retry: bool,
+    original: String,
+}
+
+impl SaveProbe {
+    pub fn new() -> std::io::Result<Self> {
+        Ok(Self {
+            dir: tempfile::tempdir()?,
+            retry: false,
+            original: String::new(),
+        })
+    }
+
+    pub fn observe(
+        &mut self,
+        task: files::FileTask,
+        note: &mut files::Note,
+        view: &mut InputView<'_>,
+        observer: &Option<Sender<Notice>>,
+    ) -> Result<files::FileTask, String> {
+        let path = self.dir.path().join("retry.txt");
+        match task {
+            files::FileTask::Pick(dialog, _) => {
+                // A directory is an invalid file destination on every backend.
+                let destination = if self.retry {
+                    path
+                } else {
+                    self.dir.path().to_owned()
+                };
+                let work = note
+                    .selected(FileSelection {
+                        dialog,
+                        path: Some(destination),
+                    })
+                    .ok_or("save picker did not start work")?;
+                if self.retry {
+                    // The job already owns its snapshot. Edit before dispatching
+                    // it so even a fast disk cannot race the second revision.
+                    view.focus_node(node(view, "draft")?)?;
+                    view.handle(InputEvent::Commit(" newer ".into()))?;
+                } else {
+                    self.original = note.draft.text.get().to_string();
+                }
+                Ok(work)
+            }
+            files::FileTask::Focus => {
+                let current = note.draft.text.get();
+                let status = note.draft.status_label();
+                if !status.starts_with("Unsaved")
+                    || !status.contains(&*self.dir.path().to_string_lossy())
+                {
+                    return Err(format!("expected an unsaved draft with path, got {status}"));
+                }
+                if self.retry {
+                    let written = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+                    if written != self.original
+                        || !current.contains(" newer ")
+                        || note.draft.saved.get().as_deref() != Some(&self.original)
+                    {
+                        return Err("retry lost the newer draft or saved the wrong revision".into());
+                    }
+                } else if *current != self.original || note.draft.saved.get().is_some() {
+                    return Err("failed save changed the draft or saved revision".into());
+                }
+                self.retry = true;
+                notify(observer, Notice::SaveFinished);
+                Ok(task)
+            }
+            _ => Ok(task),
+        }
+    }
 }
 
 #[cfg(feature = "hot-reload")]
@@ -249,6 +334,16 @@ pub fn verify(
     m.frame(Role::Preview)?;
     editor.send(Message::Check(Check::Publish));
     m.until("preview worker result",|_,n|matches!(n,Notice::Published(words) if *words==passage::TEXT.split_whitespace().count()))?;
+    editor.send(Message::Check(Check::Edit));
+    for stage in ["failed save", "retry with a newer draft"] {
+        editor.send(Message::CloseRequested);
+        editor.send(Message::Decision(files::Choice::Save));
+        m.until(stage, |_, n| matches!(n, Notice::SaveFinished))?;
+    }
+    editor.send(Message::Check(Check::Republish));
+    m.until("preview of unsaved edits", |_, n| {
+        matches!(n, Notice::Published(words) if *words == passage::TEXT.split_whitespace().count() + 2)
+    })?;
     editor.set_theme_override(Some(ColorScheme::Dark));
     m.until("editor theme override", |_, n| {
         matches!(n, Notice::Theme(Role::Editor, ColorScheme::Dark))

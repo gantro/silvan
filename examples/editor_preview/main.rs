@@ -211,6 +211,7 @@ fn main() -> silvan::Result<()> {
     let mut note = files::Note::new(passage::TEXT);
     let editor_view = editor(target, &note);
     let mut bound = false;
+    let mut save_probe = first.map(|_| smoke::SaveProbe::new()).transpose()?;
     let editor = windows.open(
         |app| {
             let app = app.title("Silvan · Field notes");
@@ -259,9 +260,12 @@ fn main() -> silvan::Result<()> {
                 InputWindowEvent::Message(Message::FileFinished(result)) => note.finish(result),
                 _ => return window_event(event, Role::Editor, view, handle, &print, &observer),
             };
-            let Some(task) = task else {
+            let Some(mut task) = task else {
                 return Ok(WindowAction::Keep);
             };
+            if let Some(probe) = &mut save_probe {
+                task = probe.observe(task, &mut note, view, &observer)?;
+            }
             task.update_view(view)?;
             match task {
                 files::FileTask::Close => return Ok(WindowAction::Close),
