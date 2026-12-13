@@ -166,6 +166,19 @@ The [rc.1 reference run](results/v0.4-rc1-windows-dx12.json) used Windows 11, Ru
 
 At 1.5× on DX12, changing one editor color restyled two nodes, triggered zero layout passes and shaped zero paragraphs. The preview stayed idle. The dashboard measured 3.0948 ms p95 through readback across 64 warm frames, with 236,456 instance bytes uploaded. The two-window probe observed zero idle submissions. The recorded run followed a passing run that overlapped other builds. We repeated the suite with the build queue idle to isolate timings.
 
+### v0.4.0 release results
+
+The [full reference report](results/v0.4.0-windows-dx12.json) covers [commit `5cc2832dcd7a`](https://github.com/gantro/silvan/commit/5cc2832dcd7a633508e5f8636a275dee005538f9) on Windows 11 build 26300, Ryzen 5 5600X, GeForce RTX 4060, driver 32.0.16.1088 and Rust 1.100.1. The optimized DX12 suite passed the [reference budgets](budgets.json) with 199 metrics and 12 editor samples. The native windows ran at 1.5×. The dashboard and CPU long-note probes used 1×.
+
+| Workload | Result |
+| --- | --- |
+| 1,000-line note, median p95 across three warm processes | 1.1485 ms per edit and 0.1453 ms per caret move |
+| 1,000-node editor, warm color change | Two nodes restyled, zero layout passes, zero preview frames |
+| Dashboard, 64 warm frames | 3.5451 ms p95 through readback, 236,456 instance bytes uploaded and zero restyles |
+| Two native surfaces | One producer device and zero submissions during the 350 ms idle interval |
+
+The [GitHub release](https://github.com/gantro/silvan/releases/tag/v0.4.0) includes this report as `silvan-0.4.0-windows-dx12.json` and its digest in `SHA256SUMS`.
+
 ## Retained editor edits
 
 Run the four native edit workloads and the CPU long-note probe from a desktop session. The full desktop benchmark also includes them. Each native workload starts a fresh process with the production two-window host, a 1,000-node editor, a retained preview, the editor example's Latin/Hebrew passage and both bundled faces. Only the editor watches the temporary stylesheet. The benchmark enables `devtools` work counters for this executable. [Probe](editor/main.rs)

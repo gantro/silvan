@@ -1,18 +1,20 @@
 # Silvan v0.4.0 roadmap
 
-**Updated on 12 December 2026.** The [v0.3.0 release record](roadmap-v0.3.0.md#release-gates--11-december-2026) and `7dac561da21b` were the starting point. Revision `519f893` implements milestones 1–5. [Milestone 6](#6-v040-rc1) resolves the release review findings. [Milestone 7](#7-v040-rc2) verifies the candidate on Windows and hosted desktops. The [HTML and CSS comparison](web-standards-support.md) describes current support.
+**Closed on 12 December 2026.** All eight milestones are complete. [Silvan v0.4.0](https://github.com/gantro/silvan/releases/tag/v0.4.0) shipped on GitHub. [Final verification](#8-v040-final) · [Installation](getting-started.md)
+
+The [v0.3.0 release record](roadmap-v0.3.0.md#release-gates--11-december-2026) and `7dac561da21b` were the starting point. Revision `519f893` implements milestones 1–5. [Milestone 6](#6-v040-rc1) resolves the release review findings. [Milestone 7](#7-v040-rc2) verifies the candidate on Windows and hosted desktops. The [HTML and CSS comparison](web-standards-support.md) describes current support.
 
 The first two milestones address accidental disclosure and lost work. The third targets the cost of typing and navigating long notes. Milestones 4 and 5 remove workarounds for form bindings and responsive panels.
 
 ## Release plan
 
-All P0–P2 items below are accepted. **P0** blocks publication. **P1** covers regression protection and developer experience. **P2** covers compatibility, maintenance and unusual layouts. The checkboxes track work remaining after the review.
+All accepted P0–P2 actions are complete. **P0** covered publication requirements, **P1** covered regression protection and developer experience, and **P2** covered compatibility, maintenance and unusual layouts.
 
 | Milestone | Target | Deliverable |
 | --- | --- | --- |
 | [6](#6-v040-rc1) | `v0.4.0-rc.1` | **Verified.** Control behavior, editing and automatic grid sizing have regression coverage. |
 | [7](#7-v040-rc2) | `v0.4.0-rc.2` | **Verified.** Windows workflows, hosted Linux and macOS checks, documentation and clean installation. [Results](rc2-verification.md) |
-| [8](#8-v040-final) | `v0.4.0` | Verify the final revision and publish the tested artifacts on GitHub. |
+| [8](#8-v040-final) | `v0.4.0` | **Published.** [Release assets and notes](https://github.com/gantro/silvan/releases/tag/v0.4.0) · [Verification](#release-evidence) |
 
 ## 1. Mask passwords on screen and in accessibility output
 
@@ -107,7 +109,7 @@ The [Windows reference run](../benchmarks/results/v0.4-rc1-windows-dx12.json) pa
 **Scope.** Verify Windows on the desktop and accept passing Linux and macOS desktop CI jobs on the candidate revision. Physical IME and candidate placement across displays, live screen-reader output and other hardware checks are deferred until equipment is available. Keep the [manual procedure](input.md#native-input-and-accessibility-checks) for that separate work.
 
 - [x] **P0 · Native input.** [Native Windows checks](rc2-verification.md#platforms) passed for password presentation, keyboard editing, modal focus, file pickers and both close orders. Injected composition and error-path tests passed. The [Linux](https://github.com/gantro/silvan/actions/runs/49061932367/job/150915308409) and [macOS](https://github.com/gantro/silvan/actions/runs/49061932367/job/150915308704) desktop jobs passed on `5744e540cfb0`. Physical checks remain deferred.
-- [x] **P0 · Versioning.** Set all nine packages and eight workspace requirements to `0.4.0-rc.2`. Cargo metadata and all nine lockfile entries agree. The [packager](../tools/package_release.py) checks normalized sibling dependencies and package versions. Repeat for final in milestone 8.
+- [x] **P0 · Versioning.** Set all nine packages and eight workspace requirements to `0.4.0-rc.2`. Cargo metadata and all nine lockfile entries agree. The [packager](../tools/package_release.py) checks normalized sibling dependencies and package versions. [Milestone 8](#8-v040-final) repeated these checks for the final version.
 - [x] **P0 · Clean packaging.** [Rust 1.95 verification](rc2-verification.md#distribution-and-documentation) passed for nine normalized archives, their library and documentation tests, the source ZIP, assets, notices, links and locked dependencies. The archive consumer ran on Windows x64 and built for i686. The extracted kit built the counter.
 - [x] **P0 · Release documentation.** Updated the [README](../README.md), [release guide](release.md) and [support tables](web-standards-support.md). The [candidate notes](v0.4.0-rc.2.md) cover installation, platform limits and migration for controls, booleans, passwords, history and close requests.
 - [x] **P1 · Five-minute start.** Built the [published example](getting-started.md) outside the workspace with Rust 1.95.0 and the extracted kit. [Windows UI Automation](../tests/quickstart_uia.ps1) verified that Add one changed Count 0 to Count 1.
@@ -126,14 +128,35 @@ The [Windows reference run](../benchmarks/results/v0.4-rc1-windows-dx12.json) pa
 
 **GitHub-only distribution.** The [release](https://github.com/gantro/silvan/releases/tag/v0.4.0) provides the [source kit](getting-started.md), nine [crate archives](release.md#archive-only-installation), a reference benchmark report and SHA-256 checksums. Publishing to crates.io is deferred until the name is reserved. It is independent of v0.4.0 acceptance.
 
-- [ ] **P0 · Final revision.** Promote the workspace, sibling dependencies and lockfile to `0.4.0`. Finalize the release notes, installation paths and known limitations. Record the exact commit used to build the distribution.
-- [ ] **P0 · Final CI and performance.** Pass the Windows, Linux, macOS and Rust 1.95 packaging jobs on that commit. Include DX12, Vulkan, OpenGL and Metal as covered by the [backend matrix](release.md#native-verification), headless pixels, accessibility, shared surfaces, both editor shutdown orders and zero idle submissions. Run the [reference benchmarks](../benchmarks/README.md) and attach the results for the same revision.
-- [ ] **P0 · Distribution.** Rebuild and verify the nine archives and source kit for the final version. Publish on GitHub the release notes, tag, downloadable artifacts and SHA-256 manifest. Download the published files, verify checksums and repeat the standalone consumer test through each advertised installation route.
+- [x] **P0 · Final revision.** Promoted the workspace, eight sibling requirements and nine lockfile entries to `0.4.0` in [`5cc2832dcd7a633508e5f8636a275dee005538f9`](https://github.com/gantro/silvan/commit/5cc2832dcd7a633508e5f8636a275dee005538f9). Rust 1.95 confirmed all nine package versions. The [release notes](v0.4.0.md) cover installation, migration and known limits.
+- [x] **P0 · Final CI and performance.** All five [jobs](https://github.com/gantro/silvan/actions/runs/49065080064) passed on `5cc2832dcd7a`. [Windows DX12](https://github.com/gantro/silvan/actions/runs/49065080064/job/150925381815), [Linux Vulkan and OpenGL](https://github.com/gantro/silvan/actions/runs/49065080064/job/150925381699) and [macOS Metal](https://github.com/gantro/silvan/actions/runs/49065080064/job/150925381726) covered headless pixels, input and accessibility, shared surfaces, both editor close orders and zero idle submissions. [Rust 1.95 packaging](https://github.com/gantro/silvan/actions/runs/49065080064/job/150925381489) and the [dependency audit](https://github.com/gantro/silvan/actions/runs/49065080064/job/150925381696) passed. The [reference report](../benchmarks/results/v0.4.0-windows-dx12.json) passed every budget.
+- [x] **P0 · Distribution.** Published [Silvan v0.4.0](https://github.com/gantro/silvan/releases/tag/v0.4.0) on GitHub. The annotated [tag](https://github.com/gantro/silvan/tree/v0.4.0) resolves to `5cc2832dcd7a`. Downloaded the source kit, nine Cargo archives, benchmark report and [SHA256SUMS](https://github.com/gantro/silvan/releases/download/v0.4.0/SHA256SUMS). All 12 files matched the staged bytes. Both [installation checks](#published-installation-checks) passed.
 
-**Acceptance.** The tag, tested commit, advertised version, archives and checksums agree. Link the successful jobs, native results, benchmark report and installation check in the release record. List any open P1 or P2 follow-ups with their user impact.
+**Acceptance met on 12 December 2026.** The tag, CI commit, benchmark revision, Cargo versions and archive metadata agree. GitHub reports v0.4.0 as the latest stable release. No P0 actions remain. The release files reflect the tested revision. This report records the checks completed after publication.
+
+### Release evidence
+
+The [final workflow](https://github.com/gantro/silvan/actions/runs/49065080064) verified Windows Server 2025 on DX12, Ubuntu 26.04 on Mesa llvmpipe under Xvfb with Vulkan and OpenGL, and macOS 26 arm64 on the Apple Paravirtual Metal device. All probes ran at 1× with one device, two surfaces and zero idle submissions. Each desktop passed both editor shutdown orders. Windows passed three native picker round trips.
+
+- **Windows desktop.** Windows 11 Home build 26300, RTX 4060, driver 32.0.16.1088, 150% scale. DX12 and Vulkan each presented two surfaces on one device with zero idle submissions. All 81 input, canvas, GPU and text tests passed with Vulkan selected. Windows UI Automation checked password output, editing, independent windows and the native picker. Both close orders preserved the surviving window.
+- **Keyboard.** One walkthrough timed out waiting for focus to return to Habitat after Escape. A diagnostic run observed the expected focus, then the unmodified [walkthrough](../tests/keyboard_uia.ps1) passed three consecutive runs. The popup regression test also passed. The cause of the initial timeout is unknown.
+- **Performance.** The [Windows reference run](../benchmarks/README.md#v040-release-results) passed the release budgets. At 1,000 lines, median edit and caret p95 values were 1.1485 ms and 0.1453 ms. The dashboard measured 3.5451 ms p95 through readback. The [attached report](https://github.com/gantro/silvan/releases/download/v0.4.0/silvan-0.4.0-windows-dx12.json) includes 199 metrics, 12 editor samples and the long-note trials.
+- **Packages.** Rust 1.95.0 verified all nine archives, including 19 tests across 18 library and documentation suites. Every archive identified the clean release commit. The 25 sibling checksums and all external pins matched. The extracted 275-file kit passed asset, notice, link and all-target checks and built the counter.
+
+### Published installation checks
+
+Rust 1.95.0 built fresh projects outside the workspace using the downloaded files, a populated dependency cache and no copied lockfile. The [first-window test](../tests/test_quickstart.py) compiled the exact [source kit instructions](getting-started.md). Windows UI Automation verified that **Add one** changed **Count 0** to **Count 1**. The [archive-only example](release.md#archive-only-installation) used all nine local patches, ran on Windows x64 and built for `i686-pc-windows-msvc`. The same checks passed before publication.
+
+The [manifest](https://github.com/gantro/silvan/releases/download/v0.4.0/SHA256SUMS) covers 11 assets. Its SHA-256 digest is `d3f84d0ace76f9aa2596faf1781fa2155d2defeb2a02dc6116d1106b478de76c`. The named source kit has digest `63d60ca9cffe1d02f46a1f44a55662bc2a64c6510037fc68da335459d5d8e574`.
+
+### Non-blocking follow-ups
+
+- **Distribution.** Until the name is reserved, users install from GitHub using a path dependency or local Cargo patches. Publishing to crates.io is separate work.
+- **Hardware.** Physical screen-reader speech and IME candidate placement across display scales remain unverified. Use the [manual procedure](input.md#native-input-and-accessibility-checks) when hardware is available.
+- **Maintenance.** The [dependency job](https://github.com/gantro/silvan/actions/runs/49065080064/job/150925381696) passed with no changes to 373 license entries. RustSec flagged four unmaintained transitive dependencies, `ttf-parser` 0.25.1, `zbus_names` 4.3.5, `zvariant` 5.15.1 and `zvariant_derive` 5.15.1. Future fixes to Linux window decorations and D-Bus integrations may require parent dependency upgrades. Retest those paths when updating.
 
 ## What to preserve
 
 The [paired dashboard runs](../benchmarks/README.md#gpu-synchronization-and-incremental-updates) already show 236,456 instance bytes uploaded over 64 warm frames, down from 2,808,872. Input through synchronous readback measured 3.479 ms on DX12 and 3.343 ms on Vulkan at the median process p95. The [DX12 reference budget](../benchmarks/budgets.json) is 16.7 ms. A 1,000-node editor color change now restyles two nodes with no shaping or layout. Preserve those gains and revisit GPU synchronization if an application workload misses its budget.
 
-Before release, run the existing headless and desktop checks, keep idle submissions at zero and update the support tables only for passing cases. Record [deferred hardware verification](rc2-verification.md#platforms) separately from hosted results when the equipment is available.
+For future releases, keep the headless and desktop checks, preserve zero idle submissions and update support tables only for passing cases. Record [deferred hardware verification](rc2-verification.md#platforms) separately from hosted results when the equipment is available.
