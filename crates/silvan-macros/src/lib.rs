@@ -73,6 +73,14 @@ fn is_closure(expr: &Expr) -> bool {
     }
 }
 
+fn reactive_value(expr: Expr) -> (Tokens, Tokens) {
+    if is_closure(&expr) {
+        (quote!(let __silvan_read = #expr;), quote!(__silvan_read()))
+    } else {
+        (quote!(), quote!(#expr))
+    }
+}
+
 fn boolean_attribute(kind: SlotKind, strings: &[String]) -> bool {
     let SlotKind::Attribute(i) = kind else {
         return false;
@@ -135,6 +143,23 @@ fn emit_html(facade: &Path, html: Html) -> Tokens {
         };
         quote!(#api::TemplateSlot { node: #node, kind: #kind })
     });
+    // A 0.4.0 facade can resolve this macro too. Keep the diagnostic local to
+    // the expansion so plain text never depends on a newer facade helper.
+    let text_diagnostic = html.slots.iter().any(|s| s.kind == SlotKind::Text).then(|| quote! {
+        #[diagnostic::on_unimplemented(
+            message = "a Silvan text binding requires `ToString`, but got `{Self}`",
+            note = "to insert a View, use `child {{ panel() }}` in html! or `{{child:panel}}` in html_file!"
+        )]
+        trait __SilvanText {
+            fn silvan_text(&self) -> ::std::string::String;
+        }
+        #[diagnostic::do_not_recommend]
+        impl<T: ::std::string::ToString + ?::core::marker::Sized> __SilvanText for T {
+            fn silvan_text(&self) -> ::std::string::String {
+                ::std::string::ToString::to_string(self)
+            }
+        }
+    });
     let bindings =
         html.expressions
             .into_iter()
@@ -142,17 +167,25 @@ fn emit_html(facade: &Path, html: Html) -> Tokens {
             .map(|(binding, slot)| match binding {
                 SlotExpression::Click(expr) => quote!(#api::Binding::click(#expr)),
                 SlotExpression::Event(expr) => quote!(#api::Binding::event(#expr)),
+                SlotExpression::Value(expr) if slot.kind == SlotKind::Conditional => {
+                    quote!(#api::Binding::child(#expr))
+                }
                 SlotExpression::Value(expr) if boolean_attribute(slot.kind, strings) => {
-                    let (setup, value) = if is_closure(&expr) {
-                        (quote!(let read = #expr;), quote!(read()))
-                    } else {
-                        (quote!(), quote!(#expr))
-                    };
+                    let (setup, value) = reactive_value(expr);
                     quote!({
                         use #api::BooleanAttribute as _;
                         #setup
                         #api::Binding::Attribute(::std::boxed::Box::new(
                             move || (&(#value)).silvan_boolean_attribute()
+                        ))
+                    })
+                }
+                SlotExpression::Value(expr) if slot.kind == SlotKind::Text => {
+                    let (setup, value) = reactive_value(expr);
+                    quote!({
+                        #setup
+                        #api::Binding::Value(::std::boxed::Box::new(
+                            move || __SilvanText::silvan_text(&(#value))
                         ))
                     })
                 }
@@ -169,7 +202,8 @@ fn emit_html(facade: &Path, html: Html) -> Tokens {
                     quote!(#api::Binding::keyed(move || #keys, move |#key| #body))
                 }
             });
-    quote!(
+    quote!({
+        #text_diagnostic
         #api::View::from_template({
             static TEMPLATE: #api::DomTemplate = #api::DomTemplate {
                 strings: &[#(#strings),*], nodes: &[#(#nodes),*],
@@ -177,7 +211,7 @@ fn emit_html(facade: &Path, html: Html) -> Tokens {
             };
             &TEMPLATE
         }, ::std::vec![#(#bindings),*])
-    )
+    })
 }
 
 #[proc_macro]

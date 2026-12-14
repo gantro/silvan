@@ -255,8 +255,8 @@ fn measured_cells_map_transformed_content_coordinates_and_instances_are_independ
         .mount(|| {
             html! {
                 <main>
-                    if true { meter_cell(MeterCellProps { key: 7, state: first.clone() }) }
-                    if true { meter_cell(MeterCellProps { key: 8, state: second.clone() }) }
+                    child { meter_cell(MeterCellProps { key: 7, state: first }) }
+                    child { meter_cell(MeterCellProps { key: 8, state: second }) }
                 </main>
             }
         })
@@ -296,6 +296,8 @@ fn measured_cells_map_transformed_content_coordinates_and_instances_are_independ
     assert_eq!(a.alive.get(), 0);
     assert_eq!(b.alive.get(), 1);
     assert!(event_owner.upgrade().is_none());
+    assert!(v.document.unmount(v.root));
+    assert_eq!(b.alive.get(), 0);
 }
 
 #[path = "../examples/note_index/component.rs"]
@@ -428,8 +430,8 @@ fn custom_baselines_and_paint_use_the_content_box() {
         ))
         .mount(|| {
             html! {<main>
-                if true {html!{<span id="padded"/>}.with_custom_element(Leaf(first.clone()))}
-                if true {html!{<span id="plain"/>}.with_custom_element(Leaf(other.clone()))}
+                child { html!{<span id="padded"/>}.with_custom_element(Leaf(first)) }
+                child { html!{<span id="plain"/>}.with_custom_element(Leaf(other)) }
             </main>}
         })
         .unwrap();

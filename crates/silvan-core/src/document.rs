@@ -30,6 +30,7 @@ pub enum Binding {
     Attribute(Box<dyn Fn() -> Option<String>>),
     Click(Handler),
     Event(Box<dyn FnMut(&mut DomEvent)>),
+    Child(Box<View>),
     Children(Update),
 }
 
@@ -44,6 +45,10 @@ impl Binding {
 
     pub fn event(handler: impl FnMut(&mut DomEvent) + 'static) -> Self {
         Self::Event(Box::new(handler))
+    }
+
+    pub fn child(view: View) -> Self {
+        Self::Child(Box::new(view))
     }
 
     pub fn conditional(
@@ -71,9 +76,7 @@ impl Binding {
                     .copied()
                     .filter(|&id| doc.node(id).is_some());
                 let id = existing.unwrap_or_else(|| {
-                    let id = doc.mount_view(untracked(|| child(key.clone())));
-                    doc.node_mut(id).unwrap().parent = Some(fragment);
-                    doc.node_mut(fragment).unwrap().children.push(id);
+                    let id = doc.mount_child(fragment, untracked(|| child(key.clone())));
                     mounted.insert(key.clone(), id);
                     changed = true;
                     id
@@ -271,6 +274,13 @@ impl Document {
         root
     }
 
+    fn mount_child(&mut self, fragment: NodeId, view: View) -> NodeId {
+        let id = self.mount_view(view);
+        self.node_mut(id).unwrap().parent = Some(fragment);
+        self.node_mut(fragment).unwrap().children.push(id);
+        id
+    }
+
     fn mount_view(&mut self, view: View) -> NodeId {
         let template = view.template;
         let strings = template.strings;
@@ -335,6 +345,10 @@ impl Document {
                 }
                 (SlotKind::Attribute(i), Binding::Attribute(read)) => {
                     controls::attribute(strings[i], read)
+                }
+                (SlotKind::Conditional, Binding::Child(child)) => {
+                    mount.doc.mount_child(id, *child);
+                    continue;
                 }
                 (SlotKind::Conditional | SlotKind::Keyed, Binding::Children(update)) => update,
                 _ => panic!("binding does not match the compiled slot kind"),

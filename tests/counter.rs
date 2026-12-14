@@ -17,6 +17,110 @@ fn subtree(doc: &Document, root: NodeId) -> Vec<NodeId> {
 }
 
 #[test]
+fn owned_children_mount_once_bubble_and_release_their_bindings_with_the_parent() {
+    let count = signal(0);
+    let read = count.clone();
+    let write = count.clone();
+    let lifetime = Rc::new(());
+    let handler = lifetime.clone();
+    let effect = lifetime.clone();
+    let panel = html! {
+        <button id="inner" on:click={move |_| {
+            let _keep = &handler;
+            write.update(|n| *n += 1);
+        }}>{move || { let _keep = &effect; read.get() }}</button>
+    };
+    let mode = signal("compact");
+    let read_mode = mode.clone();
+    let section = silvan::html_file!(
+        "counter/panel.html",
+        mode = read_mode.get(),
+        child = "Count",
+        panel = panel,
+    );
+    let builds = Cell::new(0);
+    let divider = || {
+        builds.set(builds.get() + 1);
+        html! { <hr/> }
+    };
+    let click = Rc::new(Cell::new(None));
+    let seen = click.clone();
+    let view = html! {
+        <main on:click={move |e: ClickEvent| seen.set(Some((e.target, e.current_target)))}>
+            "before" child { section } child { divider() } "after"
+        </main>
+    };
+    assert_eq!(builds.get(), 1);
+    let mut doc = Document::new();
+    let root = doc.mount(view);
+    let &[before, slot, rule, after] = doc.node(root).unwrap().children() else {
+        panic!()
+    };
+    assert_eq!(doc.node(before).unwrap().text(), Some("before"));
+    assert!(doc.node(slot).unwrap().is_fragment());
+    let section = doc.node(slot).unwrap().children()[0];
+    let &[header, nested, footer] = doc.node(section).unwrap().children() else {
+        panic!()
+    };
+    let heading = doc.node(header).unwrap().children()[0];
+    assert_eq!(doc.node(heading).unwrap().text(), Some("Count"));
+    assert_eq!(doc.node(footer).unwrap().tag(), Some("footer"));
+    assert!(doc.node(nested).unwrap().is_fragment());
+    let button = doc.find_id(root, "inner").unwrap();
+    assert_eq!(doc.node(nested).unwrap().children(), [button]);
+    let text = doc.node(button).unwrap().children()[0];
+    let hr = doc.node(rule).unwrap().children()[0];
+    assert_eq!(doc.node(hr).unwrap().tag(), Some("hr"));
+    assert_eq!(doc.node(after).unwrap().text(), Some("after"));
+
+    let ids = subtree(&doc, root);
+    assert_eq!(doc.click(button), [text]);
+    assert_eq!(click.get(), Some((button, root)));
+    assert_eq!(doc.node(text).unwrap().text(), Some("1"));
+    mode.set("wide");
+    assert_eq!(doc.flush(), [section]);
+    assert_eq!(doc.node(section).unwrap().attribute("class"), Some("wide"));
+    assert_eq!(subtree(&doc, root), ids);
+    assert_eq!(builds.get(), 1);
+    count.set(2);
+    assert_eq!(Rc::strong_count(&lifetime), 3);
+    assert!(doc.unmount(root));
+    assert!(ids.iter().all(|&id| doc.node(id).is_none()));
+    assert_eq!(Rc::strong_count(&lifetime), 1);
+    assert!(doc.flush().is_empty());
+    assert!(doc.click(button).is_empty());
+    assert_eq!(count.get(), 2);
+}
+
+#[test]
+fn keyed_children_keep_their_inner_nodes_until_eviction() {
+    let order = signal(vec![1, 2]);
+    let keys = order.clone();
+    let mut doc = Document::new();
+    let root = doc.mount(html! {
+        <ul>
+            for key in keys.get() {
+                let panel = html! { <button id={key}/> };
+                html! { <li>child { panel }</li> }
+            }
+        </ul>
+    });
+    let list = doc.node(root).unwrap().children()[0];
+    let rows = doc.node(list).unwrap().children().to_vec();
+    let first = doc.find_id(root, "1").unwrap();
+    let second = doc.find_id(root, "2").unwrap();
+    order.set(vec![2, 1]);
+    assert_eq!(doc.flush(), [list]);
+    assert_eq!(doc.node(list).unwrap().children(), [rows[1], rows[0]]);
+    assert_eq!(doc.find_id(rows[0], "1"), Some(first));
+    assert_eq!(doc.find_id(rows[1], "2"), Some(second));
+    order.set(vec![2]);
+    doc.flush();
+    assert!(doc.node(first).is_none());
+    assert_eq!(doc.find_id(root, "2"), Some(second));
+}
+
+#[test]
 fn file_backed_inspector_rebinds_its_hide_button_on_remount() {
     fn panel(visible: silvan::Signal<bool>) -> silvan::View {
         silvan::html_file!("counter/inspector.html", hide = move |_| visible.set(false))
@@ -27,7 +131,9 @@ fn file_backed_inspector_rebinds_its_hide_button_on_remount() {
     let hide = visible.clone();
     let mut doc = Document::new();
     let root = doc.mount(html! {
-        <main>if is_visible.get() { panel(hide.clone()) }</main>
+        <main>if is_visible.get() {
+            html! { <section>child { panel(hide.clone()) }</section> }
+        }</main>
     });
     let first = doc.find_id(root, "hide").unwrap();
     doc.click(first);

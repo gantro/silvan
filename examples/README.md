@@ -122,7 +122,16 @@ html_file!("counter.html",
 )
 ```
 
-Both HTML forms produce a shared immutable template and bind the component's Rust state on each mount. Inline `html!` additionally accepts Rust `if` and keyed `for` child expressions.
+Both HTML forms share immutable templates across instances. To insert a component that returns a `View`, use an explicit child slot. The [Gantt starter](gantt/planner.rs) builds its grid once and moves it into its chart this way.
+
+```rust
+let grid = html! { <section id="grid"/> };
+let chart = html! { <main>child { grid }</main> };
+```
+
+For the file-backed equivalent, put `<main>{child:grid}</main>` in `chart.html` and use `html_file!("chart.html", grid = grid)`. A named child slot occupies a whole text node, with optional surrounding whitespace. Ordinary `{grid}` requests text conversion.
+
+An expression such as `child { panel() }` runs once when building the parent. Signals inside the panel continue to update its nodes. Use inline `if visible.get() { panel() }` to create a fresh panel each time it becomes visible, or `for id in keys.get() { panel(id) }` to retain one per key through a reorder.
 
 `svg!(r#"<svg viewBox="0 0 8 8"><path d="M0 0H8V8Z"/></svg>"#)` and `svg_file!("icon.svg")` produce an `Outline` for `PaintCommand::FillPath` with the `macros` and `svg` features. Supply a positive viewBox. Paths, rectangles, circles, ellipses, lines and polygons may appear inside groups. Groups inherit fill, stroke and color, and compose translate, scale, rotate and matrix transforms. Fills support nonzero and even-odd rules. Paints accept `none`, `currentColor`, named or hex colors and local linear gradients defined in `defs`. The default fill takes the instance color. Gradients support ordered solid-color stops, stop opacity and object-box or user-space coordinates. Strokes support width, cap and join. The host expands strokes and encodes each layer. Calls at the same macro site share those outlines and bands. Use `Canvas::icon` to instance the same asset in a canvas drawing. Unsupported elements and attributes produce located diagnostics.
 

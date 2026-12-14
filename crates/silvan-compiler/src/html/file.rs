@@ -36,21 +36,22 @@ impl FileTemplate<'_> {
             self.builder.link_child(parent, previous, node);
         }
     }
-    fn binding(&mut self, value: &str, pos: roxmltree::TextPos) -> Result<Option<Expr>, String> {
-        let value = value.trim();
-        let Some(name) = value.strip_prefix('{') else {
-            return Ok(None);
-        };
-        let name = name
+
+    fn binding(&mut self, slot: &str, pos: roxmltree::TextPos) -> Result<Expr, String> {
+        let name = slot
             .strip_suffix('}')
             .ok_or_else(|| format!("{pos}: expected '{{name}}'"))?
             .trim();
+        self.named_binding(name, pos)
+    }
+
+    fn named_binding(&mut self, name: &str, pos: roxmltree::TextPos) -> Result<Expr, String> {
         let expr = self
             .bindings
             .get(name)
             .ok_or_else(|| format!("{pos}: unknown template binding '{name}'"))?;
         self.used.insert(name.to_owned());
-        Ok(Some(expr.clone()))
+        Ok(expr.clone())
     }
 
     fn element(
@@ -70,7 +71,14 @@ impl FileTemplate<'_> {
                 return Err(format!("{pos}: unsupported namespaced attribute '{name}'"));
             }
             let name = super::attribute_name(name, &mut seen).map_err(|e| format!("{pos}: {e}"))?;
-            let binding = self.binding(value, pos)?;
+            let binding = if let Some(slot) = value.trim().strip_prefix('{') {
+                if slot.starts_with("child:") {
+                    return Err(format!("{pos}: child slots belong between element tags"));
+                }
+                Some(self.binding(slot, pos)?)
+            } else {
+                None
+            };
             if let Some(event) = name.strip_prefix("on-") {
                 let expr = binding
                     .ok_or_else(|| format!("{pos}: expected an event binding '{{name}}'"))?;
@@ -96,16 +104,31 @@ impl FileTemplate<'_> {
                 let node = self.element(child, Some(index))?;
                 self.builder.link_child(index, &mut previous, node);
             } else if let Some(text) = child.text().filter(|_| child.is_text()) {
-                let pos = element.document().text_pos_at(child.range().start);
-                if let Some(expr) = self.binding(text, pos)? {
-                    let start = text.len() - text.trim_start().len();
-                    self.literal(index, &mut previous, &text[..start]);
-                    let node = self.builder.text_slot(index, expr);
-                    self.builder.link_child(index, &mut previous, node);
-                    self.literal(index, &mut previous, &text[text.trim_end().len()..]);
-                } else {
+                let Some(slot) = text.trim().strip_prefix('{') else {
                     self.literal(index, &mut previous, text);
-                }
+                    continue;
+                };
+                // XML normalizes CRLF and decodes entities. Use the original
+                // source for diagnostics and the parsed text for whitespace.
+                let doc = element.document();
+                let raw = &doc.input_text()[child.range()];
+                let pos = doc.text_pos_at(child.range().end - raw.trim_start().len());
+                let start = text.len() - text.trim_start().len();
+                self.literal(index, &mut previous, &text[..start]);
+                let node = if let Some(rest) = slot.strip_prefix("child:") {
+                    let name = rest
+                        .strip_suffix('}')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty() && !s.contains(['{', '}']))
+                        .ok_or_else(|| format!("{pos}: expected '{{child:name}}'"))?;
+                    let expr = self.named_binding(name, pos)?;
+                    self.builder.child_slot(index, expr)
+                } else {
+                    let expr = self.binding(slot, pos)?;
+                    self.builder.text_slot(index, expr)
+                };
+                self.builder.link_child(index, &mut previous, node);
+                self.literal(index, &mut previous, &text[text.trim_end().len()..]);
             }
         }
         Ok(index)

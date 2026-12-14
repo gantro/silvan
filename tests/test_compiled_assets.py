@@ -63,6 +63,14 @@ def verify(target=None, pixels=False, present=False):
         assert cargo("run", "--locked") == "second 98 24"
 
         for name, old, bad, pattern in [
+            ("shell.html", "{child:panel}", "{child:missing}",
+             r"shell\.html:2:5: unknown template binding 'missing'"),
+            ("shell.html", "{child:panel}", "{panel}", r"\{child:panel\}.*html_file!"),
+            ("main.rs", "child { button }", "{component()}", r"child \{ panel\(\) \}.*html!"),
+            ("main.rs", "child { button }", "{move || component()}", r"child \{ panel\(\) \}.*html!"),
+            ("main.rs", "child { button }", 'child { "text" }', r"expected `View`"),
+            ("main.rs", "panel = panel", 'panel = "text"', r"expected `View`"),
+            ("main.rs", "child { button }", "child { button } child { button }", "use of moved value"),
             ("view.html", "</button>", "</aside>", r"view\.html:3:\d+:"),
             ("view.html", "{value}", "{unknown}", r"view\.html:2:\d+: unknown template binding"),
             ("view.html", "<span>", '<input type="text" TYPE="password"/><span>',
@@ -93,7 +101,7 @@ def verify(target=None, pixels=False, present=False):
             except AssertionError as exc:
                 raise AssertionError(f"{name} with {bad!r}: {exc}") from exc
             edit(name, bad, old)
-        print("Verified independent template instances, all three asset rebuilds and located diagnostics.")
+        print("Verified child views, independent template instances, all three asset rebuilds and located diagnostics.")
 
 
 if __name__ == "__main__":

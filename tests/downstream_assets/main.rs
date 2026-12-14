@@ -18,6 +18,19 @@ fn icon() -> Outline {
 }
 
 fn main() -> ui::Result<()> {
+    let button = component();
+    let panel = html! { <section>child { button }</section> };
+    let mut document = Document::new();
+    let shell = document.mount(html_file!("shell.html", panel = panel));
+    let nested = document
+        .subtree(shell)
+        .into_iter()
+        .find(|&id| document.node(id).unwrap().tag() == Some("button"))
+        .unwrap();
+    assert_eq!(document.click(nested).len(), 1);
+    assert!(document.unmount(shell));
+    assert!(document.node(nested).is_none());
+
     let first = component();
     let second = component();
     assert!(std::ptr::eq(first.template(), second.template()));

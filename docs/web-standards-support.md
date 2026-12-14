@@ -1,6 +1,6 @@
 # Silvan HTML and CSS standards support
 
-These tables describe 0.4.0, including live form state, password protection and automatic grid columns. See the [release notes and platform limits](v0.4.0.md#desktop-support-and-limits).
+These tables describe the 0.4 line, including live form state, password protection and automatic grid columns. See the [release notes and platform limits](v0.4.0.md#desktop-support-and-limits).
 
 Jump to [HTML elements](#html-elements), [CSS selectors](#css-selectors), [CSS properties](#css-properties), or [SVG and fonts](#svg-and-fonts).
 
@@ -9,6 +9,8 @@ Jump to [HTML elements](#html-elements), [CSS selectors](#css-selectors), [CSS p
 ## HTML elements
 
 The [`html!` compiler](../crates/silvan-compiler/src/html.rs) accepts an open set of tag names. Templates have one root, exact-case closing tags or `/>` endings, quoted literal text, and explicit attribute values such as `disabled=""`. Braced Rust expressions bind dynamic values. The table compares native behavior with the [HTML Living Standard](https://html.spec.whatwg.org/multipage/indices.html#elements-3).
+
+Silvan 0.4.1 adds [child-view slots](../examples/README.md#authoring-file-backed-components). Use `child { panel }` in inline markup or `{child:panel}` in a file. Both insert a view without adding an element. Plain braces in child position still bind text.
 
 Whole-attribute Rust [boolean bindings](input.md#boolean-bindings-and-live-state) set presence for `disabled`, `readonly`, `checked` and `selected`. Literal and bound strings such as `"false"` remain present. Other attributes, including ARIA states, retain string values.
 
@@ -70,7 +72,7 @@ The [selector compiler](../crates/silvan-compiler/src/css.rs) accepts the forms 
 | Equality `[type="text"]` | Partial | The same name rules apply. Input type values match without regard to ASCII case. Other values compare exactly. The i and s comparison flags are unsupported. |
 | Compound `button.save` | Aligned | Requires every component to match the same element. The components contribute their standard specificity. |
 | List `h1, h2` | Aligned | Either selector can match. Each matching selector contributes its own specificity. |
-| Descendant `main p` | Aligned | Matches a p at any depth under main. Internal conditional and keyed fragments are transparent. |
+| Descendant `main p` | Aligned | Matches a p at any depth under main. Child, conditional and keyed fragments are transparent. |
 | Child `main > p` | Aligned | Matches a p whose nearest element parent is main. |
 | Adjacent sibling `h2 + p` | Aligned | Matches the next element sibling across structural fragments and intervening text. |
 | [`:hover`, `:active`](https://html.spec.whatwg.org/multipage/semantics-other.html#pseudo-classes) | Partial | Hover follows the mouse, including over disabled controls. A primary press or a held Space on an eligible button activates it. Touch contact can activate without hovering. Both states include ancestors through the nearest open top-layer panel and also match a label’s associated control. Silvan tracks one target per state. |

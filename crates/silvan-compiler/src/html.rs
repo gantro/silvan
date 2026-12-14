@@ -37,6 +37,10 @@ struct Builder {
 mod file;
 pub use file::compile_html_file;
 
+mod keyword {
+    syn::custom_keyword!(child);
+}
+
 // Keep the same keys for literal attributes, dynamic slots (including the
 // boolean macro path), duplicate detection and CSS attribute selectors.
 pub(super) fn control_attribute(name: &str) -> &str {
@@ -117,15 +121,38 @@ fn name(input: ParseStream) -> Result<String> {
 }
 
 fn expression(input: ParseStream) -> Result<Expr> {
-    let block: Block = input.parse()?;
+    Ok(block_expression(input.parse()?))
+}
+
+fn block_expression(block: Block) -> Expr {
     if let [Stmt::Expr(expr, None)] = block.stmts.as_slice() {
-        return Ok(expr.clone());
+        return expr.clone();
     }
-    Ok(Expr::Block(ExprBlock {
+    Expr::Block(ExprBlock {
         attrs: Vec::new(),
         label: None,
         block,
-    }))
+    })
+}
+
+fn child_expression(input: ParseStream) -> Result<Expr> {
+    if !input.peek(syn::token::Brace) {
+        return Err(input.error("expected `child { view }`"));
+    }
+    let block: Block = input.parse()?;
+    match block.stmts.as_slice() {
+        [] => Err(syn::Error::new_spanned(
+            block,
+            "expected a View in `child { view }`",
+        )),
+        // syn parses a bare html! { ... } as a statement. Emit it as the
+        // argument itself so Rust 1.95 doesn't flag the slot's braces.
+        [Stmt::Macro(m)] if m.semi_token.is_none() => Ok(Expr::Macro(syn::ExprMacro {
+            attrs: m.attrs.clone(),
+            mac: m.mac.clone(),
+        })),
+        _ => Ok(block_expression(block)),
+    }
 }
 
 impl Builder {
@@ -200,6 +227,14 @@ impl Builder {
     fn text_slot(&mut self, parent: usize, expr: Expr) -> usize {
         let node = self.node(TemplateKind::BoundText, Some(parent));
         self.slot(node, SlotKind::Text, SlotExpression::Value(expr));
+        node
+    }
+
+    fn child_slot(&mut self, parent: usize, expr: Expr) -> usize {
+        // Share the zero-or-one child fragment with `if`. A value supplies
+        // its single view directly, without a predicate or a remount factory.
+        let node = self.node(TemplateKind::Fragment, Some(parent));
+        self.slot(node, SlotKind::Conditional, SlotExpression::Value(expr));
         node
     }
 
@@ -304,11 +339,15 @@ impl Builder {
                 self.node(TemplateKind::Literal(text), Some(node))
             } else if input.peek(syn::token::Brace) {
                 self.text_slot(node, expression(input)?)
+            } else if input.peek(keyword::child) {
+                input.parse::<keyword::child>()?;
+                self.child_slot(node, child_expression(input)?)
             } else if input.peek(Token![if]) || input.peek(Token![for]) {
                 self.children_slot(input, node)?
             } else {
-                return Err(input
-                    .error("expected an element, quoted text, a braced text binding, if, or for"));
+                return Err(input.error(
+                    "expected an element, quoted text, a braced text binding, child, if, or for",
+                ));
             };
             self.link_child(node, &mut previous, child);
         }
@@ -375,8 +414,66 @@ mod tests {
     }
 
     #[test]
+    fn child_views_share_a_fragment_slot_and_keep_text_separators() {
+        let bindings = [
+            ("panel".into(), syn::parse_quote!(panel())),
+            ("child".into(), syn::parse_quote!(label)),
+        ]
+        .into();
+        for html in [
+            syn::parse_str::<Html>(r#"<main>" " child { panel() } " "<p>{label}</p></main>"#)
+                .unwrap(),
+            compile_html_file("<main> {child:panel} <p>{child}</p></main>", &bindings).unwrap(),
+        ] {
+            let [panel, text] = html.slots.as_slice() else {
+                panic!("expected child and text")
+            };
+            assert_eq!(panel.node, 2);
+            assert_eq!(panel.kind, SlotKind::Conditional);
+            assert!(matches!(
+                html.expressions[0],
+                SlotExpression::Value(Expr::Call(_))
+            ));
+            assert!(matches!(html.nodes[2].kind, TemplateKind::Fragment));
+            assert_eq!(html.nodes[2].parent, Some(0));
+            let children =
+                std::iter::successors(html.nodes[0].first_child, |&i| html.nodes[i].next_sibling);
+            assert!(children.eq([1, 2, 3, 4]));
+            for i in [1, 3] {
+                assert!(
+                    matches!(html.nodes[i].kind, TemplateKind::Literal(k) if html.strings[k] == " ")
+                );
+            }
+            assert_eq!(text.kind, SlotKind::Text);
+        }
+    }
+
+    #[test]
+    fn child_slot_errors_locate_the_bad_or_missing_file_binding() {
+        for (source, expected) in [
+            ("<main>\n  {child:}</main>", "expected '{child:name}'"),
+            ("<main>\n  {child:panel</main>", "expected '{child:name}'"),
+            (
+                "<main>\r\n  {child:panel}</main>",
+                "unknown template binding 'panel'",
+            ),
+            (
+                "<main\n  title=\"{child:panel}\"/>",
+                "child slots belong between element tags",
+            ),
+        ] {
+            let error = compile_html_file(source, &Default::default())
+                .err()
+                .unwrap();
+            assert_eq!(error, format!("2:3: {expected}"));
+        }
+    }
+
+    #[test]
     fn rejects_invalid_markup_at_compile_time() {
         for (source, message) in [
+            ("<main>child panel()</main>", "expected `child { view }`"),
+            ("<main>child {}</main>", "expected a View"),
             ("<div><b/></span>", "expected </div>"),
             ("<div>", "missing closing tag"),
             ("<p>hello</p>", "quoted text"),

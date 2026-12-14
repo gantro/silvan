@@ -2332,13 +2332,13 @@ fn adjacent_interaction_and_attribute_edits_cross_transparent_fragments() {
     let root = doc.mount(html! {
         <main><section>
             <button id="left" class={read.get()}/>
-            if true { html! { <div><p id="right">"Target"</p></div> } }
+            child { html! { <div><p id="right">"Target"</p></div> } }
         </section><footer/></main>
     });
     let sheet = css!(
         "p { color: blue }
          .on + div p { color: red }
-         button:hover + div > p { width: 47px }"
+         section > button:hover + div > p { width: 47px }"
     );
     let mut tree = layout(&[], &[sheet]);
     let viewport = [300., 200.];

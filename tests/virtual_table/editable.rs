@@ -63,13 +63,12 @@ fn drag(v: &mut InputView<'_>, pointer: Pointer, start: [f32; 2], end: [f32; 2])
 #[test]
 fn nested_and_transformed_tables_keep_native_wheel_routing() {
     let (grid, table) = tasks((1..=20).collect(), Rc::default());
-    let grid = RefCell::new(Some(grid));
     let mut v = app()
         .mount(|| {
             html! {
                 <main style="height:100%;overflow:auto">
                     <section style="height:90px">
-                        if true { grid.borrow_mut().take().unwrap() }
+                        child { grid }
                     </section>
                     <div style="height:240px"/>
                 </main>
@@ -102,13 +101,12 @@ fn partial_scroll_updates_a_bound_overlay_without_rebuilding_cells() {
     let builds = Rc::new(Cell::new(0));
     let (grid, table) = tasks((1..=1_000).collect(), builds.clone());
     assert_eq!(table.viewport(), TableViewport::default());
-    let grid = RefCell::new(Some(grid));
     let observer = table.clone();
     let seen = Rc::new(RefCell::new(Vec::new()));
     let samples = seen.clone();
     let mut v = app().size(260,120).mount(|| html! {
         <main style="height:100%;position:relative">
-            if true { grid.borrow_mut().take().unwrap() }
+            child { grid }
             <div id="overlay" style={move || {
                 let frame = observer.viewport();
                 let y = frame.keys.iter().position(|&key| key == 3)

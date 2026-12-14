@@ -179,6 +179,25 @@ pub use silvan_core::accesskit;
 /// assert_eq!(doc.node(text).unwrap().text(), Some("1"));
 /// ```
 ///
+/// Use `child { panel }` for an owned [View] or `child { panel() }` to build one.
+/// The expression runs once when you construct the parent view. Bindings inside
+/// the child still update in place. Its fragment adds no element or layout box.
+/// Plain `{panel()}` requests text and requires a result that implements `ToString`.
+///
+/// ```
+/// use silvan::{Document, View, html};
+/// fn toolbar() -> View {
+///     html! { <nav id="tools"/> }
+/// }
+/// let inspector = html! { <aside id="properties"/> };
+/// let mut doc = Document::new();
+/// let root = doc.mount(html! {
+///     <main>child { toolbar() } child { inspector }</main>
+/// });
+/// assert!(doc.find_id(root, "tools").is_some());
+/// assert!(doc.find_id(root, "properties").is_some());
+/// ```
+///
 /// In child position, `if condition { view }` mounts a child while the condition is true.
 /// `for key in keys { view }` retains a child per unique key. The body returns a `View` and
 /// runs only when a new child is needed. Both forms own a stable fragment in the document.
@@ -199,9 +218,8 @@ pub use silvan_core::accesskit;
 ///
 /// # Mounting an inspector panel
 ///
-/// In child position, `{panel()}` is a text binding. It requires `ToString`, so
-/// returning a [View] there produces a formatting error. Return the child view
-/// from an `if` or keyed `for` block. Keep state that should survive hiding the
+/// Use `if` when a panel can be hidden and shown again. Construct a fresh view
+/// inside the block on each mount. Keep state that should survive hiding the
 /// panel outside the block. Each new mount gets fresh node IDs and handlers.
 ///
 /// ```
@@ -241,6 +259,12 @@ macro_rules! html {
 }
 
 /// Compile a source-relative HTML file with named Rust slot expressions.
+///
+/// Put `{child:panel}` in a text node of its own to insert an owned [View].
+/// For example, given `<main>{child:panel}</main>` in `shell.html`, write
+/// `html_file!("shell.html", panel = inspector)`. The expression runs once
+/// per occurrence when constructing the parent. Ordinary `{panel}` binds text.
+/// As in [`html!`], removing the parent also removes the child and its bindings.
 ///
 /// For the [`html!`] inspector, put this in `inspector.html` beside the Rust file.
 /// Write literal text without Rust quotes and use a quoted `on-click` slot in

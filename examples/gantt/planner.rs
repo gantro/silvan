@@ -8,7 +8,7 @@ use silvan::{
     App, EventData, Font, TableColumn, TablePosition, View, VirtualTable, css_file, html,
     virtual_table,
 };
-use std::{cell::RefCell, rc::Rc};
+use std::rc::Rc;
 
 pub fn app() -> silvan::Result<App<'static>> {
     Ok(App::new()
@@ -116,7 +116,6 @@ fn chart(plan: Rc<Schedule>) -> silvan::Result<View> {
         column: 0,
     });
     assert!(plan.table.set(table.clone()).is_ok());
-    let grid = RefCell::new(Some(grid));
     Ok(html! {
         <section class="chart" on:keydown={move |e| {
             let EventData::Key { key, modifiers, .. } = &e.data else { return };
@@ -134,7 +133,7 @@ fn chart(plan: Rc<Schedule>) -> silvan::Result<View> {
             }
             e.prevent_default();
         }}>
-            if true { grid.borrow_mut().take().unwrap() }
+            child { grid }
             <div class="axis" aria-hidden="true">
                 <div class="weeks" style={move || format!("left:-{}px",table.viewport().offset[0])}>
                     for day in (1..=DAYS).step_by(7) {
@@ -148,7 +147,7 @@ fn chart(plan: Rc<Schedule>) -> silvan::Result<View> {
 
 pub fn build() -> silvan::Result<(View, VirtualTable)> {
     let plan = Schedule::new();
-    let chart = RefCell::new(Some(chart(plan.clone())?));
+    let chart = chart(plan.clone())?;
     let table = plan.table().clone();
     let selected = table.clone();
     let summary = table.clone();
@@ -176,7 +175,7 @@ pub fn build() -> silvan::Result<(View, VirtualTable)> {
                 <button id="undo" disabled={move || !can_undo.get()} on:click={move |_| undo.undo()}>"Undo"</button>
                 <button id="add" class="primary" on:click={move |_| add.add()}>"+ Add task"</button>
             </header>
-            if true { chart.borrow_mut().take().unwrap() }
+            child { chart }
             <div class="hint">"Drag a bar or use Shift + Left / Right to move a task.   Esc cancels a drag.   Select a heading to sort."</div>
             for id in selected.selected() { editor(plan.clone(), id) }
         </main>
