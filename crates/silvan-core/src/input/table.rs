@@ -47,7 +47,7 @@ impl InputView<'_> {
         // never lay out the old rows at the new offset just to discard them.
         if !model.place(offset, bounds.height) {
             self.layout.place();
-            if !self.publish_table_viewports() {
+            if !self.retarget_hover() && !self.publish_table_viewports() {
                 self.refresh_visual_state()?;
                 return Ok(true);
             }

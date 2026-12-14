@@ -23,11 +23,11 @@ impl Instrument {
         }
     }
 
-    pub fn new(registry: &mut ExternalTextures, size: [u32; 2], fragment: &'static str) -> Self {
+    pub fn new(registry: &mut ExternalTextures, fragment: &'static str) -> Self {
         let values = Arc::new(Mutex::new([0.; 4]));
         let shared = values.clone();
         let surface =
-            registry.register_surface(size, TextureAlpha::Straight, move |device, format| {
+            registry.register_resizable_surface(TextureAlpha::Straight, move |device, format| {
                 let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some("Windward instruments"),
                     source: wgpu::ShaderSource::Wgsl(include_str!("wind.wgsl").into()),
@@ -71,11 +71,13 @@ impl Instrument {
                 Ok(
                     move |queue: &wgpu::Queue,
                           encoder: &mut wgpu::CommandEncoder,
-                          view: &wgpu::TextureView| {
+                          view: &wgpu::TextureView,
+                          size: [u32; 2]| {
                         #[cfg(feature = "headless")]
                         super::bench::SURFACE_PASSES
                             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        let data = *shared.lock().unwrap();
+                        let mut data = *shared.lock().unwrap();
+                        data[3] = size[0] as f32 / size[1] as f32;
                         queue.write_buffer(&params, 0, data.map(f32::to_ne_bytes).as_flattened());
                         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                             label: Some(fragment),

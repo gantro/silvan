@@ -53,7 +53,7 @@ impl Brush {
     }
 }
 struct Plan {
-    surfaces: Vec<ExternalTextureId>,
+    surfaces: Vec<SurfaceUse>,
     #[cfg(all(feature = "raster-text", feature = "slug"))]
     auto_modes: Vec<(std::sync::Weak<silvan_schema::GlyphRun>, TextRenderMode)>,
     #[cfg(all(feature = "raster-text", feature = "slug"))]
@@ -848,14 +848,28 @@ impl Renderer {
                     plan.emit(
                         ctx,
                         *rect,
-                        Sample::new(kind, texture.binding.clone()),
+                        Sample {
+                            kind,
+                            binding: SampleBinding::External(*id),
+                            uv: [0., 0., 1., 1.],
+                        },
                         &Brush::solid(Color([255; 4])),
                     )?;
-                    if plan.instances.len() > start
-                        && texture.is_surface()
-                        && !plan.surfaces.contains(id)
-                    {
-                        plan.surfaces.push(*id);
+                    if plan.instances.len() > start && texture.is_surface() {
+                        // Lengths of the transformed local axes, independent of
+                        // translation, rotation and the visible clip fraction.
+                        let [a, b, c, d, ..] = ctx.transform.as_coeffs();
+                        let logical = [
+                            f64::from(rect.width) * a.hypot(b),
+                            f64::from(rect.height) * c.hypot(d),
+                        ];
+                        if let Some(used) = plan.surfaces.iter_mut().find(|s| s.id == *id) {
+                            for (extent, n) in used.logical.iter_mut().zip(logical) {
+                                *extent = extent.max(n);
+                            }
+                        } else {
+                            plan.surfaces.push(SurfaceUse { id: *id, logical });
+                        }
                     }
                 }
                 PaintCommand::Background {

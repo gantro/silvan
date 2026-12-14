@@ -3,7 +3,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 h1 { font-size: 43px; font-weight: 650; line-height: 1.12; }
 button { background: #3e354a; color: #fffaf5; padding: 9px 17px; border: 2px solid #3e354a; font-size: 15px; }
 button:hover, button:active { background: #594663; }
-button:focus { border: 2px solid #bc6649; }
+button:active, button:focus-visible { border: 2px solid #bc6649; }
 article { display: flex; gap: 24px; padding-top: 23px; }
 .hero { flex: 1.71 1 0px; min-width: 0; }
 aside { flex: 1 1 0px; min-width: 0; }

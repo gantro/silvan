@@ -84,6 +84,51 @@ const ORIGINAL: &str = "Draft the outline, 2026-06-02 to 2026-06-08, open";
 const MOVED: &str = "Draft the outline, 2026-06-05 to 2026-06-11, open";
 
 #[test]
+fn primary_buttons_lose_the_press_border_on_release_but_keep_keyboard_focus() {
+    use silvan::{Color, Property};
+    let (mut v, _) = mount();
+    for name in ["add", "apply"] {
+        let button = id(&v, name);
+        let r = v.layout.bounds(button).unwrap();
+        let p = [r.x + r.width / 2., r.y + r.height / 2.];
+        let border = |v: &InputView<'_>| {
+            v.layout
+                .style(button)
+                .unwrap()
+                .get(&Property::BorderColor)
+                .unwrap()
+                .color()
+                .unwrap()
+        };
+        let normal = Color([54, 78, 187, 255]);
+        let highlight = Color([226, 150, 36, 255]);
+        pointer(&mut v, Move, p);
+        assert_eq!(border(&v), normal);
+        pointer(&mut v, Down, p);
+        assert_eq!(border(&v), highlight);
+        pointer(&mut v, Up, p);
+        assert_eq!(v.focused(), Some(button));
+        assert_eq!(border(&v), normal);
+        assert!(
+            v.layout
+                .style(button)
+                .unwrap()
+                .get(&Property::OutlineWidth)
+                .is_none()
+        );
+        key(&mut v, "ArrowRight", false, false);
+        assert_eq!(border(&v), highlight);
+        assert!(
+            v.layout
+                .style(button)
+                .unwrap()
+                .get(&Property::OutlineWidth)
+                .is_some()
+        );
+    }
+}
+
+#[test]
 fn editor_validates_before_committing() {
     let (mut v, table) = mount();
     assert_eq!(table.row_count(), 1);

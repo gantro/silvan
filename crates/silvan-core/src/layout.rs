@@ -571,6 +571,10 @@ impl<'a> LayoutTree<'a> {
         if doc.node(root).is_none() {
             return Err("layout root is not mounted".into());
         }
+        // HTML labels also designate their control, without propagating
+        // hover or activation through the control's separate ancestry.
+        let top_layer = [self.modal, self.popup.map(|p| p.panel)];
+        let labeled = |target| crate::cascade::labeled_target(doc, root, target, top_layer);
         let env = StyleEnv {
             root: true,
             selected: None,
@@ -582,6 +586,9 @@ impl<'a> LayoutTree<'a> {
             viewport,
             rem: 16.,
             interaction,
+            top_layer,
+            hovered_control: labeled(interaction.hovered),
+            active_control: labeled(interaction.active),
         };
         let inputs = StyleInputs {
             root,

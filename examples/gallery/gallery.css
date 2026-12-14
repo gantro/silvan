@@ -20,7 +20,7 @@ h2 { font-size: 24px; font-weight: 700; }
 .note { color: #526358; margin: 4px 0 14px; }
 .rule { height: 1px; background: var(--rule); }
 button { padding: 8px 14px; border: 1px solid #687c6e; font-size: 14px; font-weight: 600; }
-button:hover, button:focus { background: #dae5d1; }
+button:hover, button:focus-visible { background: #dae5d1; }
 button:active { background: #bed0b1; }
 .strip { display: flex; gap: 6px; }
 .strip.reversed { flex-direction: row-reverse; }

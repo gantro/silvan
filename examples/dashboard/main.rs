@@ -116,8 +116,8 @@ fn dashboard() -> silvan::Result<Dashboard> {
     Panel::Field.connect(&mut doc, field, &state);
 
     let mut textures = ExternalTextures::new();
-    let flow = Instrument::new(&mut textures, [840, 532], "field");
-    let dial = Instrument::new(&mut textures, [160, 160], "compass");
+    let flow = Instrument::new(&mut textures, "field");
+    let dial = Instrument::new(&mut textures, "compass");
     let cursor = state.clone();
     doc.bind_canvas(timeline, move || chart.select(cursor.get().tick))?;
     let picked = state.clone();

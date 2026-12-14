@@ -16,6 +16,8 @@ mod long_notes;
 mod mouse;
 #[path = "input/password.rs"]
 mod password;
+#[path = "input/pseudo_classes.rs"]
+mod pseudo_classes;
 #[path = "input/wheel.rs"]
 mod wheel;
 

@@ -15,7 +15,7 @@ h2 { font-size: 20px; font-weight: 650; }
 .choices label { margin-right: 15px; }
 .primary { background: #245c48; color: white; margin-top: 12px; }
 .primary:hover, .primary:active { background: #174735; }
-.primary:focus { border-color: #d2a536; }
+.primary:active, .primary:focus-visible { border-color: #d2a536; }
 dialog { background: #fffef5; }
 dialog .series { color: #48705a; }
 dialog h2 { font-size: 32px; margin: 8px 0; }

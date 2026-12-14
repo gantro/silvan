@@ -1,4 +1,6 @@
 use super::*;
+#[path = "surfaces.rs"]
+mod surfaces;
 use silvan::{DisplayList, OffscreenRenderer, PaintCommand};
 use std::{
     cell::{Cell, RefCell},
@@ -275,14 +277,20 @@ fn embedded_pass_runs_once_per_revision_and_device_before_sampling() -> Result {
     };
     let calls = Arc::new(AtomicUsize::new(0));
     let count = calls.clone();
+    let sizes = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = sizes.clone();
     let mut textures = ExternalTextures::new();
     let surface = textures.register_surface([8, 8], TextureAlpha::Straight, move |_, format| {
         assert_eq!(format, wgpu::TextureFormat::Rgba8UnormSrgb);
         let count = count.clone();
+        let log = log.clone();
         let mut first = true;
         Ok(
             move |_: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView| {
                 count.fetch_add(1, Ordering::Relaxed);
+                log.lock()
+                    .unwrap()
+                    .push([view.texture().width(), view.texture().height()]);
                 let color = if first {
                     wgpu::Color::RED
                 } else {
@@ -332,5 +340,16 @@ fn embedded_pass_runs_once_per_revision_and_device_before_sampling() -> Result {
     near(pixel(&a.render(16, 8, 2.)?, 16, 12, 4), BLUE.0);
     near(pixel(&b.render(8, 4, 1.)?, 8, 1, 2), BLUE.0);
     assert_eq!(calls.load(Ordering::Relaxed), 4);
+    assert_eq!(*sizes.lock().unwrap(), [[8, 8]; 4]);
+    surface.resize([14, 9])?;
+    near(pixel(&a.render(16, 8, 2.)?, 16, 12, 4), BLUE.0);
+    near(pixel(&b.render(8, 4, 1.)?, 8, 1, 2), BLUE.0);
+    surface.fit_to_canvas();
+    a.render(16, 8, 2.)?;
+    b.render(8, 4, 1.)?;
+    assert_eq!(
+        &sizes.lock().unwrap()[4..],
+        [[14, 9], [14, 9], [8, 8], [4, 4]]
+    );
     Ok(())
 }

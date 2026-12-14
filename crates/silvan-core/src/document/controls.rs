@@ -8,6 +8,28 @@ impl Node {
     pub(crate) fn input_type(&self) -> Option<&'static str> {
         silvan_schema::template::input_type_keyword(self.attribute("type")?)
     }
+
+    pub(crate) fn supports_keyboard_entry(&self) -> bool {
+        self.tag() == Some("textarea")
+            || (self.tag() == Some("input")
+                && matches!(
+                    self.input_type(),
+                    None | Some(
+                        "text"
+                            | "email"
+                            | "search"
+                            | "password"
+                            | "url"
+                            | "tel"
+                            | "number"
+                            | "date"
+                            | "datetime-local"
+                            | "time"
+                            | "month"
+                            | "week"
+                    )
+                ))
+    }
 }
 
 pub(super) fn attribute(name: &'static str, read: impl Fn() -> Option<String> + 'static) -> Update {
@@ -55,6 +77,23 @@ pub(super) fn attribute(name: &'static str, read: impl Fn() -> Option<String> + 
 }
 
 impl Document {
+    // A label can designate a control outside its own branch. Resolve it
+    // the same way for activation and the :hover and :active selectors.
+    pub(crate) fn labeled_control(&self, root: NodeId, label: NodeId) -> Option<NodeId> {
+        let labelable = |&id: &NodeId| {
+            self.node(id).is_some_and(|node| match node.tag() {
+                Some("input") => node.input_type() != Some("hidden"),
+                Some("button" | "select" | "textarea" | "meter" | "output" | "progress") => true,
+                _ => false,
+            })
+        };
+        if let Some(name) = self.node(label)?.attribute("for") {
+            self.find_id(root, name).filter(labelable)
+        } else {
+            self.subtree(label).into_iter().find(labelable)
+        }
+    }
+
     fn ancestor_tag(&self, id: NodeId, tag: &str) -> Option<NodeId> {
         std::iter::successors(self.node(id)?.parent(), |&n| self.node(n)?.parent())
             .find(|&n| self.node(n).and_then(Node::tag) == Some(tag))

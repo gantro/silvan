@@ -1,6 +1,13 @@
 use super::*;
 
 impl InputView<'_> {
+    pub(super) fn retarget_hover(&mut self) -> bool {
+        let target = self.mouse_position.and_then(|p| self.hit(p));
+        let changed = target != self.state.hovered;
+        self.state.hovered = target;
+        changed
+    }
+
     pub(super) fn hit(&self, point: [f32; 2]) -> Option<NodeId> {
         self.hit_with_bar(point).map(|(id, _)| id)
     }
@@ -25,18 +32,10 @@ impl InputView<'_> {
         }
         let mut id = initial;
         loop {
-            if self.tag(id) == Some("label") {
-                if let Some(link) = self.attr(id, "for") {
-                    return self.document.find_id(self.root, link);
-                }
-                if let Some(control) = self
-                    .document
-                    .subtree(id)
-                    .into_iter()
-                    .find(|&n| self.widget(n) != Widget::Other)
-                {
-                    return Some(control);
-                }
+            if self.tag(id) == Some("label")
+                && let Some(control) = self.document.labeled_control(self.root, id)
+            {
+                return Some(control);
             }
             if self.widget(id) != Widget::Other
                 || self.attr(id, "tabindex").is_some()
@@ -154,6 +153,8 @@ impl InputView<'_> {
             id
         };
         self.modifiers = modifiers;
+        self.mouse_position = Some(position);
+        let hover_changed = self.retarget_hover();
         self.buttons[button as usize] = pressed;
         self.auxiliary = (self.mouse_button_held(MouseButton::Middle)
             || self.mouse_button_held(MouseButton::Secondary))
@@ -170,7 +171,7 @@ impl InputView<'_> {
             },
             context,
         );
-        if self.document.flush().is_empty() {
+        if self.document.flush().is_empty() && !hover_changed {
             return Ok(false);
         }
         self.refresh()?;
@@ -198,20 +199,28 @@ impl InputView<'_> {
         if let Some((id, _)) = self.auxiliary {
             match (pointer, phase) {
                 (Pointer::Mouse, PointerPhase::Move) => {
+                    self.mouse_position = Some(p);
                     self.auxiliary = Some((id, p));
                     self.dispatch_pointer(id, "auxmove", pointer, p);
                 }
-                (Pointer::Mouse, PointerPhase::Cancel) => self.cancel_capture(),
+                (Pointer::Mouse, PointerPhase::Cancel) => {
+                    self.mouse_position = None;
+                    self.cancel_capture();
+                }
                 _ => return Ok(false),
             }
-            return Ok(!self.document.flush().is_empty());
+            return Ok(self.retarget_hover() || !self.document.flush().is_empty());
         }
         if self.capture.is_some_and(|c| c.pointer != pointer)
             || self
                 .scrollbar_drag
                 .is_some_and(|(owner, ..)| owner != pointer)
+            || (phase == PointerPhase::Down && self.capture.is_some())
         {
             return Ok(false);
+        }
+        if phase == PointerPhase::Down {
+            self.layout.keyboard_focus = false;
         }
         if pointer == Pointer::Mouse && phase != PointerPhase::Move {
             self.buttons[MouseButton::Primary as usize] = phase == PointerPhase::Down;
@@ -223,12 +232,26 @@ impl InputView<'_> {
             if matches!(phase, PointerPhase::Up | PointerPhase::Cancel) {
                 self.scrollbar_drag = None;
             }
+            if pointer == Pointer::Mouse {
+                self.mouse_position = (phase != PointerPhase::Cancel).then_some(p);
+                self.retarget_hover();
+            }
             return Ok(true);
         }
         let target = self.hit_with_bar(p);
         let actual = target.map(|(id, _)| id);
+        // Down and up carry their own coordinates. Touch contact activates
+        // the target but does not provide a hovering pointer.
+        let old_hover = self.state.hovered;
+        if pointer == Pointer::Mouse {
+            self.mouse_position = (phase != PointerPhase::Cancel).then_some(p);
+            self.state.hovered = if phase == PointerPhase::Cancel {
+                None
+            } else {
+                actual
+            };
+        }
         if phase == PointerPhase::Down
-            && self.capture.is_none()
             && let Some((_, Some(bar))) = target
             && actual == Some(bar.id)
             && let Some(local) = self.layout.local_point(bar.id, p)
@@ -251,9 +274,6 @@ impl InputView<'_> {
         let hit = actual.and_then(|id| self.control_target(id));
         match phase {
             PointerPhase::Down => {
-                if self.capture.is_some() {
-                    return Ok(false);
-                }
                 if let Some(popup) = self.layout.popup
                     && !actual.is_some_and(|id| self.inside(popup.panel, id))
                 {
@@ -297,7 +317,9 @@ impl InputView<'_> {
                     last: p,
                     panning: false,
                 });
-                self.state.active = Some(id);
+                // Capture routes events to the control. Styling starts at
+                // the pressed descendant and includes its ancestors.
+                self.state.active = actual;
                 if pointer == Pointer::Mouse && self.widget(id) == Widget::Other {
                     self.layout
                         .select_point(&self.document, self.root, p, false);
@@ -307,15 +329,15 @@ impl InputView<'_> {
                 self.drag_control(id, p, false);
             }
             PointerPhase::Move => {
-                let old = self.state.hovered;
-                self.state.hovered = actual;
                 let Some(c) = self.capture else {
                     let handled = actual.is_some_and(|id| {
                         self.dispatch_pointer(id, "pointermove", pointer, p)
                             && self.eligible(id)
                             && self.custom_pointer(id, pointer, phase, p)
                     });
-                    return Ok(handled || old != actual || !self.document.flush().is_empty());
+                    return Ok(handled
+                        || old_hover != self.state.hovered
+                        || !self.document.flush().is_empty());
                 };
                 if !self.dispatch_pointer(c.target, "pointermove", pointer, p) {
                     self.capture = Some(Capture { last: p, ..c });
@@ -353,7 +375,7 @@ impl InputView<'_> {
             }
             PointerPhase::Up => {
                 let Some(c) = self.capture.take() else {
-                    return Ok(false);
+                    return Ok(old_hover != self.state.hovered);
                 };
                 self.state.active = None;
                 if self.dispatch_pointer(c.target, "pointerup", pointer, p) {

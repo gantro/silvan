@@ -108,11 +108,20 @@ Pass the registry to `OffscreenRenderer::with_textures`, `run_window_with_textur
 
 ## Embedded WGPU surfaces
 
-Use `ExternalTextures::register_surface([width, height], alpha, make)` to embed a custom render pass. Record its `GpuSurface::id()` with `Canvas::texture` at the desired logical rectangle. Silvan allocates a single-sampled RGBA8 sRGB render target at the requested physical resolution on each device. Dimensions must be positive and within the device limit. CSS and device scaling change the sampled size while the target keeps its resolution.
+Record a `GpuSurface::id()` with `Canvas::texture` at a logical rectangle. Silvan composites a single-sampled RGBA8 sRGB target using the window's device, canvas clips, opacity and painter order. Choose how the target gets its physical size.
 
-The factory receives the device and target format. Build pipelines and bindings there. Return a `Send + Sync` callback taking the queue, a mutable command encoder and the target view. Write uniforms to the supplied queue and record the pass in that encoder. Initialize the whole view on first use and store the result. Silvan submits the producer passes and the UI together. Canvas clips, opacity and painter order apply to the sampled result. The surface shares the window's device and does not create a native child window.
+| Registration | Sizing | Draw callback arguments |
+| --- | --- | --- |
+| `textures.register_resizable_surface(alpha, make)` | Follows the painted rectangle, including CSS sizing, canvas transforms and display scale | Queue, mutable command encoder, target view, `[width, height]` in physical pixels |
+| `textures.register_surface([width, height], alpha, make)` | Keeps the requested physical resolution across layout and display-scale changes | Queue, mutable command encoder, target view |
 
-Each device draws a surface on first use, then retains its pixels until `surface.invalidate()`. Multiple invalidations coalesce. Repeated instances sample the same result. A pass with no surviving texture instances after preparation stays pending. The factory runs again on device recreation, so keep application state outside GPU resources. Invalidation only marks the texture dirty. A signal read by a canvas binding can drive the repaint during input. For background changes, also request a frame from the window host. [Device factory and uniform updates](../examples/dashboard/surfaces.rs) · [Shader](../examples/dashboard/wind.wgsl)
+For a CAD panel, use automatic sizing and draw the texture across the canvas's logical drawing area. For example, a 100 × 40 drawing displayed at 56 × 32 CSS pixels gets a 112 × 64 target at 2×. Its center still maps to `[50., 20.]` through `event.canvas_position()`. Use the callback's physical extent for pixel-sized details, depth buffers and projection updates. See the [splitter and picking test](../tests/canvas/surfaces.rs) and [dashboard passes](../examples/dashboard/surfaces.rs).
+
+Both registrations support `surface.resize([width, height])?` to request a fixed physical size and `surface.fit_to_canvas()` to resume automatic sizing. Each returns whether the request changed. Clones share requests. The ID and previously recorded drawings stay valid. Zero dimensions return an error immediately from `resize`. A size beyond the device limit returns an error when binding or rendering. Submit a smaller size before retrying.
+
+Automatic sizing rounds each transformed axis length to the nearest physical pixel, with a minimum of one. Multiple instances in a scene share the largest width and height across surviving instances. A partial clip preserves the full rectangle's resolution. A fully clipped surface with no surviving instances stays pending. Separate windows on the same device share the target, so alternating scenes with different sizes can resize it repeatedly. Use separate registrations for independent viewports.
+
+The factory receives the device and target format. Build pipelines and bindings there. Return a `Send + Sync` callback that records the pass into the supplied encoder. Initialize the entire view on first use and on resize. Silvan keeps the producer across resizes and reruns the factory on device recreation. Each device redraws only on first use, a change in physical extent or `surface.invalidate()`. Repeated requests coalesce before the next draw. For background changes, also request a window frame.
 
 `OffscreenRenderer::profiled_with_textures` accepts the same registry. The reported encode time includes the producer callbacks. GPU pass timestamps and draw counts cover Silvan's composition only. The [dashboard replay](../benchmarks/README.md#dashboard-replay) measures the full cost through synchronous readback.
 

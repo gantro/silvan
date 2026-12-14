@@ -73,11 +73,11 @@ The [selector compiler](../crates/silvan-compiler/src/css.rs) accepts the forms 
 | Descendant `main p` | Aligned | Matches a p at any depth under main. Internal conditional and keyed fragments are transparent. |
 | Child `main > p` | Aligned | Matches a p whose nearest element parent is main. |
 | Adjacent sibling `h2 + p` | Aligned | Matches the next element sibling across structural fragments and intervening text. |
-| `:hover`, `:active` | Partial | Match the interaction target and its ancestors. Matching uses one stored target for each state. Hovering an external label does not also match its associated control. |
-| `:focus`, `:focus-visible` | Aligned | Focus matches the element that currently holds focus. Focus-visible follows keyboard modality and focused text-entry controls. |
+| [`:hover`, `:active`](https://html.spec.whatwg.org/multipage/semantics-other.html#pseudo-classes) | Partial | Hover follows the mouse, including over disabled controls. A primary press or a held Space on an eligible button activates it. Touch contact can activate without hovering. Both states include ancestors through the nearest open top-layer panel and also match a label’s associated control. Silvan tracks one target per state. |
+| [`:focus`, `:focus-visible`](https://www.w3.org/TR/selectors-4/#the-focus-visible-pseudo) | Aligned | Focus stays on the focused element after a click. Focus-visible indicates keyboard navigation, text and date entry, and automatic modal focus. A shortcut chord alone does not switch to keyboard navigation. |
 | `:disabled` | Partial | Applies to supported controls, fieldsets and option groups. Includes disabled fieldset ancestry except the first legend subtree and options under a disabled optgroup. Use `[disabled]` for literal attribute presence. |
 | `:checked` | Partial | Matches checked checkboxes and radios and the current single-select option. `[checked]` and `[selected]` still match the declared defaults after interaction. |
-| [`:root` and `:focus-within`](https://www.w3.org/TR/selectors-4/) | Aligned | Template fragments are transparent. Focus-within includes the focused element and its ancestors. |
+| [`:root` and `:focus-within`](https://www.w3.org/TR/selectors-4/) | Aligned | Template fragments are transparent. Focus-within includes the focused element and its ancestors up to and including the nearest open modal or popover, or the root when neither is present. |
 | [`::placeholder` and `::selection`](https://www.w3.org/TR/css-pseudo-4/) | Partial | Editor placeholder color and selection foreground and solid background colors only. |
 
 Silvan rejects general sibling selectors (`~`), namespaces, attribute operators beyond `=` and pseudo-classes or pseudo-elements outside the table above.

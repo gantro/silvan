@@ -81,6 +81,8 @@ impl LayoutTree<'_> {
         old.structure_revision = new.structure_revision;
         old.env.keyboard_focus = new.env.keyboard_focus;
         old.env.interaction = new.env.interaction;
+        old.env.hovered_control = new.env.hovered_control;
+        old.env.active_control = new.env.active_control;
         if old != *new {
             return None;
         }
@@ -108,8 +110,15 @@ impl LayoutTree<'_> {
         }
         if env != new.env {
             let mut examined = HashSet::new();
-            for state in [env.interaction, new.env.interaction] {
-                for target in [state.active, state.hovered, state.focused] {
+            for input in [env, new.env] {
+                let state = input.interaction;
+                for target in [
+                    state.active,
+                    state.hovered,
+                    state.focused,
+                    input.hovered_control,
+                    input.active_control,
+                ] {
                     let mut next = target;
                     while let Some(id) = next {
                         if !examined.insert(id) {

@@ -44,14 +44,13 @@ impl InputView<'_> {
                 repeat,
             },
         ) {
-            if !pressed && key == " " && self.space_down.take().is_some() {
-                self.state.active = None;
+            if !pressed && key == " " {
+                self.space_down = None;
             }
             return Ok(());
         }
         if !pressed {
             if key == " " && self.space_down.take() == Some(target) {
-                self.state.active = None;
                 self.activate(target)?;
             }
             return Ok(());
@@ -91,7 +90,7 @@ impl InputView<'_> {
                 return Ok(());
             }
         }
-        if !self.focusable(target) {
+        if self.focused() != Some(target) || !self.focusable(target) {
             return Ok(());
         }
         let widget = self.widget(target);
@@ -215,7 +214,6 @@ impl InputView<'_> {
         {
             if key == " " {
                 self.space_down = Some(target);
-                self.state.active = Some(target);
             } else if key == "Enter" {
                 self.activate(target)?;
             }

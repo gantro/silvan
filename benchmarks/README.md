@@ -39,6 +39,18 @@ The timeline drag visits 32 quarter-hour samples, 45 minutes apart, starting at 
 
 The portable checks require 64 measured frames, 96 producer passes, zero warm restyles, zero new warm instance buffers and zero warm glyph or path uploads. The dashboard may send at most 702,218 instance bytes (one quarter of the original replay) in at most 64 host writes. The DX12 reference run also checks the existing 16.7 ms synchronous frame target for this workload.
 
+### Embedded surface resizing
+
+On 13 December 2026 the [resize tests](../tests/canvas/surfaces.rs) ran on Windows 11 build 26300, Ryzen 5 5600X, GeForce RTX 4060, driver 32.0.16.1088 and Rust 1.100.1. Both DX12 and Vulkan passed. Run the following command once per backend with `WGPU_BACKEND` set to `dx12` or `vulkan`.
+
+```sh
+cargo test --locked -p silvan --no-default-features --features canvas,macros,headless --test canvas surfaces -- --nocapture
+```
+
+The first draw allocated a 40 × 32 target. Two captured splitter moves changed its width to 72 and 56 at 1×. A 2× draw reused the scene and allocated 112 × 64. A fresh renderer rebuilt the same target from the registry. All five readbacks contained exactly one red pixel per sampled row on blue, and the center mapped to (50, 20) in the 100 × 40 drawing. A separate 1.5× case reused the pixels of two transformed instances on an unchanged second frame.
+
+The optimized DX12 dashboard replay above at 1× with automatic sizing recorded 64 warm frames, 96 producer passes, 236,456 instance bytes in 64 writes, zero warm restyles, zero new instance buffers and zero glyph or path upload bytes. The warm readback frame p95 was 3.74 ms.
+
 ## Long notes
 
 The [CPU workload](editor/long_notes.rs) measures `InputView::handle` with a focused textarea containing 1, 100 or 1,000 lines. Edits alternate between typing and Backspace. Navigation alternates Left and Right. The probe warms each case, measures 64 inputs per process and reports the median p95 across three processes. It excludes rendering, presentation and accessibility tree export.

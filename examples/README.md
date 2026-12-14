@@ -18,6 +18,8 @@ Windward displays one simulated day at North Bank, a fictional offshore wind far
 
 Tab to either canvas. Left and Right step one sample or turbine. Up and Down move an hour or a row. Home and End jump to the limits. The chart reuses its recorded axes, fill and forecast while moving the cursor. Changing time updates the WGPU flow field and compass. Changing the turbine reuses the field and updates the markers, details and compass.
 
+Resize the window or move it to a display with a different scale. The flow field and compass use [resizable WGPU surfaces](../docs/canvas.md#embedded-wgpu-surfaces). The field shader reads the target's new aspect ratio while the turbine markers and pointer input stay in logical canvas coordinates.
+
 For [benchmarking](../benchmarks/README.md#dashboard-replay) or a PNG export, enable `headless`. Both use the window's actual document, stylesheet and GPU passes at 1160 × 764 and 1× scale.
 
 ```sh

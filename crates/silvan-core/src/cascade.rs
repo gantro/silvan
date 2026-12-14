@@ -12,15 +12,32 @@ pub struct Interaction {
     pub focused: Option<NodeId>,
 }
 
-fn ancestor(doc: &Document, ancestor: NodeId, mut node: Option<NodeId>) -> bool {
-    while let Some(id) = node {
-        if id == ancestor {
-            return true;
+// User action pseudo-classes propagate up to and including a top-layer
+// element. Ordinary DOM combinators continue to use the full ancestry.
+fn action_path(
+    doc: &Document,
+    target: Option<NodeId>,
+    top_layer: [Option<NodeId>; 2],
+) -> impl Iterator<Item = NodeId> {
+    std::iter::successors(target, move |&id| {
+        if top_layer.contains(&Some(id)) {
+            return None;
         }
-        node = doc.node(id).and_then(Node::parent);
-    }
-    false
+        doc.node(id)?.parent()
+    })
 }
+
+pub(crate) fn labeled_target(
+    doc: &Document,
+    root: NodeId,
+    target: Option<NodeId>,
+    top_layer: [Option<NodeId>; 2],
+) -> Option<NodeId> {
+    let label = action_path(doc, target, top_layer)
+        .find(|&id| doc.node(id).and_then(Node::tag) == Some("label"))?;
+    doc.labeled_control(root, label)
+}
+
 fn parent(doc: &Document, id: NodeId) -> Option<NodeId> {
     let mut up = doc.node(id)?.parent()?;
     while doc.node(up)?.is_fragment() {
@@ -114,29 +131,23 @@ fn matches(doc: &Document, id: NodeId, tests: &[Test], env: StyleEnv) -> bool {
                 .attribute("class")
                 .is_some_and(|v| v.split_ascii_whitespace().any(|c| c == s)),
             Test::State(s) => match s {
-                State::Hover => ancestor(doc, id, state.hovered),
-                State::Active => ancestor(doc, id, state.active),
+                State::Hover => {
+                    env.hovered_control == Some(id)
+                        || action_path(doc, state.hovered, env.top_layer).any(|n| n == id)
+                }
+                State::Active => {
+                    env.active_control == Some(id)
+                        || action_path(doc, state.active, env.top_layer).any(|n| n == id)
+                }
                 State::FocusVisible => {
                     state.focused == Some(id)
-                        && (env.keyboard_focus
-                            || node.tag() == Some("textarea")
-                            || (node.tag() == Some("input")
-                                && matches!(
-                                    node.input_type(),
-                                    None | Some(
-                                        "text"
-                                            | "email"
-                                            | "search"
-                                            | "password"
-                                            | "url"
-                                            | "tel"
-                                            | "number"
-                                    )
-                                )))
+                        && (env.keyboard_focus || node.supports_keyboard_entry())
                 }
                 State::Focus => state.focused == Some(id),
                 State::Root => parent(doc, id).is_none(),
-                State::FocusWithin => ancestor(doc, id, state.focused),
+                State::FocusWithin => {
+                    action_path(doc, state.focused, env.top_layer).any(|n| n == id)
+                }
                 State::Disabled => disabled_control(doc, id),
                 State::Checked => match node.tag() {
                     Some("input") => doc.is_checked(id),
@@ -948,6 +959,9 @@ pub(crate) struct StyleEnv {
     pub viewport: [f32; 2],
     pub rem: f32,
     pub interaction: Interaction,
+    pub top_layer: [Option<NodeId>; 2],
+    pub hovered_control: Option<NodeId>,
+    pub active_control: Option<NodeId>,
     pub keyboard_focus: bool,
     pub scheme: ColorScheme,
 }

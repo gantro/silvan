@@ -1,0 +1,234 @@
+use super::*;
+use std::sync::{Arc, Mutex};
+
+// A blue target with one red texel column. Stretching an old target will
+// either widen the line or contaminate the neighboring pixels.
+#[derive(Clone, Default)]
+struct Probe {
+    devices: Rc<Cell<usize>>,
+    draws: Arc<Mutex<Vec<[u32; 2]>>>,
+}
+
+impl Probe {
+    fn register(&self, registry: &mut ExternalTextures) -> GpuSurface {
+        let probe = self.clone();
+        registry.register_resizable_surface(TextureAlpha::Straight, move |device, format| {
+            probe.devices.set(probe.devices.get() + 1);
+            let draws = probe.draws.clone();
+            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("one physical pixel"),
+                source: wgpu::ShaderSource::Wgsl(
+                    r#"
+                    @vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+                        let p = array(vec2f(-1., -1.), vec2f(3., -1.), vec2f(-1., 3.));
+                        return vec4f(p[i], 0., 1.);
+                    }
+                    @fragment fn fragment() -> @location(0) vec4f {
+                        return vec4f(1., 0., 0., 1.);
+                    }
+                "#
+                    .into(),
+                ),
+            });
+            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: None,
+                layout: None,
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: None,
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: None,
+                    compilation_options: Default::default(),
+                    targets: &[Some(format.into())],
+                }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            });
+            Ok(
+                move |_: &wgpu::Queue,
+                      encoder: &mut wgpu::CommandEncoder,
+                      view: &wgpu::TextureView,
+                      size: [u32; 2]| {
+                    assert_eq!(size, [view.texture().width(), view.texture().height()]);
+                    draws.lock().unwrap().push(size);
+                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(wgpu::Color::BLUE),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        })],
+                        ..Default::default()
+                    });
+                    pass.set_pipeline(&pipeline);
+                    pass.set_scissor_rect(size[0] / 2, 0, 1, size[1]);
+                    pass.draw(0..3, 0..1);
+                },
+            )
+        })
+    }
+}
+
+fn edge(pixels: &[u8], stride: usize, width: usize) {
+    for x in 0..width {
+        near(
+            pixel(pixels, stride, x, 4),
+            if x == width / 2 { RED.0 } else { BLUE.0 },
+        );
+    }
+}
+
+#[test]
+fn retained_scene_resizes_coalesce_and_recover_without_a_new_id() -> Result {
+    let probe = Probe::default();
+    let mut registry = ExternalTextures::new();
+    let surface = probe.register(&mut registry);
+    let handle = surface.clone();
+    let id = surface.id();
+    let mut c = Canvas::new();
+    c.texture(Rect::new(0., 0., 24., 8.), id);
+    let scene = c.display_list(CLEAR);
+    let mut gpu = OffscreenRenderer::with_textures(&scene, &registry)?;
+    edge(&gpu.render(24, 8, 1.)?, 24, 24);
+    assert!(handle.resize([32, 12])?);
+    assert!(surface.resize([48, 16])?);
+    assert!(!handle.resize([48, 16])?);
+    assert!(handle.resize([0, 12]).is_err());
+    edge(&gpu.render(48, 16, 2.)?, 48, 48);
+    gpu.render(24, 8, 1.)?; // Fixed until the caller re-enables automatic sizing.
+    assert_eq!(*probe.draws.lock().unwrap(), [[24, 8], [48, 16]]);
+    assert!(surface.resize([u32::MAX, 8])?);
+    assert!(gpu.render(24, 8, 1.).is_err());
+    assert!(handle.fit_to_canvas());
+    assert!(!surface.fit_to_canvas());
+    edge(&gpu.render(24, 8, 1.)?, 24, 24);
+    assert_eq!(surface.id(), id);
+    assert_eq!(probe.devices.get(), 1);
+    assert_eq!(*probe.draws.lock().unwrap(), [[24, 8], [48, 16], [24, 8]]);
+    Ok(())
+}
+
+#[test]
+fn repeated_instances_share_transformed_extent_and_skip_fully_clipped_draws() -> Result {
+    let probe = Probe::default();
+    let mut registry = ExternalTextures::new();
+    let surface = probe.register(&mut registry);
+    let mut c = Canvas::new();
+    c.clipped(ClipShape::Rect(Rect::new(0., 0., 2., 2.)), |c| {
+        c.texture(Rect::new(10., 0., 200., 200.), surface.id());
+    });
+    let mut gpu = OffscreenRenderer::with_textures(&c.display_list(CLEAR), &registry)?;
+    gpu.render(40, 40, 1.)?;
+    assert!(probe.draws.lock().unwrap().is_empty());
+    let mut c = Canvas::new();
+    c.clipped(ClipShape::Rect(Rect::new(0., 0., 3., 3.)), |c| {
+        c.texture(Rect::new(0., 0., 7., 18.), surface.id());
+    });
+    c.transformed(Affine::new([0., 2., -3., 0., 20., 0.]), |c| {
+        c.texture(Rect::new(0., 0., 10., 4.), surface.id());
+    });
+    gpu.set_scene(&c.display_list(CLEAR))?;
+    gpu.render(40, 40, 1.5)?;
+    gpu.render(40, 40, 1.5)?;
+    assert_eq!(*probe.draws.lock().unwrap(), [[30, 27]]);
+    Ok(())
+}
+
+#[cfg(feature = "macros")]
+#[test]
+fn splitter_scale_and_recreated_device_keep_the_edge_and_canvas_pick_aligned() -> Result {
+    use silvan::{App, Font, InputEvent, MouseButton, Pointer, PointerPhase::*, html, signal};
+    let probe = Probe::default();
+    let mut registry = ExternalTextures::new();
+    let surface = probe.register(&mut registry);
+    let id = surface.id();
+    let width = signal(40u32);
+    let drag = width.clone();
+    let picked = Rc::new(Cell::new(None));
+    let hit = picked.clone();
+    let mut view = App::new()
+        .size(128, 48)
+        .font(Font::from_bytes(
+            include_bytes!("../../assets/fonts/InterVariable.ttf").to_vec(),
+            0,
+        )?)
+        .mount(|| {
+            html! {
+                <main style="display:flex;width:128px;height:32px">
+                    <canvas id="viewport" width="100" height="40"
+                        style={move || format!("width:{}px;height:32px", width.get())}
+                        on:pointerdown={move |e| hit.set(e.canvas_position())}/>
+                    <div id="splitter" style="width:4px;height:32px"
+                        on:pointermove={move |e| if e.button_held(MouseButton::Primary) {
+                            drag.set(e.position().unwrap()[0] as u32 - 2);
+                        }}/>
+                </main>
+            }
+        })?;
+    let canvas = view.document.find_id(view.root, "viewport").unwrap();
+    let splitter = view.document.find_id(view.root, "splitter").unwrap();
+    let mut drawing = Canvas::new();
+    drawing.texture(Rect::new(0., 0., 100., 40.), id);
+    view.layout
+        .set_canvas(&view.document, canvas, drawing.finish())?;
+    let mut gpu = OffscreenRenderer::with_textures(&view.scene(CLEAR), &registry)?;
+    eprintln!(
+        "Surface resize on {:?} {}",
+        gpu.adapter_info().backend,
+        gpu.adapter_info().name
+    );
+    let mouse = |phase, x| InputEvent::Pointer {
+        pointer: Pointer::Mouse,
+        phase,
+        position: [x, 16.],
+    };
+    let check = |gpu: &mut OffscreenRenderer,
+                 view: &silvan::InputView<'_>,
+                 width: u32,
+                 scale: u32|
+     -> Result {
+        let pixels = gpu.render(128 * scale, 48 * scale, scale as f32)?;
+        edge(&pixels, (128 * scale) as usize, (width * scale) as usize);
+        let point = [width as f32 / 2., 16.];
+        assert_eq!(view.layout.hit_test(point), Some(canvas));
+        let [x, y] = view.layout.canvas_point(canvas, point).unwrap();
+        assert!((x - 50.).abs() < 0.001 && (y - 20.).abs() < 0.001);
+        Ok(())
+    };
+    check(&mut gpu, &view, 40, 1)?;
+    view.handle(mouse(Down, 42.))?;
+    assert_eq!(view.captured(), Some(splitter));
+    for width in [72, 56] {
+        view.handle(mouse(Move, width as f32 + 2.))?;
+        gpu.set_scene(&view.scene(CLEAR))?;
+        check(&mut gpu, &view, width, 1)?;
+    }
+    view.handle(mouse(Up, 58.))?;
+    // A scale-only change must work on the retained scene without set_scene.
+    check(&mut gpu, &view, 56, 2)?;
+    assert_eq!(probe.devices.get(), 1);
+    drop(gpu);
+    let mut recovered = OffscreenRenderer::with_textures(&view.scene(CLEAR), &registry)?;
+    check(&mut recovered, &view, 56, 2)?;
+    assert_eq!(probe.devices.get(), 2);
+    assert_eq!(surface.id(), id);
+    assert_eq!(
+        *probe.draws.lock().unwrap(),
+        [[40, 32], [72, 32], [56, 32], [112, 64], [112, 64]]
+    );
+    view.handle(mouse(Down, 28.))?;
+    view.handle(mouse(Up, 28.))?;
+    let [x, y] = picked.get().unwrap();
+    assert!((x - 50.).abs() < 0.001 && (y - 20.).abs() < 0.001);
+    Ok(())
+}

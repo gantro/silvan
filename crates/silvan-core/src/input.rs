@@ -91,6 +91,7 @@ pub struct InputView<'a> {
     viewport: [f32; 2],
     mode: TextRenderMode,
     state: Interaction,
+    mouse_position: Option<[f32; 2]>,
     modifiers: Modifiers,
     buttons: [bool; 3],
     auxiliary: Option<(NodeId, [f32; 2])>,
@@ -129,6 +130,7 @@ impl<'a> InputView<'a> {
             viewport,
             mode,
             state: Interaction::default(),
+            mouse_position: None,
             modifiers: Modifiers::default(),
             buttons: [false; 3],
             auxiliary: None,
@@ -408,9 +410,7 @@ impl<'a> InputView<'a> {
             }
             self.document.dispatch(old, "blur", EventData::None);
         }
-        if self.space_down.take().is_some() {
-            self.state.active = None;
-        }
+        self.space_down = None;
         self.popup = None;
         self.state.focused = target;
         self.focus_value = target
@@ -439,6 +439,7 @@ impl<'a> InputView<'a> {
     }
     /// Flush bindings, reconcile control state and rebuild the current scene geometry.
     pub fn refresh(&mut self) -> Result<(), String> {
+        let mut checked_hover = false;
         loop {
             self.document.flush();
             let before = self.state;
@@ -451,8 +452,15 @@ impl<'a> InputView<'a> {
                     .is_some()
             });
             self.layout.modal = self.modal();
-            self.layout
-                .update(&self.document, self.root, self.viewport, self.state)?;
+            // A pointer release must not end a held Space activation, or
+            // vice versa. Keep the two lifetimes separate until styling.
+            let interaction = Interaction {
+                active: self.state.active.or(self.space_down),
+                ..self.state
+            };
+            let laid_out =
+                self.layout
+                    .update(&self.document, self.root, self.viewport, interaction)?;
             let mut rows_changed = false;
             self.lists.retain(|id, list| {
                 if self.document.node(*id).is_none() {
@@ -501,7 +509,16 @@ impl<'a> InputView<'a> {
                 // was no active primary control to change interaction state.
                 continue;
             }
-            if self.state.hovered.is_some_and(|id| !self.eligible(id)) {
+            // Reflow can move a different box under a stationary pointer.
+            // Limit the recheck since :hover itself can affect geometry.
+            if laid_out && !checked_hover {
+                self.retarget_hover();
+                checked_hover = true;
+            } else if self.state.hovered.is_some_and(|id| {
+                !self.layout.visible(id)
+                    || self.layout.bounds(id).is_none()
+                    || self.modal().is_some_and(|m| !self.inside(m, id))
+            }) {
                 self.state.hovered = None;
             }
             if self.state == before && !self.publish_table_viewports() {
@@ -623,6 +640,17 @@ impl<'a> InputView<'a> {
         if !self.focusable(id) {
             return Ok(false);
         }
+        // A programmatic focus transfer preserves the previous indicator,
+        // including one shown for a pointer-focused text field.
+        if let Some(old) = self.focused()
+            && old != id
+            && self
+                .document
+                .node(old)
+                .is_some_and(crate::Node::supports_keyboard_entry)
+        {
+            self.layout.keyboard_focus = true;
+        }
         self.focus(Some(id));
         self.refresh()?;
         Ok(true)
@@ -643,6 +671,8 @@ impl<'a> InputView<'a> {
             return Ok(false);
         }
         let first = self.tabs().first().copied().unwrap_or(id);
+        // Make automatic dialog focus discoverable even for a mouse opener.
+        self.layout.keyboard_focus = true;
         self.focus(Some(first));
         self.refresh()?;
         Ok(true)
@@ -901,14 +931,12 @@ impl<'a> InputView<'a> {
                 phase,
                 position,
             } => {
-                if phase == PointerPhase::Down {
-                    self.layout.keyboard_focus = false;
-                }
                 if !self.pointer(pointer, phase, position)? {
                     return Ok(false);
                 }
             }
             InputEvent::Scroll { position, delta } => {
+                self.mouse_position = Some(position);
                 if delta[0] == 0.
                     && let Some(body) = self.table_wheel_target(position)
                 {
@@ -938,12 +966,14 @@ impl<'a> InputView<'a> {
                     .dispatch_at(target, "wheel", EventData::None, context);
                 if allowed && self.layout.scroll_at(position, delta) {
                     self.popup = None;
+                    self.retarget_hover();
                 } else if self.document.flush().is_empty() {
                     // Cancellation and scroll limits can still leave a dirty drawing.
                     return Ok(false);
                 }
             }
             InputEvent::Leave => {
+                self.mouse_position = None;
                 if self.state.hovered.take().is_none() {
                     return Ok(false);
                 }
@@ -955,6 +985,7 @@ impl<'a> InputView<'a> {
                 }
                 self.cancel_capture();
                 self.focus(None);
+                self.mouse_position = None;
                 self.state.hovered = None;
             }
             InputEvent::WindowFocus => {
@@ -972,7 +1003,15 @@ impl<'a> InputView<'a> {
                 modifiers,
                 text,
             } => {
-                if pressed {
+                // Shortcut chords do not indicate keyboard navigation.
+                if pressed
+                    && !modifiers.shortcut
+                    && !modifiers.alt
+                    && !matches!(
+                        key.as_str(),
+                        "Control" | "Alt" | "AltGraph" | "Meta" | "Super"
+                    )
+                {
                     self.layout.keyboard_focus = true;
                 }
                 self.key(&key, pressed, repeat, modifiers, text.as_deref())?

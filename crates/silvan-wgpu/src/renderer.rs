@@ -40,17 +40,25 @@ pub(crate) enum Kind {
     Slug,
 }
 
+// Prepared scenes may outlive a resize, or share a device with a window
+// drawing the same surface at a different scale. Resolve its binding at draw.
+#[derive(Clone, PartialEq, Eq)]
+enum SampleBinding {
+    Fixed(wgpu::BindGroup),
+    External(ExternalTextureId),
+}
+
 #[derive(Clone)]
 pub(crate) struct Sample {
     kind: Kind,
-    binding: wgpu::BindGroup,
+    binding: SampleBinding,
     pub uv: [f32; 4],
 }
 impl Sample {
     pub fn new(kind: Kind, binding: wgpu::BindGroup) -> Self {
         Self {
             kind,
-            binding,
+            binding: SampleBinding::Fixed(binding),
             uv: [0., 0., 1., 1.],
         }
     }
@@ -78,8 +86,13 @@ struct Batch {
     instances: Range<u32>,
 }
 
+struct SurfaceUse {
+    id: ExternalTextureId,
+    logical: [f64; 2],
+}
+
 pub(crate) struct PreparedScene {
-    surfaces: Vec<ExternalTextureId>,
+    surfaces: Vec<SurfaceUse>,
     clear: wgpu::Color,
     instances: wgpu::Buffer,
     // Exact initialized prefix of this scene's GPU buffer, including any
@@ -514,10 +527,18 @@ impl Renderer {
             0.,
         ];
         self.layer_targets(size, scene.depth)?;
-        self.upload_instances(scene, encoder);
-        for id in &scene.surfaces {
+        // Validate all target sizes before consuming pending uploads or
+        // recording any producer draws. A failed frame can then be retried.
+        for surface in &scene.surfaces {
             self.external
-                .get_mut(id)
+                .get_mut(&surface.id)
+                .unwrap()
+                .prepare_surface(&self.device, &self.texture_layout, surface.logical, scale)?;
+        }
+        self.upload_instances(scene, encoder);
+        for surface in &scene.surfaces {
+            self.external
+                .get_mut(&surface.id)
                 .unwrap()
                 .update(&self.queue, encoder);
         }
@@ -603,7 +624,11 @@ impl Renderer {
                     });
                 }
                 if previous.is_none_or(|p| p.sample.binding != batch.sample.binding) {
-                    pass.set_bind_group(1, &batch.sample.binding, &[]);
+                    let binding = match &batch.sample.binding {
+                        SampleBinding::Fixed(binding) => binding,
+                        SampleBinding::External(id) => self.external[id].binding(),
+                    };
+                    pass.set_bind_group(1, binding, &[]);
                 }
                 if previous.is_none_or(|p| p.brush != batch.brush) {
                     pass.set_bind_group(

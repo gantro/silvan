@@ -15,7 +15,7 @@ fn vertex(@builtin(vertex_index) i: u32) -> Vertex {
 @fragment
 fn field(v: Vertex) -> @location(0) vec4f {
     let time = sample_data.x * 0.075;
-    let p = (v.uv - 0.5) * vec2f(1.579, 1.);
+    let p = (v.uv - 0.5) * vec2f(sample_data.w, 1.);
     let upwind = vec2f(sin(sample_data.y), -cos(sample_data.y));
     let x = -dot(p, upwind);
     let y = dot(p, vec2f(upwind.y, -upwind.x));
