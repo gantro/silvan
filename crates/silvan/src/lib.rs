@@ -37,9 +37,11 @@
 //! `raster-text` or `slug` for text when disabling defaults.
 
 mod app;
+mod keys;
 pub use app::App;
 #[cfg(feature = "desktop")]
 pub use app::Windows;
+pub use keys::{DuplicateKey, validate_keys};
 #[cfg(feature = "devtools")]
 pub use silvan_schema::profile::Counter;
 #[cfg(all(feature = "devtools", feature = "desktop"))]
@@ -201,8 +203,9 @@ pub use silvan_core::accesskit;
 /// In child position, `if condition { view }` mounts a child while the condition is true.
 /// `for key in keys { view }` retains a child per unique key. The body returns a `View` and
 /// runs only when a new child is needed. Both forms own a stable fragment in the document.
-/// Duplicate keys panic when the loop mounts or reconciles. Validate imported keys
-/// before updating the signal. [`virtual_table`] returns an error for duplicate initial keys.
+/// Duplicate keys panic when the loop mounts or reconciles. Use [`validate_keys`]
+/// on the proposed order before updating the signal. [`virtual_table`] returns
+/// an error for duplicate initial keys.
 ///
 /// ```
 /// use silvan::{html, signal};

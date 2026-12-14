@@ -385,6 +385,15 @@ fn conditional_and_keyed_slots_reconcile_their_own_children() {
 }
 
 #[test]
+#[should_panic(expected = "duplicate key in html! for slot")]
+fn unchecked_duplicate_keys_still_panic_at_mount() {
+    let mut doc = Document::new();
+    doc.mount(html! {
+        <ol>for key in [7, 7] { html! { <li>{key}</li> } }</ol>
+    });
+}
+
+#[test]
 fn a_duplicate_key_is_rejected_before_changing_any_child() {
     let keys = signal(vec![1, 2]);
     let source = keys.clone();

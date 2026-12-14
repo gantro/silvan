@@ -4,27 +4,43 @@ Use the `macros` feature to display large collections without mounting every row
 
 ## Validate record IDs before importing
 
-An `html!` loop such as `for id in rows.get() { ... }` requires unique keys. Duplicate keys panic when Silvan reconciles the children during mounting or a later flush. The `virtual_table` builder and `VirtualTable::replace_keys` both return `Err` on duplicates.
+An `html!` loop such as `for id in rows.get() { ... }` requires unique keys. In 0.4.1, use `silvan::validate_keys` before mounting the initial data or publishing an update. It accepts any iterator of keys implementing `Eq` and `Hash`, including borrowed IDs. It needs no optional features.
 
-For a keyed loop, validate the entire incoming batch before publishing it. This example replaces the order of task IDs. If a task also has imported data, stage that data alongside the IDs until validation succeeds.
+Validate the **complete proposed order**. For a replacement, check just the incoming IDs. For an append, include the existing IDs so a new record cannot reuse an old key. The first repeat returns `DuplicateKey<K>` with the key and the two zero-based indices in that order.
 
 ```rust
-use silvan::Signal;
-use std::collections::HashSet;
+use silvan::{DuplicateKey, Signal, signal, validate_keys};
 
-fn import(rows: &Signal<Vec<u64>>, incoming: Vec<u64>) -> Result<(), u64> {
-    let mut seen = HashSet::new();
-    for &id in &incoming {
-        if !seen.insert(id) {
-            return Err(id);
-        }
-    }
-    rows.set(incoming);
+fn replace(rows: &Signal<Vec<u64>>, next: Vec<u64>) -> Result<(), DuplicateKey<u64>> {
+    validate_keys(next.iter().copied())?;
+    rows.set(next);
+    Ok(())
+}
+
+fn append(rows: &Signal<Vec<u64>>, incoming: &[u64]) -> Result<(), DuplicateKey<u64>> {
+    let mut next = rows.get();
+    next.extend_from_slice(incoming);
+    replace(rows, next)
+}
+
+fn main() -> silvan::Result<()> {
+    let rows = signal(vec![10, 20]);
+    let err = append(&rows, &[30, 20]).unwrap_err();
+    assert_eq!((err.key, err.first_index, err.duplicate_index), (20, 1, 3));
+    assert_eq!(rows.get(), [10, 20]);
+
+    append(&rows, &[30])?;
+    replace(&rows, vec![30, 10, 20])?;
+    assert_eq!(rows.get(), [30, 10, 20]);
     Ok(())
 }
 ```
 
-On error, show the duplicate ID alongside the current view. Leaving the signal alone preserves the mounted rows, keyboard focus, pending edits and undo history. For an append, check the combined old and new IDs. Use durable record IDs so a successful reorder can retain the same controls.
+For records, pass the same key the loop will use, for example `validate_keys(tasks.iter().map(|task| &task.id))`. Stage the records and any lookup maps until validation succeeds. The helper checks uniqueness only. Callers still validate missing IDs, field values and references between records. Use durable IDs so a reorder retains each record's controls.
+
+In an event handler, catch a rejected import and show the error alongside the current view. Leaving the signal and data unchanged preserves focus, text selection, drafts and undo history. For an append, subtract the previous length from `duplicate_index` to locate the conflict in the incoming batch, assuming the current IDs are unique.
+
+Validation is opt-in. An unchecked duplicate in an `html!` loop still panics at mount or when the next flush reconciles it. The `virtual_table` builder and `VirtualTable::replace_keys` already return `Err("duplicate table record key")`. Use the helper before either call if you need the positions.
 
 ## Fixed-height lists
 

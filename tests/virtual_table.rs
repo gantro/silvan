@@ -376,7 +376,10 @@ fn table_validates_dimensions_and_accepts_empty_data() {
             |_, _| html! {<td/>},
         )
     };
-    assert!(build(vec![2, 2], vec![40.], 24.).is_err());
+    assert!(matches!(
+        build(vec![2, 2], vec![40.], 24.),
+        Err("duplicate table record key")
+    ));
     assert!(build(vec![], vec![], 24.).is_err());
     assert!(build(vec![], vec![f32::NAN], 24.).is_err());
     assert!(build(vec![], vec![40.], 0.).is_err());

@@ -24,6 +24,26 @@ def packages(crate, *options, include_macros=False):
 
 
 class WorkspaceBoundaries(unittest.TestCase):
+    def test_downstream_collection_import(self):
+        # Run the guide as a standalone consumer with no UI features enabled.
+        guide = (ROOT / "docs/collections.md").read_text(encoding="utf-8")
+        example, = (code for code in re.findall(r"```rust\n(.*?)```", guide, re.S)
+                    if "validate_keys(" in code)
+        target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
+        target.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=target, prefix="import-consumer-") as tmp:
+            app = Path(tmp)
+            (app / "src").mkdir()
+            (app / "src/main.rs").write_text(example, encoding="utf-8")
+            silvan = (ROOT / "crates/silvan").as_posix()
+            (app / "Cargo.toml").write_text(
+                '[workspace]\n[package]\nname = "import-consumer"\nversion = "0.0.0"\nedition = "2024"\n'
+                f'[dependencies]\nsilvan = {{ path = "{silvan}", default-features = false }}\n',
+                encoding="utf-8")
+            shutil.copyfile(ROOT / "Cargo.lock", app / "Cargo.lock")
+            subprocess.run(["cargo", "run"], cwd=app, check=True,
+                           env={**os.environ, "CARGO_TARGET_DIR": str(target)})
+
     def test_downstream_window_handlers(self):
         # Exercise the guide verbatim. Only a second package requests hot reload.
         guide = (ROOT / "docs/features.md").read_text(encoding="utf-8")

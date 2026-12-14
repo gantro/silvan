@@ -2,50 +2,84 @@ use super::*;
 
 #[test]
 fn rejected_import_preserves_mounted_rows_focus_and_edit_history() {
-    use silvan::Signal;
-    use std::collections::HashSet;
+    use silvan::{DuplicateKey, Signal, validate_keys};
 
-    // Validate the full replacement before publishing it, as in docs/collections.md.
-    fn import(rows: &Signal<Vec<u64>>, incoming: Vec<u64>) -> Result<(), u64> {
-        let mut seen = HashSet::new();
-        for &id in &incoming {
-            if !seen.insert(id) {
-                return Err(id);
-            }
-        }
-        rows.set(incoming);
+    fn replace(rows: &Signal<Vec<u64>>, next: Vec<u64>) -> Result<(), DuplicateKey<u64>> {
+        validate_keys(next.iter().copied())?;
+        rows.set(next);
         Ok(())
     }
 
     let rows = signal(vec![1, 2]);
     let order = rows.clone();
+    let clicks = Rc::new(RefCell::new(Vec::new()));
+    let log = clicks.clone();
     let mut v = view(html! {
         <main>
             for record in order.get() {
-                html! { <input id={format!("task-{record}")} value="Task"/> }
+                let log = log.clone();
+                html! {
+                    <input id={format!("task-{record}")} value="Task"
+                        on:click={move |_| log.borrow_mut().push(record)}/>
+                }
             }
         </main>
     });
+    let list = v.document.node(v.root).unwrap().children()[0];
+    let first = id(&v, "task-1");
     let field = id(&v, "task-2");
     v.focus_node(field).unwrap();
     key(&mut v, "End");
     v.handle(InputEvent::Commit(" draft".into())).unwrap();
+    key_event(
+        &mut v,
+        "ArrowLeft",
+        true,
+        Modifiers {
+            shift: true,
+            ..Default::default()
+        },
+        None,
+    );
+    let editor = v.editor(field).unwrap();
+    assert_eq!(editor.selected_text(), "t");
+    let selection = (editor.anchor(), editor.caret());
     let before = v.document.subtree(v.root);
 
-    assert_eq!(import(&rows, vec![3, 1, 3]), Err(3));
-    v.refresh().unwrap();
-    assert_eq!(rows.get(), [1, 2]);
-    assert_eq!(v.document.subtree(v.root), before);
-    assert_eq!(v.focused(), Some(field));
-    assert_eq!(v.editor(field).unwrap().value(), "Task draft");
+    let mut appended = rows.get();
+    appended.extend([3, 2]);
+    for (next, conflict) in [(vec![3, 1, 3], (3, 0, 2)), (appended, (2, 1, 3))] {
+        let err = replace(&rows, next).unwrap_err();
+        assert_eq!((err.key, err.first_index, err.duplicate_index), conflict);
+        v.refresh().unwrap();
+        assert_eq!(rows.get(), [1, 2]);
+        assert_eq!(v.document.subtree(v.root), before);
+        assert_eq!(v.focused(), Some(field));
+        let editor = v.editor(field).unwrap();
+        assert_eq!(editor.value(), "Task draft");
+        assert_eq!((editor.anchor(), editor.caret()), selection);
+        assert!(editor.can_undo());
+        v.document.click(field);
+    }
+    assert_eq!(*clicks.borrow(), [2, 2]);
     assert!(v.undo(field).unwrap());
     assert_eq!(v.editor(field).unwrap().value(), "Task");
+    assert!(v.redo(field).unwrap());
+    assert_eq!(v.editor(field).unwrap().value(), "Task draft");
 
-    import(&rows, vec![2, 1, 3]).unwrap();
+    replace(&rows, vec![2, 1, 3]).unwrap();
     v.refresh().unwrap();
-    assert_eq!(id(&v, "task-2"), field);
+    let third = id(&v, "task-3");
+    assert_eq!(
+        v.document.node(list).unwrap().children(),
+        [field, first, third]
+    );
     assert_eq!(v.focused(), Some(field));
-    assert!(v.document.find_id(v.root, "task-3").is_some());
+    assert_eq!(v.editor(field).unwrap().value(), "Task draft");
+    v.document.click(first);
+    v.document.click(field);
+    v.document.click(third);
+    assert_eq!(*clicks.borrow(), [2, 2, 1, 2, 3]);
 }
 
 #[test]
