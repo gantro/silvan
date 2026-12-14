@@ -6,6 +6,7 @@ import re
 import shutil
 import sys
 import tempfile
+import tomllib
 import unittest
 import zipfile
 
@@ -30,6 +31,9 @@ class ReleaseChecks(unittest.TestCase):
                 z.extractall(tmp)
             verify_document_links(kit)
             names = {p.relative_to(kit).as_posix() for p in kit.rglob("*") if p.is_file()}
+            version = tomllib.loads((kit / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+            self.assertIn(f"docs/v{version}.md", names)
+            self.assertIn(f"benchmarks/results/v{version}-windows-dx12.json", names)
             self.assertIn("docs/getting-started.md", names)
             self.assertIn("examples/dashboard/main.rs", names)
             for file in ("main.rs", "planner.rs", "planner.css", "bar.rs", "schedule.rs"):
@@ -40,12 +44,33 @@ class ReleaseChecks(unittest.TestCase):
                 self.assertEqual((kit / path).read_bytes(), (ROOT / path).read_bytes())
             self.assertNotIn("AGENTS.md", names)
             self.assertFalse([n for n in names if "roadmap" in n or n.endswith((".docx", ".ps1"))
-                              or n.startswith(("tools/", ".github/"))])
+                              or n.startswith(("docs/internal/", "tools/", ".github/"))])
 
             def programs(page):
                 return re.findall(r"```rust\n(.*?)```", page.read_text(encoding="utf-8"), re.S)
 
             self.assertCountEqual(programs(kit / "README.md"), programs(kit / "crates/silvan/README.md"))
+
+    def test_installation_guides_match_the_kit_and_each_archive(self):
+        workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]
+        version = workspace["package"]["version"]
+        kit = f"silvan-{version}"
+        guide = (ROOT / "docs/getting-started.md").read_text(encoding="utf-8")
+        self.assertIn(f"{kit}-source.zip", guide)
+        self.assertIn(f'include_bytes!("../../{kit}/assets/fonts/InterVariable.ttf")', guide)
+        dependency, = re.findall(r"```toml\n(.*?)```", guide, re.S)
+        self.assertEqual(tomllib.loads(dependency)["silvan"],
+                         {"path": f"../{kit}/crates/silvan", "version": f"={version}"})
+
+        guide = (ROOT / "docs/installation.md").read_text(encoding="utf-8")
+        checkout, archives = [tomllib.loads(block) for block in re.findall(r"```toml\n(.*?)```", guide, re.S)]
+        self.assertEqual(checkout["silvan"]["version"], f"={version}")
+        self.assertEqual(archives["dependencies"]["silvan"], f"={version}")
+        versions = {Path(m).name: workspace["dependencies"][Path(m).name]["version"]
+                    for m in workspace["members"] if Path(m).name != "silvan"}
+        versions["silvan"] = version
+        self.assertEqual(archives["patch"]["crates-io"],
+                         {name: {"path": f"../vendor/{name}-{v}"} for name, v in versions.items()})
 
     def test_missing_guide_section_is_reported(self):
         with tempfile.TemporaryDirectory() as tmp:

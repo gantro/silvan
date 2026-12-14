@@ -108,7 +108,7 @@ pub use virtual_table::{TableColumn, virtual_table};
 pub use silvan_core::{
     ClickEvent, CustomElement, Document, DomEvent, EventData, InputEvent, InputView,
     MeasureConstraints, MeasureSpace, Modifiers, MouseButton, Node, NodeId, Phase, Pointer,
-    PointerPhase, Signal, TablePosition, TableViewport, View, VirtualTable, signal,
+    PointerPhase, Signal, TablePosition, TableViewport, ValidatedInput, View, VirtualTable, signal,
 };
 
 #[cfg(feature = "macros")]

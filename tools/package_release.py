@@ -21,10 +21,10 @@ SOURCE_DIRS = ("assets", "benchmarks", "crates", "examples", "tests")
 SOURCE_FILES = (
     "Cargo.toml", "Cargo.lock", "LICENSE", "README.md", "assets/README.md", "examples/README.md",
     "benchmarks/README.md", "benchmarks/run.py", "benchmarks/budgets.json",
-    "benchmarks/results/v0.4.0-windows-dx12.json",
+    "benchmarks/results/v0.4.0-windows-dx12.json", "benchmarks/results/v0.4.1-windows-dx12.json",
     "docs/getting-started.md", "docs/installation.md", "docs/features.md", "docs/collections.md",
     "docs/input.md", "docs/css-support.md", "docs/web-standards-support.md", "docs/canvas.md",
-    "docs/v0.4.0.md",
+    "docs/v0.4.0.md", "docs/v0.4.1.md",
 )
 BINARY = {".ttf", ".png", ".apng"}
 EXTENSIONS = {".rs", ".toml", ".wgsl", ".html", ".css", ".svg"} | BINARY
@@ -154,11 +154,12 @@ def verify_crates(archives, work, target, offline, consumer_target, versions):
     examples = consumer / "examples"
     examples.mkdir()
     (examples / "binding.rs").write_text(binding, encoding="utf-8")
-    (examples / "counter.rs").write_text(counter, encoding="utf-8")
+    # Keep the kit's counter executable intact in the shared target directory.
+    (examples / "readme_counter.rs").write_text(counter, encoding="utf-8")
     shutil.copyfile(work / "Cargo.lock", consumer / "Cargo.lock")
     cargo(["run", "--target-dir", str(target)], consumer, offline)
     cargo(["run", "--example", "binding", "--locked", "--target-dir", str(target)], consumer, offline)
-    cargo(["build", "--example", "counter", "--locked", "--target-dir", str(target)], consumer, offline)
+    cargo(["build", "--example", "readme_counter", "--locked", "--target-dir", str(target)], consumer, offline)
     if consumer_target:
         cargo(["build", "--locked", "--target", consumer_target, "--target-dir", str(target)], consumer, offline)
     def registry_pins(lock):
@@ -191,7 +192,12 @@ def package(offline, consumer_target):
         verify(work / prefix)
         verify_document_links(work / prefix)
         cargo(["check", "--workspace", "--all-targets", "--all-features", "--locked", "--target-dir", str(target)], work / prefix, offline)
-        cargo(["build", "-p", "silvan", "--example", "counter", "--locked", "--target-dir", str(target)], work / prefix, offline)
+        cargo(["build", "-p", "silvan", "--example", "counter", "--example", "gantt",
+               "--locked", "--target-dir", str(target)], work / prefix, offline)
+        gantt = target / "debug/examples" / ("gantt.exe" if os.name == "nt" else "gantt")
+        notice = subprocess.check_output([gantt, "--font-license"], cwd=work / prefix)
+        if notice != (work / prefix / "assets/fonts/Inter-LICENSE").read_bytes():
+            raise ValueError("Gantt's embedded Inter notice differs from the source kit")
         verify_crates(archives, work / "crates-check", target, offline, consumer_target, versions)
         sums = work / "SHA256SUMS"
         files = [*archives, source]

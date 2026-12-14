@@ -55,6 +55,38 @@ impl InputView<'_> {
             }
             return Ok(());
         }
+        if let Some(field) = self.document.validation.get(&target)
+            && self.focused() == Some(target)
+        {
+            if self.editors[&target].composing()
+                && matches!(key, "Enter" | "Escape" | "ArrowUp" | "ArrowDown")
+            {
+                if key == "Escape" {
+                    self.cancel_composition(target);
+                }
+                return Ok(());
+            }
+            if self.attr(target, "readonly").is_none() {
+                match key {
+                    "Escape" if field.draft() != field.value() => {
+                        let value = field.value();
+                        self.edit(target, Edit::SetValue(&value));
+                        return Ok(());
+                    }
+                    "Enter" => {
+                        self.commit_field(target);
+                        return Ok(());
+                    }
+                    "ArrowUp" | "ArrowDown"
+                        if field.numeric().is_some() && !m.shortcut && !m.alt && !m.shift =>
+                    {
+                        self.step_field(target, key == "ArrowUp");
+                        return Ok(());
+                    }
+                    _ => {}
+                }
+            }
+        }
         if self.popup.is_none() && self.popup_key(target, key, m.shift)? {
             return Ok(());
         }

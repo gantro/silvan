@@ -25,9 +25,54 @@ Mount an `html!` view in a `Document`. Pass `control_stylesheet()` to the defaul
 
 Associate a label through `<label for="...">` and a matching control ID, wrap the control in a label, or provide an accessible name with `aria-label`. Set boolean attributes by presence, for example `disabled=""`. Disabled controls skip focus and activation. Read-only fields permit selection and copying, except that passwords still block copying. A negative `tabindex` allows explicit focus and skips sequential traversal. Positive values precede ordinary DOM-order stops.
 
+### Opt-in validated editors
+
+With Silvan 0.4.1, attach a `ValidatedInput` to a single `<input/>` view. Use a separate controller for each field. The controller owns the input type, value, bounds, step and invalid state. Leave those attributes out of the template. Labels, event handlers, `disabled` and `readonly` work as usual. No additional Cargo feature is required.
+
+```rust
+use silvan::{ValidatedInput, View, html};
+
+fn dimension(width: &ValidatedInput) -> silvan::Result<View> {
+    let input = html! { <input id="width"/> }.with_validation(width)?;
+    let message = width.clone();
+    Ok(html! {
+        <section>
+            <label for="width">"Width (mm)"</label>
+            child { input }
+            <p>{move || message.error().unwrap_or_default()}</p>
+        </section>
+    })
+}
+
+fn main() -> silvan::Result<()> {
+    let width = ValidatedInput::number(12.5, Some(0.25), Some(50.), 0.25)?;
+    let panel = dimension(&width)?;
+    let day = ValidatedInput::date("2024-02-29", Some("2024-02-01"), None)?;
+    let due = html! { <input aria-label="Due date"/> }.with_validation(&day)?;
+    let mut document = silvan::Document::new();
+    document.mount(html! { <main>child { panel } child { due }</main> });
+    assert_eq!(width.number_value(), Some(12.5));
+    assert_eq!(day.value(), "2024-02-29");
+    Ok(())
+}
+```
+
+The numeric editor accepts finite Rust `f64` values with a decimal point and optional exponent. The step must be finite and positive. Steps start at the minimum, or at zero when the minimum is absent. Up and Down commit a single step from a valid draft and stop at the bounds. The date editor checks exact `YYYY-MM-DD` Gregorian dates from year 0001 through 9999, including leap days. Both editors accept optional inclusive bounds and reject invalid initial settings. Dates use typed text without a graphical picker.
+
+| Interaction | Result |
+| --- | --- |
+| Type, paste, undo or redo | `draft()` and the input's `value` attribute track the editable text. `input` carries the draft. A new edit clears a previous error. |
+| Enter or leave the field | A valid draft updates `value()` and sends `change` once if the committed text changed. A failed commit preserves the draft and the previous value. The standard stylesheet marks the border and `aria-invalid` becomes true. Bind `error()` to show the reason. |
+| Escape | Restore the last committed text. During IME composition the first Escape cancels only preedit. IME commit inserts text into the draft. |
+| Apply a form | Call `commit()` for each field, check any relationships and then update application data. Use `set_value()` to load a saved value into both draft and committed state. These controller calls send no input events. |
+
+The controller is retained independently of its view. Clones share state. Remounting restores the draft and error, while selection and undo history belong to the mounted text editor. The [Gantt example](collections.md#gantt-starter) keeps one controller per endpoint and checks the task's date order on Apply.
+
+With accessibility enabled, the numeric field exposes a `SpinButton` with the committed numeric value, bounds and step. A date exposes `DateInput`. Both expose the current text, selection, validation error and ordinary text actions. `SetValue` attempts a commit. `ReplaceSelectedText` edits the draft. Editable numbers also support `Increment` and `Decrement`.
+
 ### Validating text drafts
 
-Silvan recognizes more input types than it has specialized controls. The following types all use the single-line text editor. They support selection, clipboard, undo, IME and `maxlength`. AccessKit exposes an enabled editable field as `TextInput` with `Focus`, `ScrollIntoView`, `SetTextSelection`, `SetValue` and `ReplaceSelectedText`. Read-only fields keep the first three actions.
+Declaring any of the following types alone selects the single-line text editor. They support selection, clipboard, undo, IME and `maxlength`. AccessKit exposes an enabled editable field as `TextInput` with `Focus`, `ScrollIntoView`, `SetTextSelection`, `SetValue` and `ReplaceSelectedText`. Read-only fields keep the first three actions.
 
 | Input types | What the application supplies |
 | --- | --- |

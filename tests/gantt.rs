@@ -138,6 +138,10 @@ fn editor_validates_before_committing() {
     click(&mut v, "done");
     for invalid in ["2026-06-31", "2026-07-00", "2026-08-01", "2026-6-12"] {
         enter(&mut v, "start", invalid);
+        key(&mut v, "Enter", false, false);
+        assert_eq!(value(&v, "start"), invalid);
+        assert!(error(&v).contains("real dates"));
+        assert_eq!(label(&v), ORIGINAL);
         click(&mut v, "apply");
         assert!(error(&v).contains("real dates"), "{}", error(&v));
         assert!(v.layout.bounds(id(&v, "error")).unwrap().height > 0.);
@@ -145,6 +149,9 @@ fn editor_validates_before_committing() {
         assert!(undo_disabled(&v));
     }
     enter(&mut v, "start", "2026-06-30");
+    key(&mut v, "Enter", false, false);
+    assert_eq!(error(&v), "");
+    assert_eq!(label(&v), ORIGINAL);
     click(&mut v, "apply");
     assert!(error(&v).contains("on or after"));
     assert_eq!(label(&v), ORIGINAL);

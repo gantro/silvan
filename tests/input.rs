@@ -18,6 +18,8 @@ mod mouse;
 mod password;
 #[path = "input/pseudo_classes.rs"]
 mod pseudo_classes;
+#[path = "input/validated.rs"]
+mod validated;
 #[path = "input/wheel.rs"]
 mod wheel;
 

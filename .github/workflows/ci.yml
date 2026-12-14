@@ -54,7 +54,7 @@ jobs:
       - run: cargo test --locked -p silvan --no-default-features --features macros --test css_layout
       - run: cargo test --locked -p silvan --no-default-features --features macros,runtime-html --test css_layout
       - run: cargo test --locked -p silvan --no-default-features --features macros,hot-reload --test window_styles
-      - run: cargo test --locked -p silvan --no-default-features --features macros,accessibility --test input
+      - run: cargo test --locked -p silvan --no-default-features --features macros,accessibility --test input --test virtual_table --test gantt
       - run: cargo test --locked -p silvan --no-default-features --features canvas --test canvas
       - run: cargo check --locked -p silvan --no-default-features
       - run: cargo check --locked -p silvan --no-default-features --features headless
@@ -79,11 +79,14 @@ jobs:
           cargo test --locked -p silvan --no-default-features --features headless,slug --test text_modes
       - name: Verify native backend, shared surfaces and idle submissions
         if: runner.os != 'Linux'
+        shell: bash
         run: |
           cargo run --locked -p silvan-winit --example desktop_probe -- ${{ matrix.backend }}
           cargo test --locked -p silvan --all-features --test gpu_pixels --test text_pixels --test text_modes --test canvas --test multilingual --test vector_boxes
           cargo run --locked -p silvan --example canvas_gallery -- --smoke
           cargo run --locked -p silvan --example dashboard -- --smoke
+          cargo run --locked -p silvan --example viewport -- --smoke
+          SILVAN_GANTT_SMOKE=1 cargo run --locked -p silvan --example gantt
           cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
           cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke preview-first
       - name: Verify Linux shared surfaces and OpenGL pixels
@@ -95,6 +98,10 @@ jobs:
           cargo test --locked -p silvan-winit reads_initial_preference_and_receives_desktop_changes -- --ignored
           xvfb-run -a cargo run --locked -p silvan-winit --example desktop_probe -- vulkan
           WGPU_BACKEND=gl xvfb-run -a cargo run --locked -p silvan-winit --example desktop_probe -- gl
+          WGPU_BACKEND=gl xvfb-run -a cargo run --locked -p silvan --example viewport -- --smoke
+          WGPU_BACKEND=gl SILVAN_GANTT_SMOKE=1 xvfb-run -a cargo run --locked -p silvan --example gantt
+          WGPU_BACKEND=gl xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
+          WGPU_BACKEND=gl xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke preview-first
           WGPU_BACKEND=gl xvfb-run -a cargo test --locked -p silvan --all-features --test gpu_pixels --test text_pixels --test text_modes --test canvas --test multilingual --test vector_boxes
       - name: Verify offscreen pixels and window presentation
         if: runner.os == 'Linux'
@@ -115,6 +122,8 @@ jobs:
           cargo test --locked -p silvan --no-default-features --features canvas,macros,headless --test canvas
           xvfb-run -a cargo run --locked -p silvan --example canvas_gallery -- --smoke
           xvfb-run -a cargo run --locked -p silvan --example dashboard -- --smoke
+          xvfb-run -a cargo run --locked -p silvan --example viewport -- --smoke
+          SILVAN_GANTT_SMOKE=1 xvfb-run -a cargo run --locked -p silvan --example gantt
           xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
           xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke preview-first
 
@@ -159,6 +168,8 @@ jobs:
       - uses: actions/checkout@v7
       - run: rustup toolchain install 1.95.0 --profile minimal
       - run: python tools/package_release.py
+      - name: Build the first window from the extracted source kit
+        run: CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" python tests/test_quickstart.py target/dist/silvan-*/silvan-*-source.zip
       - uses: actions/upload-artifact@v7
         with:
           name: silvan-release

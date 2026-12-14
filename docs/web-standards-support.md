@@ -1,6 +1,6 @@
 # Silvan HTML and CSS standards support
 
-These tables describe the 0.4 line, including live form state, password protection and automatic grid columns. See the [release notes and platform limits](v0.4.0.md#desktop-support-and-limits).
+These tables describe the 0.4 line, including live form state, password protection and automatic grid columns. See the [release notes and platform limits](v0.4.1.md#desktop-support-and-limits).
 
 Jump to [HTML elements](#html-elements), [CSS selectors](#css-selectors), [CSS properties](#css-properties), or [SVG and fonts](#svg-and-fonts).
 
@@ -30,8 +30,8 @@ Silvan sources include [input controls](../crates/silvan-core/src/input.rs), [la
 | [`<label>`](https://html.spec.whatwg.org/multipage/forms.html#the-label-element) | Partial | A for/id pair or wrapping label names and activates a control. The first matching external label supplies its accessible name. |
 | [`<button>`, `<input type="button">`](https://html.spec.whatwg.org/multipage/form-elements.html#the-button-element) | Partial | Pointer, Enter and Space activate the button. Input buttons display value. Buttons support modal commands. Standard submit and reset behavior is unavailable. |
 | [`<input type="text">`](https://html.spec.whatwg.org/multipage/input.html) | Partial | This is the default when type is omitted. Supports selection, clipboard, IME, [undo and redo](input.md#undo-and-redo), `readonly` and `maxlength`. Recognized types without a specialized widget also use this editor. For example, number has no numeric validation. [Unknown input types](input.md#boolean-bindings-and-live-state) produce diagnostics. |
-| `date`, `datetime-local`, `month`, `week`, `time` inputs | Text fallback | Single-line editor. No calendar, time picker or date validation. Even `2026-02-31` remains a text draft. |
-| `number` input | Text fallback | Single-line editor. Accepts `abc`. No numeric parsing, spinner or enforcement of `min`, `max` or `step`. |
+| `date`, `datetime-local`, `month`, `week`, `time` inputs | Text fallback | A type alone accepts `2026-02-31` as text. The [opt-in date editor](input.md#opt-in-validated-editors) checks calendar dates and inclusive bounds on commit. No graphical picker. |
+| `number` input | Text fallback | A type alone accepts `abc`. The [opt-in numeric editor](input.md#opt-in-validated-editors) checks finite values, bounds and steps, with Up and Down for stepping. |
 | `email`, `search`, `tel`, `url` inputs | Text fallback | Single-line editor with ordinary text actions. No format validation or specialized search controls. |
 | `color`, `file` inputs | Text fallback | Single-line editor. No color or file picker. Applications can [request file selection](input.md#window-owned-file-selection) separately. |
 | `image`, `reset`, `submit` inputs | Text fallback | Single-line editor. No image button, form reset or submission. Use a button with a Rust handler for commands. |
@@ -55,6 +55,8 @@ Silvan sources include [input controls](../crates/silvan-core/src/input.rs), [la
 | Element | Role | Actions |
 | --- | --- | --- |
 | Every editable text fallback above | `TextInput` | `Focus`, `ScrollIntoView`, `SetTextSelection`, `SetValue`, `ReplaceSelectedText`. Read-only fields omit the last two. No increment, decrement or picker actions. |
+| `ValidatedInput::number` | `SpinButton` | Text actions plus `Increment` and `Decrement` when editable. Exposes draft text, committed numeric value, bounds, step and any commit error. |
+| `ValidatedInput::date` | `DateInput` | Text actions, draft text and any commit error. No picker actions. |
 | `div` with `role="tree"` or `role="treeitem"` | `GenericContainer` | Adding `tabindex` enables `Focus` and `ScrollIntoView`. No built-in tree navigation, expansion or selection. |
 | Labelled, focusable `canvas` | `Canvas` | `Focus` and `ScrollIntoView`. Drawing commands create no accessible children or per-shape actions. |
 

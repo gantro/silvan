@@ -1,5 +1,5 @@
 //! Day 1 is June 1. Both endpoints are included, even for a one-day task.
-use silvan::{Signal, TablePosition, VirtualTable, signal};
+use silvan::{Signal, TablePosition, ValidatedInput, VirtualTable, signal};
 use std::{
     cell::{OnceCell, RefCell},
     collections::BTreeMap,
@@ -14,17 +14,18 @@ pub struct Dates {
     pub finish: i32,
 }
 
-fn parse_day(value: &str) -> Result<i32, &'static str> {
-    const INVALID: &str = "Enter real dates from 2026-06-01 through 2026-07-31.";
-    let (month, day) = value.rsplit_once('-').ok_or(INVALID)?;
-    if day.len() != 2 || !day.bytes().all(|c| c.is_ascii_digit()) {
-        return Err(INVALID);
-    }
-    match (month, day.parse::<i32>()) {
-        ("2026-06", Ok(d @ 1..=30)) => Ok(d),
-        ("2026-07", Ok(d @ 1..=31)) => Ok(30 + d),
-        _ => Err(INVALID),
-    }
+pub const DATE_ERROR: &str = "Enter real dates from 2026-06-01 through 2026-07-31.";
+
+fn date_field(day: i32) -> ValidatedInput {
+    ValidatedInput::date(&iso(day), Some("2026-06-01"), Some("2026-07-31"))
+        .expect("schedule days are inside the two-month window")
+}
+
+fn schedule_day(field: &ValidatedInput) -> Result<i32, &'static str> {
+    let value = field.commit().map_err(|_| DATE_ERROR)?;
+    // A checked date is in June or July. Convert to the chart's day index.
+    let day = value[8..].parse::<i32>().unwrap();
+    Ok(if &value[5..7] == "06" { day } else { 30 + day })
 }
 
 pub fn iso(day: i32) -> String {
@@ -74,8 +75,8 @@ pub struct Drag {
 pub struct Record {
     pub task: Signal<Task>,
     pub name: Signal<String>,
-    pub start: Signal<String>,
-    pub finish: Signal<String>,
+    pub start: ValidatedInput,
+    pub finish: ValidatedInput,
     pub done: Signal<bool>,
     pub error: Signal<&'static str>,
     pub drag: Signal<Option<Drag>>,
@@ -94,8 +95,8 @@ impl Record {
                 done: false,
             }),
             name: signal(name),
-            start: signal(iso(start)),
-            finish: signal(iso(dates.finish)),
+            start: date_field(start),
+            finish: date_field(dates.finish),
             done: signal(false),
             error: signal(""),
             drag: signal(None),
@@ -118,8 +119,8 @@ impl Record {
     }
 
     fn set_dates(&self, dates: Dates) {
-        self.start.set(iso(dates.start));
-        self.finish.set(iso(dates.finish));
+        self.start.set_value(&iso(dates.start)).unwrap();
+        self.finish.set_value(&iso(dates.finish)).unwrap();
         self.error.set("");
         self.drag.set(None);
     }
@@ -129,8 +130,8 @@ impl Record {
         if name.is_empty() {
             return Err("Enter a task name.");
         }
-        let start = parse_day(&self.start.get())?;
-        let finish = parse_day(&self.finish.get())?;
+        let start = schedule_day(&self.start)?;
+        let finish = schedule_day(&self.finish)?;
         if start > finish {
             return Err("Finish must be on or after start.");
         }

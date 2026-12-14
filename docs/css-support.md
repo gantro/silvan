@@ -1,6 +1,6 @@
 # Styling Silvan applications
 
-Silvan 0.4.0 recognizes 217 named CSS properties, including shorthands, plus custom properties. See the [property and selector reference](web-standards-support.md#css-properties) for individual values and limits.
+Silvan 0.4.1 recognizes 217 named CSS properties, including shorthands, plus custom properties. See the [property and selector reference](web-standards-support.md#css-properties) for individual values and limits.
 
 [Supported features](#supported-features) · [Responsive grids](#automatic-grid-columns) · [Scrolling](#scrolling-and-focus) · [Migration](#updating-existing-styles)
 

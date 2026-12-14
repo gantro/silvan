@@ -55,7 +55,7 @@ cargo run --locked -p silvan --example gantt
 
 The first task runs June 2–8. Drag its blue bar 30 logical pixels to the right or focus the table and press Shift+Right three times. The task now runs June 5–11. Escape cancels a drag. **Undo** reverses the whole drag in one step.
 
-Select a task, edit its name or dates, check **Complete** and choose **Apply**. **Reset** discards that task’s draft. Use **+ Add task** to fill the table, then select a heading to sort. This in-memory schedule covers June and July 2026. The [collections guide](../docs/collections.md#gantt-starter) explains how the example keeps the task and its bar together.
+Select a task, edit its name or dates, check **Complete** and choose **Apply**. The [date editors](../docs/input.md#opt-in-validated-editors) check each date on Enter or focus loss. The schedule checks their order on Apply. **Reset** discards that task’s draft. Use **+ Add task** to fill the table, then select a heading to sort. This in-memory schedule covers June and July 2026. The [collections guide](../docs/collections.md#gantt-starter) explains how the example keeps the task and its bar together.
 
 The executable embeds the kit’s Inter font and [license](../assets/fonts/Inter-LICENSE). Pass `-- --font-license` to print the notice. See the [asset credits](../assets/README.md) for redistribution details.
 

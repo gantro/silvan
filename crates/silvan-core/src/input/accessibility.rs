@@ -193,7 +193,15 @@ impl InputView<'_> {
         };
         let key = self.aid(id);
         let kind = self.widget(id);
+        let validation = self.document.validation.get(&id);
         let role = match kind {
+            Widget::Text if let Some(field) = validation => {
+                if field.numeric().is_some() {
+                    Role::SpinButton
+                } else {
+                    Role::DateInput
+                }
+            }
             Widget::Text => Role::TextInput,
             Widget::Password => Role::PasswordInput,
             Widget::Multiline => Role::MultilineTextInput,
@@ -329,6 +337,28 @@ impl InputView<'_> {
                 // describe the same masked string, including during composition.
                 let displayed = e.display_value();
                 n.set_value(displayed.as_ref());
+                if let Some(field) = validation {
+                    if let Some(message) = field.error() {
+                        n.set_invalid(accesskit::Invalid::True);
+                        n.set_description(message);
+                    }
+                    if let Some(number) = field.numeric() {
+                        if let Some(value) = field.number_value() {
+                            n.set_numeric_value(value);
+                        }
+                        if let Some(min) = number.min {
+                            n.set_min_numeric_value(min);
+                        }
+                        if let Some(max) = number.max {
+                            n.set_max_numeric_value(max);
+                        }
+                        n.set_numeric_value_step(number.step);
+                        if enabled && dom.attribute("readonly").is_none() {
+                            n.add_action(Action::Increment);
+                            n.add_action(Action::Decrement);
+                        }
+                    }
+                }
                 if let Some(p) = dom.attribute("placeholder") {
                     n.set_placeholder(p);
                 }
@@ -590,6 +620,20 @@ impl InputView<'_> {
             return Ok(false);
         }
         let kind = self.widget(id);
+        let validation = self.document.validation.get(&id);
+        let number = validation.is_some_and(|v| v.numeric().is_some());
+        if validation.is_some()
+            && self.editors[&id].composing()
+            && matches!(
+                request.action,
+                Action::SetValue
+                    | Action::ReplaceSelectedText
+                    | Action::Increment
+                    | Action::Decrement
+            )
+        {
+            return Ok(false);
+        }
         match (request.action, &request.data) {
             (Action::Expand | Action::Collapse, _) if let Some(panel) = self.popup_target(id) => {
                 if request.action == Action::Expand {
@@ -629,6 +673,20 @@ impl InputView<'_> {
                 }
             }
             (Action::SetValue, Some(ActionData::NumericValue(v)))
+                if number && v.is_finite() && self.attr(id, "readonly").is_none() =>
+            {
+                self.focus(Some(id));
+                if self.edit(id, Edit::SetValue(&v.to_string())) {
+                    self.commit_field(id);
+                }
+            }
+            (Action::Increment | Action::Decrement, _)
+                if number && self.attr(id, "readonly").is_none() =>
+            {
+                self.focus(Some(id));
+                self.step_field(id, request.action == Action::Increment);
+            }
+            (Action::SetValue, Some(ActionData::NumericValue(v)))
                 if kind == Widget::Range && v.is_finite() =>
             {
                 self.set_range(id, *v, true)
@@ -650,14 +708,18 @@ impl InputView<'_> {
             {
                 self.focus(Some(id));
                 let value = self.field_text(id, v);
-                self.edit(
+                if self.edit(
                     id,
                     if request.action == Action::SetValue {
                         Edit::SetValue(&value)
                     } else {
                         Edit::Replace(&value)
                     },
-                );
+                ) && request.action == Action::SetValue
+                    && self.document.validation.contains_key(&id)
+                {
+                    self.commit_field(id);
+                }
             }
             (Action::SetTextSelection, Some(ActionData::SetTextSelection(s)))
                 if self.editors.contains_key(&id) =>

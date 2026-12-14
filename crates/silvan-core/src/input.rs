@@ -401,7 +401,9 @@ impl<'a> InputView<'a> {
         if let Some(old) = self.state.focused.take() {
             self.end_typing(old);
             self.cancel_composition(old);
-            if let Some(e) = self.editors.get(&old) {
+            if self.document.validation.contains_key(&old) {
+                self.commit_field(old);
+            } else if let Some(e) = self.editors.get(&old) {
                 let value = e.value().to_owned();
                 if self.focus_value.as_ref() != Some(&value) {
                     self.document
@@ -853,14 +855,51 @@ impl<'a> InputView<'a> {
                 .dispatch(id, "compositionend", EventData::Value(String::new()));
         }
     }
+    fn commit_field(&mut self, id: NodeId) {
+        if self.disabled(id)
+            || self.attr(id, "readonly").is_some()
+            || self.editors.get(&id).is_some_and(Editor::composing)
+        {
+            return;
+        }
+        let field = &self.document.validation[&id];
+        let previous = field.value();
+        if let Ok(value) = field.commit()
+            && previous != value
+        {
+            self.end_typing(id);
+            self.document
+                .dispatch(id, "change", EventData::Value(value));
+        }
+    }
+
+    fn step_field(&mut self, id: NodeId, up: bool) {
+        if self.attr(id, "readonly").is_none()
+            && !self.editors[&id].composing()
+            && let Some(next) = self.document.validation[&id].step(up)
+            && self.edit(id, Edit::SetValue(&next))
+        {
+            self.commit_field(id);
+        }
+    }
+
     fn edit(&mut self, id: NodeId, edit: Edit<'_>) -> bool {
         if self.attr(id, "readonly").is_some() {
             return false;
         }
-        // A recorded value can predate a stricter limit. Replay still goes
-        // through beforeinput, but only new edits are subject to maxlength.
+        // History and a validated field's saved value can predate a stricter
+        // limit. Restoring them still goes through beforeinput.
         let max = match edit {
             Edit::Undo | Edit::Redo => None,
+            Edit::SetValue(text)
+                if self
+                    .document
+                    .validation
+                    .get(&id)
+                    .is_some_and(|field| field.value() == text) =>
+            {
+                None
+            }
             _ => self
                 .attr(id, "maxlength")
                 .and_then(|s| s.parse::<usize>().ok()),
@@ -880,6 +919,9 @@ impl<'a> InputView<'a> {
             return false;
         }
         let value = editor.value().to_owned();
+        if let Some(field) = self.document.validation.get(&id) {
+            field.edit(value.clone());
+        }
         self.caret_hint = None;
         self.reveal_caret |= self.focused() == Some(id);
         self.set_value(id, value, false);

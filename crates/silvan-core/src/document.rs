@@ -108,6 +108,7 @@ pub struct View {
     bindings: Vec<Binding>,
     custom: Option<Rc<dyn crate::CustomElement>>,
     table: Option<crate::VirtualTable>,
+    validation: Option<crate::ValidatedInput>,
 }
 
 impl View {
@@ -123,6 +124,7 @@ impl View {
             bindings,
             custom: None,
             table: None,
+            validation: None,
         }
     }
 
@@ -144,6 +146,37 @@ impl View {
 
     pub fn template(&self) -> &'static DomTemplate {
         self.template
+    }
+
+    /// Opt a single input into checked commits. The controller supplies its
+    /// type, value, constraints and invalid state. Use the template for labels,
+    /// styles, event handlers and attributes such as `readonly`.
+    pub fn with_validation(mut self, field: &crate::ValidatedInput) -> Result<Self, &'static str> {
+        let template = self.template;
+        if self.validation.is_some()
+            || template.nodes.len() != 1
+            || !matches!(template.nodes[0].kind, TemplateKind::Element(i) if template.strings[i] == "input")
+        {
+            return Err("validation requires one unbound input root");
+        }
+        let reserved = |i: usize| {
+            matches!(
+                template.strings[i],
+                "type" | "value" | "min" | "max" | "step" | "aria-invalid" | "data-silvan-invalid"
+            )
+        };
+        if template.attributes.iter().any(|attr| reserved(attr.name))
+            || template
+                .slots
+                .iter()
+                .any(|slot| matches!(slot.kind, SlotKind::Attribute(i) if reserved(i)))
+        {
+            return Err(
+                "the validated input supplies type, value, min, max, step and invalid state",
+            );
+        }
+        self.validation = Some(field.clone());
+        Ok(self)
     }
 }
 
@@ -211,6 +244,7 @@ pub struct Document {
     listeners: HashMap<NodeId, Vec<Listener>>,
     pub(crate) custom: HashMap<NodeId, Rc<dyn crate::CustomElement>>,
     pub(crate) tables: HashMap<NodeId, crate::VirtualTable>,
+    pub(crate) validation: HashMap<NodeId, crate::ValidatedInput>,
     pending: Rc<Queue>,
 }
 
@@ -241,6 +275,7 @@ impl Default for Document {
             listeners: HashMap::new(),
             custom: HashMap::new(),
             tables: HashMap::new(),
+            validation: HashMap::new(),
             pending: Rc::default(),
         }
     }
@@ -370,6 +405,20 @@ impl Document {
         }
         if let Some(table) = view.table {
             mount.doc.tables.insert(root, table);
+        }
+        if let Some(field) = view.validation {
+            field.set_constraints(mount.doc, root);
+            mount.doc.validation.insert(root, field.clone());
+            let update = Box::new(move |doc: &mut Document, id| {
+                let mut changed = doc.set_attr(id, "value", Some(field.draft()));
+                let invalid = field.error().is_some();
+                changed |= doc.set_attr(id, "aria-invalid", invalid.then(|| "true".into()));
+                changed |= doc.set_attr(id, "data-silvan-invalid", invalid.then(String::new));
+                changed
+            });
+            let effect = Effect::new(root, update, &mount.doc.pending);
+            effect.evaluate(mount.doc);
+            mount.doc.effects.entry(root).or_default().push(effect);
         }
         root
     }
@@ -584,6 +633,7 @@ impl Document {
             self.listeners.remove(&id);
             self.custom.remove(&id);
             self.tables.remove(&id);
+            self.validation.remove(&id);
             self.selections.remove(&id);
             self.effects.remove(&id);
             #[cfg(feature = "canvas")]

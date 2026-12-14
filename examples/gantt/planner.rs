@@ -45,9 +45,16 @@ fn editor(plan: Rc<Schedule>, id: u64) -> View {
         r.finish.clone(),
         r.done.clone(),
     );
-    let (write_name, write_start, write_finish, check) =
-        (name.clone(), start.clone(), finish.clone(), done.clone());
+    let (write_name, check) = (name.clone(), done.clone());
     let error = r.error.clone();
+    let clear = error.clone();
+    let start_field = html! { <input id="start" on:input={move |_| clear.set("")}/> }
+        .with_validation(&start)
+        .unwrap();
+    let clear = error.clone();
+    let finish_field = html! { <input id="finish" on:input={move |_| clear.set("")}/> }
+        .with_validation(&finish)
+        .unwrap();
     html! {
         <section class="editor">
             <div class="fields">
@@ -58,13 +65,11 @@ fn editor(plan: Rc<Schedule>, id: u64) -> View {
                 </div>
                 <div class="date-field">
                     <label for="start">"Start"</label>
-                    <input id="start" type="date" value={move || start.get()}
-                        on:input={move |e| write_start.set(e.value().unwrap_or_default().to_owned())}/>
+                    child { start_field }
                 </div>
                 <div class="date-field">
                     <label for="finish">"Finish"</label>
-                    <input id="finish" type="date" value={move || finish.get()}
-                        on:input={move |e| write_finish.set(e.value().unwrap_or_default().to_owned())}/>
+                    child { finish_field }
                 </div>
                 <div class="check">
                     <input id="done" type="checkbox" checked={move || done.get()}
@@ -74,7 +79,13 @@ fn editor(plan: Rc<Schedule>, id: u64) -> View {
                 <button id="reset" on:click={move |_| r.reset()}>"Reset"</button>
                 <button id="apply" class="primary" on:click={move |_| plan.apply(id)}>"Apply"</button>
             </div>
-            <div id="error">{move || error.get()}</div>
+            <div id="error">{move || {
+                if start.error().is_some() || finish.error().is_some() {
+                    schedule::DATE_ERROR
+                } else {
+                    error.get()
+                }
+            }}</div>
         </section>
     }
 }

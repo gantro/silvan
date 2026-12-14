@@ -2,14 +2,14 @@
 
 Build native desktop interfaces in Rust with HTML templates, CSS and reactive state. Silvan compiles your markup and styles into typed data, retains the document between events and renders through WGPU. No browser or JavaScript runtime is required.
 
-**Rust 1.95+** · Windows, macOS and Linux · [API reference](https://docs.rs/silvan/0.4.0/silvan/) · MIT
+**Rust 1.95+** · Windows, macOS and Linux · [API reference](https://docs.rs/silvan/latest/silvan/) · MIT
 
 ## Install
 
 Add Silvan to the `[dependencies]` section of a Rust binary project.
 
 ```toml
-silvan = "0.4.0"
+silvan = "0.4.1"
 ```
 
 ## Try a binding

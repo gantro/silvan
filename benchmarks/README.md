@@ -151,6 +151,33 @@ Both settings tracked the 60 Hz refresh interval on this light workload. Two rem
 - **Text.** The glyph workload draws 10,000 glyphs with raster and outline providers at 0.5× to 8×. It uses the same shaped text for both providers. With five warm samples the nearest-rank p95 is the maximum.
 - **Virtualization.** The 100,000-item list uses a 360 × 400 viewport, 20-pixel rows and two overscan rows on either side. Compare live nodes and memory during small scrolls and jumps. See [virtual lists and tables](../docs/collections.md).
 
+## Silvan 0.4.1 candidate on Windows
+
+The [13 December reference run](results/v0.4.1-windows-dx12.json) passed the [portable and timing budgets](budgets.json) for build `0e91773624fb+b4da750a76c80256`. The suffix identifies the local build inputs, including the validated editors. The optimized DX12 run used Windows 11 build 26300, Ryzen 5 5600X, GeForce RTX 4060, driver 32.0.16.1088 and Rust 1.100.1. OS and driver caches were left in place.
+
+| Workload and cache state | Observed | Budget |
+| --- | --- | --- |
+| Two native windows after settling, 1.5× at 60 Hz | One producer device and zero idle submissions | One device and zero submissions |
+| 100,000-item list at 1×, 64 scrolls and jumps on one retained view | 52 live nodes at peak and 565,009 retained bytes | At most 52 nodes and 2,097,152 bytes |
+| List scrolling, CPU and GPU readback p95 | 0.8747 ms CPU and 1.1018 ms through readback | 2 ms and 16.7 ms |
+| Dashboard at 1× after one full replay | 64 frames, 96 surface passes, zero restyles, zero new instance buffers, zero glyph and path bytes | All exact counts matched |
+| Warm dashboard uploads and readback | 236,456 instance bytes in 64 writes and 3.0967 ms p95 | At most 702,218 bytes, 64 writes and 16.7 ms |
+
+The first dashboard readback took 529.7 ms including device setup. The warm readback time measures work through CPU access to the pixels. Display latency depends on the window and monitor.
+
+## Silvan 0.4.1 candidate on Linux
+
+The same build inputs ran on Ubuntu 26.04 x86-64 under WSLg on the Windows reference host. The Linux debug executables used Mesa llvmpipe (LLVM 21.1.8, 256 bits) at 1×. Each process created fresh renderer state. The [two-window probe](desktop_probe.rs) measured idle work after the windows settled. No reference timing limits were applied to software rendering.
+
+| Display and backend | Presentations per window | Producer devices | Idle submissions | Editor close orders |
+| --- | --- | --- | --- | --- |
+| X11, Vulkan | 2 and 1 | 1 | 0 | Both passed |
+| X11, OpenGL | 2 and 1 | 1 | 0 | Both passed |
+| Wayland, Vulkan | 3 and 2 | 1 | 0 | Connection lost in both orders |
+| Wayland, OpenGL | 3 and 2 | 1 | 0 | Initial disconnect, both passed on retry |
+
+The viewport picked Base at 200% zoom and stayed idle for 300 ms in all four configurations. Counter and Gantt presented on each. The editor connection failure was specific to the WSLg Wayland runs in this matrix. Its cause is still open.
+
 ## Silvan 0.4.0 on Windows
 
 The [full reference report](results/v0.4.0-windows-dx12.json) was recorded on Windows 11 build 26300, Ryzen 5 5600X, GeForce RTX 4060, driver 32.0.16.1088 and Rust 1.100.1. The suite used an optimized DX12 build. The native windows ran at 1.5×. The dashboard and CPU long-note probes used 1×.

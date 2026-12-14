@@ -6,6 +6,7 @@ button, input, select, textarea {
     font-size: 16px;
 }
 input, select, textarea { padding: 2px 6px; }
+input[data-silvan-invalid] { border: 2px solid #bd283a; }
 input, select { height: 36px; }
 textarea { height: 78px; }
 button { padding: 8px 15px; }
@@ -33,6 +34,7 @@ b, strong { font-weight: bold; }
 i, em { font-style: italic; }
 
 @media (prefers-color-scheme: dark) {
+    input[data-silvan-invalid] { border: 2px solid #ff8891; }
     menu[popover] { background: #262d31; }
     button[aria-disabled="true"] { color: #a1aaae; }
     button, input, select, textarea, dialog { background: #262d31; color: #edf2f4; border-color: #84979e; }

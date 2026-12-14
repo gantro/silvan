@@ -2,7 +2,7 @@
 
 **A desktop GUI toolkit for Rust.** Build windows with HTML templates and CSS, bind them to Rust state, and draw custom graphics alongside native input controls. Silvan compiles templates and styles at build time and renders through WGPU without a browser or JavaScript runtime.
 
-[crates.io](https://crates.io/crates/silvan/0.4.0) · [API reference](https://docs.rs/silvan/0.4.0/silvan/) · [Installation](docs/installation.md) · [Examples](examples/README.md) · [Feature flags](docs/features.md) · [HTML and CSS reference](docs/web-standards-support.md) · [What’s new in 0.4.0](docs/v0.4.0.md)
+[crates.io](https://crates.io/crates/silvan/0.4.0) · [API reference](https://docs.rs/silvan/0.4.0/silvan/) · [Installation](docs/installation.md) · [Examples](examples/README.md) · [Feature flags](docs/features.md) · [HTML and CSS reference](docs/web-standards-support.md) · [0.4.1 release candidate](docs/v0.4.1.md)
 
 [![Windward dashboard with an interactive power chart, 32 wind turbines and a direction indicator](docs/media/dashboard.png)](examples/README.md#wind-farm-dashboard)
 
@@ -10,7 +10,7 @@
 
 ## Install
 
-Silvan supports **Rust 1.95 or newer** on Windows, macOS and Linux. From a Rust application directory, run `cargo add silvan@0.4.0` or add this line under `[dependencies]` in `Cargo.toml`.
+Silvan supports **Rust 1.95 or newer** on Windows, macOS and Linux. For the published release, run `cargo add silvan@0.4.0` or add this line under `[dependencies]` in `Cargo.toml`.
 
 ```toml
 silvan = "0.4.0"
@@ -51,10 +51,12 @@ Click **Add one** or press Tab and Enter. The handler and label share a signal. 
 
 ## Run the examples
 
-Run these commands from the repository root or the extracted [0.4.0 source kit](docs/getting-started.md). The kit includes templates, styles, fonts and their licenses.
+Run these commands from the repository root or the extracted [0.4.1 source kit](docs/getting-started.md). The kit includes templates, styles, fonts and their licenses.
 
 ```sh
 cargo run --locked -p silvan --example counter
+cargo run --locked -p silvan --example viewport
+cargo run --locked -p silvan --example gantt
 cargo run --locked -p silvan --example editor_preview
 cargo run --locked --release -p silvan --example dashboard
 ```

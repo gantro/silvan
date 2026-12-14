@@ -1,6 +1,6 @@
 # Your first window from the source kit
 
-Build a desktop counter with a button, a signal and a label. This guide uses the [GitHub source kit](https://github.com/gantro/silvan/releases/tag/v0.4.0), which includes all nine crates, example assets and font notices. To use the published crate without downloading the workspace, follow [installation from crates.io](installation.md#using-cratesio) and the [desktop counter](../README.md#build-a-small-app).
+Build a desktop counter with a button, a signal and a label. This guide uses the [0.4.1 candidate kit](v0.4.1.md), which includes all nine crates, example assets and font notices. To use the published crate without downloading the workspace, follow [installation from crates.io](installation.md#using-cratesio) and the [desktop counter](../README.md#build-a-small-app).
 
 ## 1. Check desktop requirements
 
@@ -14,9 +14,9 @@ Install Rust 1.95 or newer with Cargo and a native linker. Run in a graphical se
 
 ## 2. Create the project
 
-Download `silvan-0.4.0-source.zip` and `SHA256SUMS` from the [0.4.0 release assets](https://github.com/gantro/silvan/releases/tag/v0.4.0). Choose the named ZIP with the example assets.
+Start with `silvan-0.4.1-source.zip` and the accompanying `SHA256SUMS`. The named ZIP includes fonts and examples.
 
-Verify `silvan-0.4.0-source.zip` against `SHA256SUMS` from the distribution with `sha256sum` on Linux, `shasum -a 256` on macOS or `Get-FileHash -Algorithm SHA256` in PowerShell. Extract the ZIP into an empty directory and open a terminal **in the parent** of `silvan-0.4.0`. Keep the kit in place while building. The example embeds its Inter font. Include `assets/fonts/Inter-LICENSE` from the kit when redistributing your app.
+Verify `silvan-0.4.1-source.zip` against `SHA256SUMS` from the distribution with `sha256sum` on Linux, `shasum -a 256` on macOS or `Get-FileHash -Algorithm SHA256` in PowerShell. Extract the ZIP into an empty directory and open a terminal **in the parent** of `silvan-0.4.1`. Keep the kit in place while building. The example embeds its Inter font. Include `assets/fonts/Inter-LICENSE` from the kit when redistributing your app.
 
 ```sh
 cargo new --bin first-window
@@ -26,7 +26,7 @@ cd first-window
 Append this line under the existing `[dependencies]` in `Cargo.toml`. Leave default features enabled.
 
 ```toml
-silvan = { path = "../silvan-0.4.0/crates/silvan", version = "=0.4.0" }
+silvan = { path = "../silvan-0.4.1/crates/silvan", version = "=0.4.1" }
 ```
 
 ## 3. Bind a button to a signal
@@ -38,7 +38,7 @@ use silvan::prelude::*;
 
 fn main() -> silvan::Result<()> {
     let font = Font::from_bytes(
-        include_bytes!("../../silvan-0.4.0/assets/fonts/InterVariable.ttf").to_vec(),
+        include_bytes!("../../silvan-0.4.1/assets/fonts/InterVariable.ttf").to_vec(),
         0,
     )?;
     App::new()
