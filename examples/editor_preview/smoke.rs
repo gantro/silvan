@@ -38,7 +38,7 @@ pub enum Notice {
     #[cfg(feature = "hot-reload")]
     Reloaded(Role),
     #[cfg(feature = "hot-reload")]
-    CssError(Role, String),
+    CssError(Role, silvan::StylesheetError),
 }
 
 pub fn notify(tx: &Option<Sender<Notice>>, notice: Notice) {
@@ -73,7 +73,7 @@ pub fn check(
     role: Role,
     view: &mut InputView<'_>,
     handle: &WindowHandle<Message>,
-) -> Result<WindowAction, String> {
+) -> silvan::Result<WindowAction> {
     match (role, check) {
         (Role::Editor, Check::Modal) => {
             let dialog = node(view, "about")?;
@@ -355,10 +355,9 @@ pub fn verify(
             matches!(n, Notice::Reloaded(Role::Editor))
         })?;
         std::fs::write(&file.0, "/* bad save */\n#draft {unknown: initial}")?;
-        let prefix = format!("{}:2:", file.0.display());
         m.until(
             "editor CSS diagnostic",
-            |_, n| matches!(n,Notice::CssError(Role::Editor,err) if err.starts_with(&prefix)),
+            |_, n| matches!(n,Notice::CssError(Role::Editor,silvan::StylesheetError::Compile {path,source}) if path == &file.0 && source.line == 2),
         )?;
         std::fs::write(&file.0, "#draft {color: blue}")?;
         m.until("editor stylesheet recovery", |_, n| {

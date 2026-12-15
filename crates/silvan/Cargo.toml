@@ -16,7 +16,7 @@ all-features = true
 
 [features]
 default = ["desktop", "macros", "raster-text", "slug", "svg", "canvas", "accessibility"]
-desktop = ["dep:silvan-winit"]
+desktop = ["dep:silvan-winit", "dep:silvan-wgpu"]
 system-fonts = ["silvan-text/system-fonts"]
 macros = ["dep:silvan-macros"]
 raster-text = ["dep:silvan-wgpu", "silvan-wgpu/raster-text"]
@@ -24,8 +24,9 @@ slug = ["dep:silvan-wgpu", "silvan-wgpu/slug"]
 svg = ["slug", "dep:silvan-vector", "silvan-vector/svg"]
 canvas = ["slug", "dep:silvan-vector", "silvan-core/canvas", "animations"]
 accessibility = ["silvan-core/accessibility", "silvan-winit?/accessibility"]
-runtime-html = ["dep:silvan-compiler"]
-hot-reload = ["runtime-html", "silvan-winit?/hot-reload"]
+runtime-css = ["dep:silvan-compiler"]
+runtime-html = ["runtime-css"]
+hot-reload = ["runtime-css", "silvan-winit?/hot-reload"]
 headless = ["dep:silvan-wgpu", "silvan-wgpu/headless"]
 devtools = ["silvan-core/devtools", "silvan-winit?/devtools"]
 animations = ["silvan-core/animations"]
@@ -81,6 +82,11 @@ required-features = ["headless", "raster-text", "slug", "svg"]
 name = "counter"
 path = "../../examples/counter/main.rs"
 required-features = ["desktop", "macros", "raster-text"]
+
+[[test]]
+name = "api_contracts"
+path = "../../tests/api_contracts.rs"
+required-features = ["macros"]
 
 [[test]]
 name = "counter"

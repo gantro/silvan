@@ -6,7 +6,7 @@ use silvan::{
     run_window,
 };
 
-fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+fn main() -> silvan::Result<()> {
     let once = std::env::args().skip(1).any(|arg| arg == "--once");
     let image = scene::landscape();
     let mut shifted = false;

@@ -16,6 +16,7 @@ mod table;
 mod text_layout;
 
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum InputEvent {
     Pointer {
         pointer: Pointer,
@@ -168,12 +169,12 @@ impl<'a> InputView<'a> {
         self.lists.insert(id, list);
         self.refresh()
     }
-    pub fn set_virtual_list_count(&mut self, id: NodeId, count: usize) -> Result<(), String> {
+    pub fn set_virtual_list_count(&mut self, id: NodeId, count: usize) -> Result<(), crate::Error> {
         self.lists
             .get_mut(&id)
-            .ok_or("unknown virtual list")?
+            .ok_or(crate::CollectionError::UnknownList)?
             .set_count(count)?;
-        self.refresh()
+        self.refresh().map_err(|e| crate::Error::Input(e.into()))
     }
     pub fn focused(&self) -> Option<NodeId> {
         self.state.focused
@@ -795,7 +796,9 @@ impl<'a> InputView<'a> {
             let table = &self.document.tables[&root];
             table.select(pos);
             if pos.record.is_none() {
-                table.sort_by_column(pos.column)?;
+                table
+                    .sort_by_column(pos.column)
+                    .map_err(|e| e.to_string())?;
             }
         }
         if let Some(custom) = self.document.custom.get(&id)
@@ -948,6 +951,20 @@ impl<'a> InputView<'a> {
             buttons: self.buttons,
             ..Default::default()
         }
+    }
+
+    /// Apply input and report whether a new frame is needed. This is independent of
+    /// default prevention, event propagation and the current pointer capture.
+    pub fn handle_outcome(&mut self, event: InputEvent) -> Result<crate::Redraw, crate::Error> {
+        self.handle(event)
+            .map_err(|e| crate::Error::Input(e.into()))
+            .map(|changed| {
+                if changed {
+                    crate::Redraw::Requested
+                } else {
+                    crate::Redraw::Unchanged
+                }
+            })
     }
 
     /// Apply a logical input event and flush its signal writes. True requests a new frame.

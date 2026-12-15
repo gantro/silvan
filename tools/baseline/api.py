@@ -11,13 +11,17 @@ import tomllib
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SNAPSHOT = HERE / "api-0.4.1.json"
-# Keep the matrix fixed even after new Cargo features are introduced.
+# Keep the original matrix and record the runtime-css spelling on 0.5.
 PROFILES = (
     "minimal", "macros", "desktop", "canvas", "headless", "raster-text", "slug",
     "svg", "accessibility", "system-fonts", "runtime-html", "hot-reload", "devtools",
     "animations", "headless,canvas", "desktop,hot-reload", "macros,accessibility",
     "default", "default,hot-reload", "all",
 )
+
+
+if "runtime-css" in tomllib.loads((ROOT / "crates/silvan/Cargo.toml").read_text())["features"]:
+    PROFILES += ("runtime-css",)
 
 
 def options(profile):
@@ -63,7 +67,7 @@ def declaration(path):
 
 def inventory(folder):
     items = {}
-    for module in ("", "canvas", "prelude"):
+    for module in ("", "canvas", "graphics", "prelude"):
         if module and module not in items:
             continue
         base = folder / module

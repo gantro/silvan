@@ -51,9 +51,14 @@ fn main() -> silvan::Result<()> {
     let monitor = std::thread::spawn(move || {
         let verify = || -> silvan::Result<()> {
             let timeout = Duration::from_secs(10);
-            rx.recv_timeout(timeout)?;
+            rx.recv_timeout(timeout)
+                .map_err(silvan::Error::application)?;
             handle.send(());
-            while rx.recv_timeout(timeout)? != 2. {}
+            while rx
+                .recv_timeout(timeout)
+                .map_err(silvan::Error::application)?
+                != 2.
+            {}
             if !matches!(
                 rx.recv_timeout(Duration::from_millis(300)),
                 Err(mpsc::RecvTimeoutError::Timeout)

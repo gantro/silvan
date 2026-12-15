@@ -27,8 +27,13 @@ pub struct Font {
     coverage: Option<LruCache<String, bool>>,
 }
 impl Font {
-    pub fn from_bytes(bytes: Vec<u8>, face_index: u32) -> Result<Self, &'static str> {
-        let font = harfrust::Font::new(bytes, face_index).ok_or("invalid font or face index")?;
+    pub fn from_bytes(
+        bytes: Vec<u8>,
+        face_index: u32,
+    ) -> Result<Self, silvan_schema::error::SetupError> {
+        let font = harfrust::Font::new(bytes, face_index).ok_or(
+            silvan_schema::error::SetupError::InvalidFont("invalid font or face index"),
+        )?;
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(1);
         Ok(Self::new(

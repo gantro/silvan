@@ -294,7 +294,13 @@ fn replace_reapplies_sort_keeps_identity_and_restores_header_navigation() {
     let order = v.document.subtree(v.root);
     assert_eq!(
         table.replace_keys(vec![5, 1, 2, 5]),
-        Err("duplicate table record key")
+        Err(silvan::CollectionError::DuplicateKey(
+            silvan::DuplicateKey {
+                key: 5,
+                first_index: 0,
+                duplicate_index: 3
+            }
+        ))
     );
     assert_eq!(table.viewport(), prior);
     assert_eq!(table.visible_keys(), [4, 3, 2]);

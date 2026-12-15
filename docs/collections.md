@@ -4,7 +4,7 @@ Use the `macros` feature to display large collections without mounting every row
 
 ## Validate record IDs before importing
 
-An `html!` loop such as `for id in rows.get() { ... }` requires unique keys. In 0.4.1, use `silvan::validate_keys` before mounting the initial data or publishing an update. It accepts any iterator of keys implementing `Eq` and `Hash`, including borrowed IDs. It needs no optional features.
+An `html!` loop such as `for id in rows.get() { ... }` requires unique keys. Use `silvan::validate_keys` before mounting the initial data or publishing an update. It accepts any iterator of keys implementing `Eq` and `Hash`, including borrowed IDs. It needs no optional features.
 
 Validate the **complete proposed order**. For a replacement, check just the incoming IDs. For an append, include the existing IDs so a new record cannot reuse an old key. The first repeat returns `DuplicateKey<K>` with the key and the two zero-based indices in that order.
 
@@ -85,9 +85,9 @@ fn show_tasks(
     view: &mut InputView<'_>,
     table: &VirtualTable,
     keys: Vec<u64>,
-) -> Result<(), String> {
+) -> silvan::Result<()> {
     table.replace_keys(keys)?;
-    view.refresh()
+    Ok(view.refresh()?)
 }
 ```
 

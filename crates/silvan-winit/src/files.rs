@@ -21,6 +21,12 @@ pub struct FileSelection {
 }
 
 impl FileSelection {
+    /// The native dialog returned no file. The platform may also report this
+    /// when it cannot supply a selection. Queue rejection is a separate event.
+    pub fn is_cancelled(&self) -> bool {
+        self.path.is_none()
+    }
+
     /// Translate a native file drop for a retained or custom window host.
     pub fn from_window_event(event: &winit::event::WindowEvent) -> Option<Self> {
         let winit::event::WindowEvent::DroppedFile(path) = event else {

@@ -16,9 +16,11 @@ pub fn snapshot(d: Dashboard, path: &str) -> Result<()> {
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
-    let mut writer = encoder.write_header()?;
-    writer.write_image_data(&pixels)?;
-    writer.finish()?;
+    let mut writer = encoder.write_header().map_err(silvan::Error::application)?;
+    writer
+        .write_image_data(&pixels)
+        .map_err(silvan::Error::application)?;
+    writer.finish().map_err(silvan::Error::application)?;
     Ok(())
 }
 

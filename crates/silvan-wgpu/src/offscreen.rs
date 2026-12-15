@@ -74,26 +74,26 @@ fn gpu_interval(stamps: &[u8], period: f32) -> Option<Duration> {
 }
 
 impl OffscreenRenderer {
-    pub fn new(scene: &DisplayList) -> Result<Self, RenderError> {
+    pub fn new(scene: &DisplayList) -> Result<Self, silvan_schema::error::Error> {
         Self::with_textures(scene, &crate::ExternalTextures::default())
     }
     pub fn with_textures(
         scene: &DisplayList,
         textures: &crate::ExternalTextures,
-    ) -> Result<Self, RenderError> {
-        Self::create(scene, textures, false)
+    ) -> Result<Self, silvan_schema::error::Error> {
+        Self::create(scene, textures, false).map_err(silvan_schema::error::Error::Render)
     }
     /// Request GPU timestamp queries when the selected backend supports them.
-    pub fn profiled(scene: &DisplayList) -> Result<Self, RenderError> {
-        Self::create(scene, &Default::default(), true)
+    pub fn profiled(scene: &DisplayList) -> Result<Self, silvan_schema::error::Error> {
+        Self::create(scene, &Default::default(), true).map_err(silvan_schema::error::Error::Render)
     }
     /// Profile the Silvan passes of a scene containing application textures.
     /// Producer passes are included in encode time, outside the GPU timestamps.
     pub fn profiled_with_textures(
         scene: &DisplayList,
         textures: &crate::ExternalTextures,
-    ) -> Result<Self, RenderError> {
-        Self::create(scene, textures, true)
+    ) -> Result<Self, silvan_schema::error::Error> {
+        Self::create(scene, textures, true).map_err(silvan_schema::error::Error::Render)
     }
     pub fn adapter_info(&self) -> &wgpu::AdapterInfo {
         &self.adapter
@@ -155,18 +155,23 @@ impl OffscreenRenderer {
         })
     }
 
-    pub fn set_scene(&mut self, scene: &DisplayList) -> Result<(), RenderError> {
+    pub fn set_scene(&mut self, scene: &DisplayList) -> Result<(), silvan_schema::error::Error> {
         self.set_scene_at_scale(scene, self.scene.scale)
     }
     pub fn set_scene_at_scale(
         &mut self,
         scene: &DisplayList,
         scale: f32,
-    ) -> Result<(), RenderError> {
+    ) -> Result<(), silvan_schema::error::Error> {
         if !scale.is_finite() || scale <= 0. {
-            return Err("invalid device scale".into());
+            return Err(silvan_schema::error::Error::Render(
+                "invalid device scale".into(),
+            ));
         }
-        self.scene = self.renderer.prepare(scene, scale, Some(&mut self.scene))?;
+        self.scene = self
+            .renderer
+            .prepare(scene, scale, Some(&mut self.scene))
+            .map_err(silvan_schema::error::Error::Render)?;
         Ok(())
     }
 
@@ -177,7 +182,16 @@ impl OffscreenRenderer {
 
     /// Render to physical pixels. Returns tightly packed, top-to-bottom RGBA8 rows.
     /// RGB encodes the premultiplied linear-light result in sRGB. Alpha is linear.
-    pub fn render(&mut self, width: u32, height: u32, scale: f32) -> Result<Vec<u8>, RenderError> {
+    pub fn render(
+        &mut self,
+        width: u32,
+        height: u32,
+        scale: f32,
+    ) -> Result<Vec<u8>, silvan_schema::error::Error> {
+        self.read_pixels(width, height, scale)
+            .map_err(silvan_schema::error::Error::Render)
+    }
+    fn read_pixels(&mut self, width: u32, height: u32, scale: f32) -> Result<Vec<u8>, RenderError> {
         self.renderer.validate_size([width, height])?;
         self.renderer.refresh_scale(&mut self.scene, scale)?;
         let device = self.renderer.device.clone();

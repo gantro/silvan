@@ -30,7 +30,8 @@ fn circle(r: f64) -> silvan::Result<Outline> {
 pub fn logo() -> silvan::Result<Drawing> {
     let mut c = Canvas::new();
     let blade = fill_path(
-        &BezPath::from_svg("M 1 -2 Q 12 -4 16 -11 Q 17 2 3 3 Z")?,
+        &BezPath::from_svg("M 1 -2 Q 12 -4 16 -11 Q 17 2 3 3 Z")
+            .map_err(silvan::Error::application)?,
         FillRule::NonZero,
     )?;
     for i in 0..3 {
@@ -132,7 +133,8 @@ pub fn markers() -> silvan::Result<impl Fn(usize, ExternalTextureId) -> Drawing>
     let mut c = Canvas::new();
     let dot = circle(6.)?;
     let rotor = fill_path(
-        &BezPath::from_svg("M -1 -2 L 0 -11 L 2 -5 L 1 -1 L 10 5 L 4 5 L 0 1 L -10 5 L -6 0 Z")?,
+        &BezPath::from_svg("M -1 -2 L 0 -11 L 2 -5 L 1 -1 L 10 5 L 4 5 L 0 1 L -10 5 L -6 0 Z")
+            .map_err(silvan::Error::application)?,
         FillRule::NonZero,
     )?;
     // The markers never overlap, so each shape can form a single batch.

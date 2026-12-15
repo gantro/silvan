@@ -496,7 +496,7 @@ fn color_reaches_inheriting_text_and_transform_functions_use_box_coordinates() {
     assert_eq!(ink, Color([128, 128, 128, 255]));
 }
 
-#[cfg(feature = "runtime-html")]
+#[cfg(feature = "runtime-css")]
 #[test]
 fn runtime_and_compiled_css_accept_the_same_box_effects() {
     let valid = "section{width:calc(50% - 12px);box-shadow:2px -1px 3px;transition:color 1s,transform 120ms linear}";
@@ -542,12 +542,8 @@ fn runtime_and_compiled_css_accept_the_same_box_effects() {
         "transition:width 1s",
     ] {
         let error = silvan::compile_css(&format!("section {{\n  {property}\n}}")).unwrap_err();
-        let mut fields = error.splitn(3, ':');
-        assert_eq!(fields.next(), Some("2"), "{error}");
-        assert!(
-            fields.next().unwrap().parse::<u32>().unwrap() >= 3,
-            "{error}"
-        );
+        assert_eq!(error.line, 2, "{error}");
+        assert!(error.column >= 3, "{error}");
     }
 }
 
@@ -1080,11 +1076,12 @@ fn grid_auto_repeat_rejects_unsupported_forms_and_invalid_substitution() {
     ] {
         let error = inline_style(bad).unwrap_err();
         assert!(error.starts_with("1:"), "{bad}: {error}");
-        #[cfg(feature = "runtime-html")]
+        #[cfg(feature = "runtime-css")]
         assert!(
             silvan::compile_css(&format!("main{{\n{bad}}}"))
                 .unwrap_err()
-                .starts_with("2:"),
+                .line
+                == 2,
             "{bad}"
         );
     }
@@ -1103,7 +1100,7 @@ fn grid_auto_repeat_rejects_unsupported_forms_and_invalid_substitution() {
     );
 }
 
-#[cfg(feature = "runtime-html")]
+#[cfg(feature = "runtime-css")]
 #[test]
 fn grid_auto_repeat_macro_file_and_runtime_are_equivalent() {
     let runtime = silvan::compile_css(include_str!("fixtures/grid_auto_repeat.css")).unwrap();
@@ -1273,7 +1270,7 @@ fn transition_list_matching_delays_reversal_and_reduced_motion_use_the_update_cl
     assert!(!t.advance_animations_at(ms(121)));
 }
 
-#[cfg(feature = "runtime-html")]
+#[cfg(feature = "runtime-css")]
 #[test]
 fn p2_file_literal_and_runtime_compilers_emit_identical_values() {
     let runtime = silvan::compile_css(include_str!("fixtures/css_p2.css")).unwrap();
@@ -1622,7 +1619,7 @@ fn inline_edges_change_breaks_and_follow_rtl_text_on_resize() {
     near(t.bounds(chip).unwrap().width, small + 20.);
 }
 
-#[cfg(feature = "runtime-html")]
+#[cfg(feature = "runtime-css")]
 #[test]
 fn p3_scroll_properties_match_in_literal_file_and_runtime_sheets() {
     let runtime = silvan::compile_css(include_str!("fixtures/css_p3.css")).unwrap();
@@ -2005,7 +2002,7 @@ fn automatic_grid_resize_profile() {
     }
 }
 
-#[cfg(feature = "runtime-html")]
+#[cfg(feature = "runtime-css")]
 #[test]
 fn p4_rejects_unsupported_control_and_text_styles() {
     for rule in [
@@ -2076,7 +2073,7 @@ fn p4_integer_grammar_survives_custom_properties() {
     }
 }
 
-#[cfg(feature = "runtime-html")]
+#[cfg(feature = "runtime-css")]
 #[test]
 fn p4_macro_file_and_runtime_support_the_same_grammar() {
     let runtime = silvan::compile_css(include_str!("fixtures/css_p4.css")).unwrap();

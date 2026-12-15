@@ -12,18 +12,20 @@ mod scrollbar;
 mod windows;
 pub use files::{FileDialog, FileSelection};
 pub use input::{run_input_window, run_input_window_with, run_input_window_with_textures};
+use silvan_wgpu::DisplayList;
 pub use silvan_wgpu::FrameLatency;
-use silvan_wgpu::{DisplayList, RenderError};
 #[cfg(feature = "devtools")]
 pub use windows::Presentation;
-pub use windows::{InputWindowEvent, InputWindows, WindowHandle};
+pub use windows::{InputWindowEvent, InputWindows, SendError, WindowHandle};
 pub use winit::event;
 
+#[non_exhaustive]
 pub enum SceneEvent<'a> {
     Window(&'a event::WindowEvent),
     Presented,
 }
 
+#[non_exhaustive]
 pub enum WindowAction {
     Keep,
     /// Flush this document and submit a new scene.
@@ -39,7 +41,7 @@ pub fn run_window(
     logical_size: [u32; 2],
     scene: DisplayList,
     mut update: impl FnMut(SceneEvent<'_>) -> WindowAction,
-) -> Result<(), RenderError> {
+) -> Result<(), silvan_core::Error> {
     run_window_with_scale(title, logical_size, scene, |event, _| update(event))
 }
 
@@ -49,7 +51,7 @@ pub fn run_window_with_scale(
     logical_size: [u32; 2],
     scene: DisplayList,
     update: impl FnMut(SceneEvent<'_>, f64) -> WindowAction,
-) -> Result<(), RenderError> {
+) -> Result<(), silvan_core::Error> {
     run_window_with_textures(title, logical_size, scene, Default::default(), update)
 }
 /// Create application texture views on the surface's device and recreate them after recovery.
@@ -59,7 +61,7 @@ pub fn run_window_with_textures(
     scene: DisplayList,
     textures: silvan_wgpu::ExternalTextures,
     update: impl FnMut(SceneEvent<'_>, f64) -> WindowAction,
-) -> Result<(), RenderError> {
+) -> Result<(), silvan_core::Error> {
     let mut windows = InputWindows::<()>::new()?;
     windows.set_external_textures(textures);
     windows.add_scene(title, logical_size, scene, update);

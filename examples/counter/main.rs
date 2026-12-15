@@ -21,7 +21,7 @@ fn main() -> silvan::Result<()> {
         let text = view.document.node(value).unwrap().children()[0];
         let expected = if clicked { "1" } else { "0" };
         if view.document.node(text).unwrap().text() != Some(expected) {
-            return Err(format!("expected counter to display {expected}"));
+            return Err(format!("expected counter to display {expected}").into());
         }
         if clicked {
             return Ok(WindowAction::Close);

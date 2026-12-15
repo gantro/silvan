@@ -97,7 +97,8 @@ impl<'a> App<'a> {
         self.theme = theme;
         self
     }
-    /// Load a final author sheet from disk and follow edits while a native window is open.
+    /// Require a valid final author sheet at mount or open. Native windows keep the last
+    /// successful sheet when a later edit fails and report the error to the handler.
     #[cfg(feature = "hot-reload")]
     pub fn watch_stylesheet(mut self, path: impl Into<std::path::PathBuf>) -> Self {
         self.watch = Some(path.into());
@@ -133,7 +134,7 @@ impl<'a> App<'a> {
         let sheet = self
             .watch
             .as_ref()
-            .map(|path| crate::StylesheetFile::new(path).poll().unwrap())
+            .map(|path| crate::StylesheetFile::open(path).map(|(_, sheet)| sheet))
             .transpose()?;
         #[cfg(not(feature = "hot-reload"))]
         let sheet = None;
@@ -145,11 +146,9 @@ impl<'a> App<'a> {
         sheet: Option<Arc<Stylesheet>>,
     ) -> crate::Result<InputView<'a>> {
         if self.size.contains(&0) {
-            return Err("app size must be positive".into());
+            return Err(crate::SetupError::InvalidSize.into());
         }
-        let font = self
-            .font
-            .ok_or("supply a font with App::font before mounting")?;
+        let font = self.font.ok_or(crate::SetupError::MissingFont)?;
         #[cfg(feature = "macros")]
         let defaults = [crate::control_stylesheet()];
         #[cfg(not(feature = "macros"))]
@@ -167,13 +166,10 @@ impl<'a> App<'a> {
         }
         let mut document = Document::new();
         let id = document.mount(root());
-        Ok(InputView::new(
-            document,
-            id,
-            layout,
-            self.size.map(|n| n as f32),
-            self.mode,
-        )?)
+        Ok(
+            InputView::new(document, id, layout, self.size.map(|n| n as f32), self.mode)
+                .map_err(crate::SetupError::Layout)?,
+        )
     }
 
     #[cfg(feature = "desktop")]
@@ -188,10 +184,7 @@ impl<'a> App<'a> {
     pub fn run_with(
         self,
         root: impl FnOnce() -> View,
-        mut presented: impl FnMut(
-            &mut InputView<'a>,
-        ) -> std::result::Result<crate::WindowAction, String>
-        + 'a,
+        mut presented: impl FnMut(&mut InputView<'a>) -> crate::Result<crate::WindowAction> + 'a,
     ) -> crate::Result<()> {
         let mut windows = self.windows::<()>()?;
         windows.open(
@@ -245,16 +238,19 @@ impl<'a, M: Send + 'static> Windows<'a, M> {
             crate::InputWindowEvent<M>,
             &mut InputView<'a>,
             &crate::WindowHandle<M>,
-        ) -> Result<crate::WindowAction, String>
+        ) -> crate::Result<crate::WindowAction>
         + 'a,
     ) -> crate::Result<crate::WindowHandle<M>> {
         let settings = configure(self.defaults.clone());
         let latency = settings.frame_latency;
         let (title, size, clear) = (settings.title.clone(), settings.size, settings.clear);
         #[cfg(feature = "hot-reload")]
-        let path = settings.watch.clone();
-        #[cfg(feature = "hot-reload")]
-        let sheet = path.as_ref().and_then(|p| self.watches.initial(p));
+        let (watch, sheet) = settings
+            .watch
+            .as_deref()
+            .map(crate::StylesheetFile::open)
+            .transpose()?
+            .unzip();
         #[cfg(not(feature = "hot-reload"))]
         let sheet = None;
         let handle = self.native.add(
@@ -266,8 +262,8 @@ impl<'a, M: Send + 'static> Windows<'a, M> {
         );
         self.native.set_frame_latency(&handle, latency)?;
         #[cfg(feature = "hot-reload")]
-        if let Some(path) = path {
-            self.watches.subscribe(&path, handle.clone());
+        if let Some(file) = watch {
+            self.watches.subscribe(file, handle.clone());
         }
         Ok(handle)
     }

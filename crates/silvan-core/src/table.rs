@@ -28,10 +28,16 @@ struct Order {
     sort: Option<(usize, bool)>,
 }
 impl Order {
-    fn new(keys: Vec<u64>) -> Result<Self, &'static str> {
-        let indices: HashMap<_, _> = keys.iter().enumerate().map(|(i, &key)| (key, i)).collect();
-        if keys.len() != indices.len() {
-            return Err("duplicate table record key");
+    fn new(keys: Vec<u64>) -> Result<Self, crate::CollectionError> {
+        let mut indices = HashMap::with_capacity(keys.len());
+        for (duplicate_index, &key) in keys.iter().enumerate() {
+            if let Some(first_index) = indices.insert(key, duplicate_index) {
+                return Err(crate::CollectionError::DuplicateKey(crate::DuplicateKey {
+                    key,
+                    first_index,
+                    duplicate_index,
+                }));
+            }
         }
         Ok(Self {
             keys,
@@ -64,9 +70,9 @@ impl VirtualTable {
         height: f32,
         overscan: usize,
         compare: impl Fn(usize, u64, u64) -> Ordering + 'static,
-    ) -> Result<Self, &'static str> {
+    ) -> Result<Self, crate::CollectionError> {
         if columns == 0 {
-            return Err("a table requires at least one column");
+            return Err(crate::CollectionError::NoColumns);
         }
         let rows = VirtualList::new(keys.len(), height, overscan)?;
         let order = Order::new(keys)?;
@@ -143,9 +149,9 @@ impl VirtualTable {
         self.0.order.get().sort
     }
     /// The first activation sorts ascending, and repeated activation reverses the order.
-    pub fn sort_by_column(&self, column: usize) -> Result<(), &'static str> {
+    pub fn sort_by_column(&self, column: usize) -> Result<(), crate::CollectionError> {
         if column >= self.column_count() {
-            return Err("unknown table column");
+            return Err(crate::CollectionError::UnknownColumn(column));
         }
         let old = self.0.order.get();
         let ascending = old.sort != Some((column, true));
@@ -159,7 +165,7 @@ impl VirtualTable {
     /// A surviving selection follows its key. If the active key disappears,
     /// activity moves to that column's header. Refresh the owning input view
     /// after a change outside an event handler to reconcile the mounted rows.
-    pub fn replace_keys(&self, keys: Vec<u64>) -> Result<(), &'static str> {
+    pub fn replace_keys(&self, keys: Vec<u64>) -> Result<(), crate::CollectionError> {
         self.update_order(keys, self.sort(), false)
     }
 
@@ -168,7 +174,7 @@ impl VirtualTable {
         keys: Vec<u64>,
         sort: Option<(usize, bool)>,
         sorting: bool,
-    ) -> Result<(), &'static str> {
+    ) -> Result<(), crate::CollectionError> {
         let mut next = Order::new(keys)?;
         if let Some((column, ascending)) = sort {
             next.keys.sort_by(|a, b| {

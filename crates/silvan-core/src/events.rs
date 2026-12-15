@@ -35,6 +35,7 @@ pub struct Modifiers {
 }
 
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum EventData {
     None,
     Pointer {
@@ -49,7 +50,7 @@ pub enum EventData {
     Value(String),
 }
 
-// Extra input data stays outside the exhaustively matchable EventData enum.
+// Additional input context accompanies each dispatch.
 #[derive(Default)]
 pub(crate) struct EventContext {
     pub canvas_position: Option<[f32; 2]>,
@@ -117,7 +118,25 @@ impl DomEvent {
         }
     }
 }
+/// A registration is scoped to one document and one generation of the target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ListenerId(pub(crate) NodeId, pub(crate) u64);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListenerPhase {
+    Capture,
+    Bubble,
+}
+
+/// Stopping propagation alone does not cancel the default action.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DispatchOutcome {
+    pub default_prevented: bool,
+    pub propagation_stopped: bool,
+}
+
 pub(crate) struct Listener {
+    pub id: ListenerId,
     pub kind: &'static str,
     pub capture: bool,
     pub handler: Box<dyn FnMut(&mut DomEvent)>,

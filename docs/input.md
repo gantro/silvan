@@ -27,7 +27,7 @@ Associate a label through `<label for="...">` and a matching control ID, wrap th
 
 ### Opt-in validated editors
 
-With Silvan 0.4.1, attach a `ValidatedInput` to a single `<input/>` view. Use a separate controller for each field. The controller owns the input type, value, bounds, step and invalid state. Leave those attributes out of the template. Labels, event handlers, `disabled` and `readonly` work as usual. No additional Cargo feature is required.
+Attach a `ValidatedInput` to a single `<input/>` view. Use a separate controller for each field. The controller owns the input type, value, bounds, step and invalid state. Leave those attributes out of the template. Labels, event handlers, `disabled` and `readonly` work as usual. No additional Cargo feature is required.
 
 ```rust
 use silvan::{ValidatedInput, View, html};
@@ -171,6 +171,8 @@ Undo and redo can restore a previous value longer than the current `maxlength`. 
 History stores changed UTF-8 ranges and selection endpoints under a 1 MiB budget per editor. Oldest edits expire first. A single change larger than the budget applies and clears the history. Password fields never record edits. Mirroring the same text through a signal retains history. Replacing the value externally, switching password protection and unmounting reset it. Call `view.clear_history(id)` on a successful file load, even if the new file contains identical text.
 
 ## Events and values
+
+See the [event vocabulary and listener lifetime](v0.5.0.md#input-and-event-names) for typed registrations, custom events and removal.
 
 Bind callbacks with `on:input`, `on:change`, `on:beforeinput`, `on:focus`, `on:blur`, `on:keydown`, `on:keyup`, pointer and composition events, and dialog `on:cancel` and `on:close`. The existing `on:click` API takes a `ClickEvent`. Use `Document::listen` for capture listeners or a cancelable click handler. Events travel down the ancestor path in capture order and back up through bubbling. Call `stop_propagation()` to stop delivery to further nodes and `prevent_default()` to veto a default action.
 

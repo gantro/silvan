@@ -21,8 +21,17 @@ mod input;
 mod layout;
 #[cfg(any(feature = "animations", feature = "canvas"))]
 pub mod transition;
-pub use events::{DomEvent, EventData, Modifiers, MouseButton, Phase, Pointer, PointerPhase};
+pub use events::{
+    DispatchOutcome, DomEvent, EventData, ListenerId, ListenerPhase, Modifiers, MouseButton, Phase,
+    Pointer, PointerPhase,
+};
 pub use input::{InputEvent, InputView};
+/// Frame scheduling requested by one completed input dispatch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Redraw {
+    Unchanged,
+    Requested,
+}
 mod virtual_list;
 pub use virtual_list::{RowWindow, VirtualList};
 mod paragraph;
@@ -31,7 +40,11 @@ pub use cascade::{Cascade, ComputedStyle, Interaction};
 pub use document::{Binding, ClickEvent, Document, Node, View};
 pub use layout::LayoutTree;
 pub use reactive::{Signal, signal};
+pub use silvan_schema::error::{
+    CollectionError, DuplicateKey, Error, RequestError, SetupError, StylesheetError,
+    ValidationError,
+};
 pub use silvan_schema::{
-    Color, NodeId,
+    Color, EventName, NodeId,
     css::{ColorScheme, Stylesheet},
 };

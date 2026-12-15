@@ -53,7 +53,10 @@ jobs:
       - run: cargo test --locked -p silvan --no-default-features --features macros --test counter
       - run: cargo test --locked -p silvan --no-default-features --features macros --test css_layout
       - run: cargo test --locked -p silvan --no-default-features --features macros,runtime-html --test css_layout
-      - run: cargo test --locked -p silvan --no-default-features --features macros,hot-reload --test window_styles
+      - run: cargo test --locked -p silvan --no-default-features --features macros,runtime-css --test css_layout
+      - run: cargo test --locked -p silvan --no-default-features --features macros,hot-reload --test api_contracts --test window_styles
+      - run: cargo check --locked -p silvan --no-default-features --features desktop
+      - run: python tools/baseline/migrations.py --check-only
       - run: cargo test --locked -p silvan --no-default-features --features macros,accessibility --test input --test virtual_table --test gantt
       - run: cargo test --locked -p silvan --no-default-features --features canvas --test canvas
       - run: cargo check --locked -p silvan --no-default-features

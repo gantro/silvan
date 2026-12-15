@@ -3,7 +3,9 @@ use crate::{
     input::DesktopInput,
     scheduler::{FrameScheduler, Sample, Wake},
 };
-use silvan_core::{Color, ColorScheme, InputView};
+use silvan_core::{
+    Color, ColorScheme, Error, InputView, RequestError, SetupError, StylesheetError,
+};
 use silvan_wgpu::{DisplayList, ExternalTextures, FrameStatus, RenderError, SurfaceRenderer, wgpu};
 use std::{
     sync::{
@@ -20,19 +22,42 @@ use winit::{
     window::{Theme, Window, WindowId},
 };
 
+/// The rejected payload is returned to the sending worker.
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SendError<M> {
+    Closed(M),
+    LoopExited(M),
+}
+impl<M> std::fmt::Display for SendError<M> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Closed(_) => "window is closed",
+            Self::LoopExited(_) => "event loop exited",
+        })
+    }
+}
+impl<M: std::fmt::Debug> std::error::Error for SendError<M> {}
+
 /// All callbacks run on the owning document's UI thread.
+#[non_exhaustive]
 pub enum InputWindowEvent<M> {
     /// The native window and its system theme are available.
     Opened,
     Message(M),
     File(FileSelection),
+    /// The host declined a queued picker request before showing a dialog.
+    FileRejected {
+        dialog: FileDialog,
+        reason: RequestError,
+    },
     /// Read system_theme() and theme() on the layout for the preference and effective scheme.
     ThemeChanged,
     Presented,
-    #[cfg(feature = "hot-reload")]
+    /// Emitted only by an enabled stylesheet watcher.
     StylesheetReloaded,
-    #[cfg(feature = "hot-reload")]
-    StylesheetError(String),
+    /// A later edit failed. The previous stylesheet remains installed.
+    StylesheetError(StylesheetError),
 }
 
 enum Command<M> {
@@ -44,7 +69,7 @@ enum Command<M> {
     Theme(Option<ColorScheme>),
     RecreateDevice,
     #[cfg(feature = "hot-reload")]
-    Stylesheet(Result<Arc<silvan_core::Stylesheet>, String>),
+    Stylesheet(Result<Arc<silvan_core::Stylesheet>, StylesheetError>),
 }
 
 /// Last successful presentation for this logical window, including native exposes.
@@ -96,15 +121,44 @@ impl<M: Send + 'static> WindowHandle<M> {
         self.open.load(Ordering::Acquire)
     }
     fn command(&self, cmd: Command<M>) -> bool {
-        self.is_open() && self.proxy.send_event(Event::Command(self.key, cmd)).is_ok()
+        self.enqueue(cmd).is_ok()
+    }
+    fn enqueue(&self, cmd: Command<M>) -> Result<(), RequestError> {
+        if !self.is_open() {
+            return Err(RequestError::Closed);
+        }
+        self.proxy
+            .send_event(Event::Command(self.key, cmd))
+            .map_err(|_| RequestError::LoopExited)
     }
     /// True means queued. Delivery checks the window address again on the UI thread.
     pub fn send(&self, message: M) -> bool {
-        self.command(Command::Message(message))
+        self.try_send(message).is_ok()
+    }
+    /// Queue a message or return ownership on rejection. A successful enqueue
+    /// is not an acknowledgement. The window can retire before delivery.
+    pub fn try_send(&self, message: M) -> Result<(), SendError<M>> {
+        if !self.is_open() {
+            return Err(SendError::Closed(message));
+        }
+        self.proxy
+            .send_event(Event::Command(self.key, Command::Message(message)))
+            .map_err(|e| match e.0 {
+                Event::Command(_, Command::Message(m)) => SendError::LoopExited(m),
+                _ => unreachable!("proxy returned a different event"),
+            })
     }
     /// Queue a picker owned by this window. At most one picker is shown per window.
     pub fn pick_file(&self, dialog: FileDialog, suggested: Option<std::path::PathBuf>) -> bool {
-        self.command(Command::Pick(dialog, suggested))
+        self.request_file(dialog, suggested).is_ok()
+    }
+    /// Queue a picker. The host replies with File or FileRejected if the window survives.
+    pub fn request_file(
+        &self,
+        dialog: FileDialog,
+        suggested: Option<std::path::PathBuf>,
+    ) -> Result<(), RequestError> {
+        self.enqueue(Command::Pick(dialog, suggested))
     }
     /// Close directly, including after a deferred native close request.
     pub fn close(&self) -> bool {
@@ -112,7 +166,14 @@ impl<M: Send + 'static> WindowHandle<M> {
     }
     /// Request a native content size in logical pixels. The compositor decides the actual size.
     pub fn request_inner_size(&self, size: [u32; 2]) -> bool {
-        !size.contains(&0) && self.command(Command::Resize(size))
+        self.request_resize(size).is_ok()
+    }
+    /// Request a logical size, reporting invalid dimensions and retired addresses.
+    pub fn request_resize(&self, size: [u32; 2]) -> Result<(), RequestError> {
+        if size.contains(&0) {
+            return Err(RequestError::InvalidSize);
+        }
+        self.enqueue(Command::Resize(size))
     }
     #[cfg(feature = "devtools")]
     pub fn last_presentation(&self) -> Option<Presentation> {
@@ -126,7 +187,10 @@ impl<M: Send + 'static> WindowHandle<M> {
         self.command(Command::RecreateDevice)
     }
     #[cfg(feature = "hot-reload")]
-    pub fn send_stylesheet(&self, sheet: Result<Arc<silvan_core::Stylesheet>, String>) -> bool {
+    pub fn send_stylesheet(
+        &self,
+        sheet: Result<Arc<silvan_core::Stylesheet>, StylesheetError>,
+    ) -> bool {
         self.command(Command::Stylesheet(sheet))
     }
 }
@@ -136,7 +200,7 @@ type Handler<'a, M> = Box<
             InputWindowEvent<M>,
             &mut InputView<'a>,
             &WindowHandle<M>,
-        ) -> Result<WindowAction, String>
+        ) -> Result<WindowAction, Error>
         + 'a,
 >;
 type SceneHandler<'a> = Box<dyn FnMut(SceneEvent<'_>, f64) -> WindowAction + 'a>;
@@ -345,8 +409,10 @@ pub struct InputWindows<'a, M: Send + 'static> {
     app: Desktop<'a, M>,
 }
 impl<'a, M: Send + 'static> InputWindows<'a, M> {
-    pub fn new() -> Result<Self, RenderError> {
-        let events = EventLoop::<Event<M>>::with_user_event().build()?;
+    pub fn new() -> Result<Self, Error> {
+        let events = EventLoop::<Event<M>>::with_user_event()
+            .build()
+            .map_err(|e| SetupError::Host(Box::new(e)))?;
         Ok(Self {
             events,
             app: Desktop {
@@ -361,19 +427,19 @@ impl<'a, M: Send + 'static> InputWindows<'a, M> {
     pub fn set_external_textures(&mut self, textures: ExternalTextures) {
         self.app.textures = textures
     }
-    fn pane(&mut self, handle: &WindowHandle<M>) -> Result<&mut Pane<'a, M>, String> {
+    fn pane(&mut self, handle: &WindowHandle<M>) -> Result<&mut Pane<'a, M>, RequestError> {
         self.app
             .panes
             .get_mut(handle.key as usize)
             .filter(|pane| Arc::ptr_eq(&pane.handle.open, &handle.open))
-            .ok_or_else(|| "window belongs to a different event loop".into())
+            .ok_or(RequestError::ForeignWindow)
     }
     /// Choose the requested VSync queue depth for one window before running.
     pub fn set_frame_latency(
         &mut self,
         handle: &WindowHandle<M>,
         latency: FrameLatency,
-    ) -> Result<(), String> {
+    ) -> Result<(), RequestError> {
         self.pane(handle)?.frame_latency = latency;
         Ok(())
     }
@@ -383,7 +449,7 @@ impl<'a, M: Send + 'static> InputWindows<'a, M> {
         &mut self,
         handle: &WindowHandle<M>,
         message: impl FnMut() -> M + 'a,
-    ) -> Result<(), String> {
+    ) -> Result<(), RequestError> {
         self.pane(handle)?.close_request = Some(Box::new(message));
         Ok(())
     }
@@ -397,7 +463,7 @@ impl<'a, M: Send + 'static> InputWindows<'a, M> {
             InputWindowEvent<M>,
             &mut InputView<'a>,
             &WindowHandle<M>,
-        ) -> Result<WindowAction, String>
+        ) -> Result<WindowAction, Error>
         + 'a,
     ) -> WindowHandle<M> {
         let input = DesktopInput::new(view, clear);
@@ -452,9 +518,9 @@ impl<'a, M: Send + 'static> InputWindows<'a, M> {
         });
         handle
     }
-    pub fn run(mut self) -> Result<(), RenderError> {
+    pub fn run(mut self) -> Result<(), Error> {
         if self.app.panes.is_empty() {
-            return Err("add at least one window before running".into());
+            return Err(SetupError::NoWindows.into());
         }
         #[cfg(target_os = "linux")]
         let _portal = if self
@@ -475,8 +541,10 @@ impl<'a, M: Send + 'static> InputWindows<'a, M> {
         } else {
             None
         };
-        self.events.run_app(&mut self.app)?;
-        self.app.error.map_or(Ok(()), Err)
+        self.events
+            .run_app(&mut self.app)
+            .map_err(|e| Error::Fatal(Box::new(e)))?;
+        self.app.error.map_or(Ok(()), |e| Err(Error::Fatal(e)))
     }
 }
 struct Desktop<'a, M: Send + 'static> {
@@ -754,7 +822,11 @@ impl<M: Send + 'static> Desktop<'_, M> {
         match c {
             Command::Pick(dialog, suggested) => {
                 if p.picking {
-                    return Ok(true);
+                    let action = p.notify(InputWindowEvent::FileRejected {
+                        dialog,
+                        reason: RequestError::PickerBusy,
+                    })?;
+                    return p.apply(action);
                 }
                 if let Some(window) = &p.native {
                     p.picking = true;
@@ -769,8 +841,10 @@ impl<M: Send + 'static> Desktop<'_, M> {
                     );
                     Ok(true)
                 } else {
-                    let action =
-                        p.notify(InputWindowEvent::File(FileSelection { dialog, path: None }))?;
+                    let action = p.notify(InputWindowEvent::FileRejected {
+                        dialog,
+                        reason: RequestError::WindowUnavailable,
+                    })?;
                     p.apply(action)
                 }
             }

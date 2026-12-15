@@ -13,8 +13,9 @@ Start with the default `silvan` dependency for a desktop app. Cargo combines fea
 | `animations` | Via canvas | `silvan-core/animations` | Transition timing and easing without the canvas dependencies. Active animations require frames. |
 | `accessibility` | Yes | Core AccessKit tree and actions, plus the native adapter with `desktop` | Keep enabled for assistive technology. A standalone host supplies scale and routes actions. |
 | `system-fonts` | No | `silvan-text/system-fonts` and `fontdb` | Discover installed fallback faces explicitly. Results depend on the machine. Supply a primary font. |
-| `runtime-html` | No | Target-side `silvan-compiler` | Exposes `compile_css`. HTML templates still use the build-time macros. Increases target dependencies. |
-| `hot-reload` | No | `runtime-html` and optional desktop integration | Poll a stylesheet with `StylesheetFile` or watch via `App` on desktop. Includes the runtime compiler. |
+| `runtime-css` | No | Target-side `silvan-compiler` | Exposes `compile_css`. HTML templates still use the build-time macros. Increases target dependencies. |
+| `runtime-html` | No | Alias for `runtime-css` | Compatibility for existing manifests. |
+| `hot-reload` | No | `runtime-css` and optional desktop integration | Poll a stylesheet with `StylesheetFile` or watch via `App` on desktop. Includes the runtime compiler. |
 | `headless` | No | `silvan-wgpu/headless` and `OffscreenRenderer` | Render to pixels without a window. Requires a GPU adapter or software driver. Readback synchronizes with the GPU. |
 | `devtools` | No | Core counters and optional desktop presentation diagnostics | Inspect work per frame. Enable during measurement when counters are needed. |
 
@@ -28,9 +29,7 @@ Both text providers consume the same positioned glyphs. Without either, leave te
 
 ## Window handlers across feature sets
 
-With desktop defaults, `InputWindowEvent` has five variants. Enabling `hot-reload` also compiles in `StylesheetReloaded` and `StylesheetError(String)` so a window can react to stylesheet saves. Another dependency on the same version of Silvan can enable this feature for the whole application. A previously exhaustive five-arm match then fails to compile, even if this window never watches a file.
-
-Match the events your window owns and return `Keep` for the rest. This handler works in both builds. An application that explicitly enables `hot-reload` can handle the two stylesheet events before the fallback arm.
+All desktop builds expose the same non-exhaustive `InputWindowEvent`. Only the hot-reload integration starts a stylesheet watcher. Match what your window handles and include a fallback for future events. The same handler below builds with defaults, direct reload and reload enabled by another dependency. See the [0.5 migration guide](v0.5.0.md) for typed errors, listener removal and startup behavior.
 
 ```rust
 use silvan::prelude::*;
@@ -44,6 +43,14 @@ pub fn open_status(windows: &mut silvan::Windows<'_, String>) -> silvan::Result<
         move |event, _, _| match event {
             InputWindowEvent::Message(text) => {
                 status.set(text);
+                Ok(WindowAction::Refresh)
+            }
+            InputWindowEvent::StylesheetError(error) => {
+                status.set(error.to_string());
+                Ok(WindowAction::Refresh)
+            }
+            InputWindowEvent::StylesheetReloaded => {
+                status.set("Styles updated".to_owned());
                 Ok(WindowAction::Refresh)
             }
             _ => Ok(WindowAction::Keep),

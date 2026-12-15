@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 const PAPER: Color = Color([249, 247, 242, 255]);
 const SIZE: [u32; 2] = [940, 658];
 
-fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+fn main() -> silvan::Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     let (once, smoke) = match args.as_slice() {
         [] => (false, false),

@@ -1,28 +1,6 @@
+use crate::DuplicateKey;
 use std::collections::{HashMap, hash_map::Entry};
-use std::{fmt, hash::Hash};
-
-/// The first conflict found by [`validate_keys`], in iteration order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DuplicateKey<K> {
-    /// The key at its first occurrence.
-    pub key: K,
-    /// Zero-based position of the original key.
-    pub first_index: usize,
-    /// Zero-based position of the first repeated key.
-    pub duplicate_index: usize,
-}
-
-impl<K: fmt::Debug> fmt::Display for DuplicateKey<K> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "duplicate key {:?} at indices {} and {}",
-            self.key, self.first_index, self.duplicate_index
-        )
-    }
-}
-
-impl<K: fmt::Debug> std::error::Error for DuplicateKey<K> {}
+use std::hash::Hash;
 
 /// Check a proposed collection of keys before publishing it to a keyed loop.
 ///

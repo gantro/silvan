@@ -7,10 +7,13 @@ use slotmap::DefaultKey;
 use std::sync::Arc;
 pub mod canvas;
 pub mod css;
+pub mod error;
+mod events;
+pub use events::EventName;
 pub mod profile;
 pub mod template;
 #[doc(hidden)]
-pub use kurbo::{PathEl, Point};
+pub use kurbo::{BezPath, PathEl, Point};
 mod text;
 pub use text::{
     FaceId, FillRule, GlyphBitmap, GlyphRun, IconLayer, Outline, PositionedGlyph, TextRenderMode,

@@ -9,7 +9,7 @@ Build native desktop interfaces in Rust with HTML templates, CSS and reactive st
 Add Silvan to the `[dependencies]` section of a Rust binary project.
 
 ```toml
-silvan = "0.4.1"
+silvan = "0.5.0"
 ```
 
 ## Try a binding
@@ -71,7 +71,7 @@ Click **Add one** or press Tab and Enter. The handler updates the signal, and th
 | Document and layout tests | Disable defaults and enable `macros` for compiled templates and styles. |
 | Offscreen text and graphics | Disable defaults and enable `headless`, `macros` and `raster-text`. Add `canvas` for paths and embedded WGPU surfaces. A GPU or software adapter is required. |
 | Installed font fallback | Add `system-fonts` and call `FontRegistry::discover_system_fonts`. |
-| Runtime styles | Add `runtime-html` for `compile_css` or `hot-reload` to watch stylesheet changes. Templates still compile at build time. |
+| Runtime styles | Add `runtime-css` for `compile_css` or `hot-reload` to watch stylesheet changes. Templates still compile at build time. |
 | Frame diagnostics | Add `devtools` to inspect work per frame. |
 
 Silvan implements a desktop subset of HTML and CSS, including block, flex and grid layouts. Use Rust handlers for behavior. Native controls support keyboard focus, IME input and accessibility. Password fields mask displayed and accessible text, while application callbacks can read the underlying value.

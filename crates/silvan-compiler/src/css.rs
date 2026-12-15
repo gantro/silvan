@@ -6,8 +6,7 @@ use selectors::{
     parser::{self, Component, ParseRelative, SelectorList, SelectorParseErrorKind},
 };
 use silvan_schema::css::{
-    Media, Property, PseudoElement, Rule, Selector, State, Stylesheet, Test, diagnostic,
-    parse_declarations,
+    Media, Property, PseudoElement, Rule, Selector, State, Stylesheet, Test, parse_declarations,
 };
 use std::{
     fmt,
@@ -313,7 +312,7 @@ fn rules<'i>(
     }
     Ok(())
 }
-pub fn compile_css(source: &str) -> Result<Stylesheet, String> {
+pub fn compile_css(source: &str) -> Result<Stylesheet, silvan_schema::error::CssDiagnostic> {
     silvan_schema::profile::Counter::StylesheetsCompiled.add(1);
     let mut sheet = Stylesheet::default();
     rules(
@@ -321,7 +320,11 @@ pub fn compile_css(source: &str) -> Result<Stylesheet, String> {
         &[],
         &mut sheet.rules,
     )
-    .map_err(diagnostic)?;
+    .map_err(|error| silvan_schema::error::CssDiagnostic {
+        line: error.location.line + 1,
+        column: error.location.column,
+        message: error.kind.to_string(),
+    })?;
     Ok(sheet)
 }
 
@@ -354,7 +357,7 @@ mod tests {
             "p {grid-template-columns:1fr -2fr}",
         ] {
             let error = compile_css(&format!("/* heading */\n{css}")).unwrap_err();
-            assert!(error.starts_with("2:"), "{css}: {error}");
+            assert_eq!(error.line, 2, "{css}: {error}");
         }
     }
     #[test]

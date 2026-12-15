@@ -71,34 +71,6 @@ fn attribute_name<'a>(
     Ok(name)
 }
 
-fn supported_event(key: &str) -> bool {
-    matches!(
-        key,
-        "on:click"
-            | "on:input"
-            | "on:beforeinput"
-            | "on:change"
-            | "on:focus"
-            | "on:blur"
-            | "on:keydown"
-            | "on:keyup"
-            | "on:pointerdown"
-            | "on:pointerup"
-            | "on:pointermove"
-            | "on:pointercancel"
-            | "on:wheel"
-            | "on:auxdown"
-            | "on:auxmove"
-            | "on:auxup"
-            | "on:auxcancel"
-            | "on:cancel"
-            | "on:close"
-            | "on:compositionstart"
-            | "on:compositionupdate"
-            | "on:compositionend"
-    )
-}
-
 impl Parse for Html {
     fn parse(input: ParseStream) -> Result<Self> {
         let mut builder = Builder::default();
@@ -187,7 +159,10 @@ impl Builder {
         key: &str,
         expr: Expr,
     ) -> std::result::Result<(), String> {
-        if !supported_event(key) {
+        if !key
+            .strip_prefix("on:")
+            .is_some_and(silvan_schema::EventName::is_supported)
+        {
             return Err(format!("unsupported event binding `{key}`"));
         }
         if key == "on:click" {
@@ -396,16 +371,29 @@ mod tests {
     }
 
     #[test]
-    fn wheel_bindings_share_the_event_slot_and_locate_misspellings() {
+    fn template_forms_accept_the_entire_runtime_vocabulary_and_locate_misspellings() {
+        use silvan_schema::EventName;
         let bindings = [("handler".into(), syn::parse_quote!(handler))].into();
-        for html in [
-            syn::parse_str::<Html>("<canvas on:wheel={handler}/>").unwrap(),
-            compile_html_file(r#"<canvas on-wheel="{handler}"/>"#, &bindings).unwrap(),
-        ] {
-            let SlotKind::Event(i) = html.slots[0].kind else {
-                panic!()
-            };
-            assert_eq!(html.strings[i], "wheel");
+        for name in EventName::BUILT_INS
+            .iter()
+            .copied()
+            .chain(EventName::custom("custom-save"))
+        {
+            let event = name.as_str();
+            for html in [
+                syn::parse_str::<Html>(&format!("<canvas on:{event}={{handler}}/>")).unwrap(),
+                compile_html_file(&format!(r#"<canvas on-{event}="{{handler}}"/>"#), &bindings)
+                    .unwrap(),
+            ] {
+                if name == EventName::CLICK {
+                    assert_eq!(html.slots[0].kind, SlotKind::Click);
+                } else {
+                    let SlotKind::Event(i) = html.slots[0].kind else {
+                        panic!("{event}")
+                    };
+                    assert_eq!(html.strings[i], event);
+                }
+            }
         }
         let error = compile_html_file("<canvas\n  on-whell=\"{handler}\"/>", &bindings)
             .err()

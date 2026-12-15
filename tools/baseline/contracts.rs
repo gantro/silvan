@@ -57,7 +57,7 @@ fn main() -> silvan::Result<()> {
     let data = signal(vec![1, 2]);
     let read = data.clone();
     let id = doc.mount(html! {<main>for i in read.get() { html!{<p>{i}</p>} }</main>});
-    assert!(doc.listen(id, "typo", false, |_| {}));
+    assert!(!doc.listen(id, "typo", false, |_| {}));
     assert!(doc.listen(id, "click", false, |e| e.prevent_default()));
     assert!(!doc.dispatch(id, "click", EventData::None));
     data.set(vec![2, 1, 2]);
@@ -89,7 +89,7 @@ fn main() -> silvan::Result<()> {
     });
     assert_eq!(list.window().get().rows, 5..7);
     println!(
-        "Counter and Gantt mounted. Reproduced four panics, unchecked listener and writable row range."
+        "Counter and Gantt mounted. Unknown listener rejected. Four panics and writable row range remain for milestone 2."
     );
     Ok(())
 }

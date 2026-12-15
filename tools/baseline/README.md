@@ -5,7 +5,26 @@ This is the milestone 0 record for [Silvan](../../crates/silvan/src/lib.rs) at
 changes to the facade, canvas and window host can be evaluated independently. Only test
 clients, tools and results were added. No published crate or dependency changed.
 
-## Repeat the checks
+## Migration checks on the 0.5 branch
+
+The frozen sources, hashes, metrics and original API snapshot below describe
+0.4.1. To reproduce the original probes, use the milestone 0 checkout at
+`06fd0f3`. On this branch the [migration runner](migrations.py) checks the
+documented source breaks and their replacements. It also checks all public
+inspection types without optional features, a headless registry without canvas,
+and the aliases with canvas. The original unchecked behaviors assigned to
+milestone 2 still have negative tests.
+
+Run `python tools/baseline/migrations.py --check-only` with each supported
+toolchain. Omit `--check-only` for runtime contracts, add `--pixels` for offscreen
+readback and `--desktop` for the native startup, callback error and closed-address
+checks. `python tests/test_workspace.py` covers the guide handler with defaults,
+direct reload and dependency-only reload. See [migration instructions](../../docs/v0.5.0.md).
+Use `python tools/baseline/api.py --output target/candidate-api.json` to record
+the new 21-profile matrix, including the graphics namespace. Comparing the
+new surface directly to the original snapshot intentionally reports differences.
+
+## Repeat the checks on the baseline checkout
 
 Run from the repository root with Python 3.11 or newer and the Rust 1.100.1 toolchain
 used for the snapshot. The reference host uses x86-64 Windows MSVC. Use the same

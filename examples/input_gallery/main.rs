@@ -5,7 +5,7 @@ use silvan::{
 const SIZE: [u32; 2] = [700, 770];
 const PAPER: Color = Color([246, 246, 240, 255]);
 
-fn gallery() -> Result<InputView<'static>, String> {
+fn gallery() -> silvan::Result<InputView<'static>> {
     let level = signal(String::from("3"));
     let level_label = level.clone();
     let name = signal(String::from("North ridge"));
@@ -60,8 +60,9 @@ fn gallery() -> Result<InputView<'static>, String> {
         SIZE.map(|n| n as f32),
         TextRenderMode::Raster,
     )
+    .map_err(Into::into)
 }
-fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+fn main() -> silvan::Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if !args.is_empty() && args != ["--smoke"] && args != ["--once"] {
         return Err("usage: input_gallery [--once | --smoke]".into());

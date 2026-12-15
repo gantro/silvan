@@ -1,5 +1,6 @@
 use crate::events::{DomEvent, EventContext, EventData, Listener, Phase};
 use crate::reactive::{Effect, Queue, Update, untracked};
+use crate::{DispatchOutcome, EventName, ListenerId, ListenerPhase};
 use silvan_schema::{
     NodeId,
     template::{DomTemplate, SlotKind, TemplateKind},
@@ -151,13 +152,18 @@ impl View {
     /// Opt a single input into checked commits. The controller supplies its
     /// type, value, constraints and invalid state. Use the template for labels,
     /// styles, event handlers and attributes such as `readonly`.
-    pub fn with_validation(mut self, field: &crate::ValidatedInput) -> Result<Self, &'static str> {
+    pub fn with_validation(
+        mut self,
+        field: &crate::ValidatedInput,
+    ) -> Result<Self, crate::ValidationError> {
         let template = self.template;
         if self.validation.is_some()
             || template.nodes.len() != 1
             || !matches!(template.nodes[0].kind, TemplateKind::Element(i) if template.strings[i] == "input")
         {
-            return Err("validation requires one unbound input root");
+            return Err(crate::ValidationError::Attachment(
+                "validation requires one unbound input root",
+            ));
         }
         let reserved = |i: usize| {
             matches!(
@@ -171,9 +177,9 @@ impl View {
                 .iter()
                 .any(|slot| matches!(slot.kind, SlotKind::Attribute(i) if reserved(i)))
         {
-            return Err(
+            return Err(crate::ValidationError::Attachment(
                 "the validated input supplies type, value, min, max, step and invalid state",
-            );
+            ));
         }
         self.validation = Some(field.clone());
         Ok(self)
@@ -242,6 +248,7 @@ pub struct Document {
     pub(crate) canvases: HashMap<NodeId, CanvasBinding>,
     handlers: HashMap<NodeId, Handler>,
     listeners: HashMap<NodeId, Vec<Listener>>,
+    next_listener: u64,
     pub(crate) custom: HashMap<NodeId, Rc<dyn crate::CustomElement>>,
     pub(crate) tables: HashMap<NodeId, crate::VirtualTable>,
     pub(crate) validation: HashMap<NodeId, crate::ValidatedInput>,
@@ -273,6 +280,7 @@ impl Default for Document {
             canvases: HashMap::new(),
             handlers: HashMap::new(),
             listeners: HashMap::new(),
+            next_listener: 0,
             custom: HashMap::new(),
             tables: HashMap::new(),
             validation: HashMap::new(),
@@ -478,21 +486,69 @@ impl Document {
         self.flush()
     }
 
+    /// Register a built-in or custom event. Unknown names and stale targets return false.
+    /// Use [Self::add_listener] when you need to remove the handler before unmount.
     pub fn listen(
+        &mut self,
+        target: NodeId,
+        kind: impl Into<&'static str>,
+        capture: bool,
+        handler: impl FnMut(&mut DomEvent) + 'static,
+    ) -> bool {
+        self.register(target, kind.into(), capture, handler)
+            .is_some()
+    }
+
+    /// Register on the capture or bubble path. Both phases run on the target.
+    pub fn add_listener(
+        &mut self,
+        target: NodeId,
+        kind: EventName,
+        phase: ListenerPhase,
+        handler: impl FnMut(&mut DomEvent) + 'static,
+    ) -> Option<ListenerId> {
+        self.register(
+            target,
+            kind.as_str(),
+            phase == ListenerPhase::Capture,
+            handler,
+        )
+    }
+
+    fn register(
         &mut self,
         target: NodeId,
         kind: &'static str,
         capture: bool,
         handler: impl FnMut(&mut DomEvent) + 'static,
-    ) -> bool {
-        if self.node(target).is_none() {
-            return false;
+    ) -> Option<ListenerId> {
+        self.node(target)?;
+        if !EventName::is_supported(kind) {
+            return None;
         }
+        let id = ListenerId(target, self.next_listener);
+        self.next_listener = self.next_listener.checked_add(1)?;
         self.listeners.entry(target).or_default().push(Listener {
+            id,
             kind,
             capture,
             handler: Box::new(handler),
         });
+        Some(id)
+    }
+
+    /// Drop exactly one handler. An unmounted or already removed registration is absent.
+    pub fn remove_listener(&mut self, id: ListenerId) -> bool {
+        let Some(listeners) = self.listeners.get_mut(&id.0) else {
+            return false;
+        };
+        let Some(index) = listeners.iter().position(|l| l.id == id) else {
+            return false;
+        };
+        listeners.remove(index);
+        if listeners.is_empty() {
+            self.listeners.remove(&id.0);
+        }
         true
     }
     pub(crate) fn listens_on_path(&self, target: NodeId, kind: &str) -> bool {
@@ -503,8 +559,25 @@ impl Document {
         })
     }
     /// Deliver an event synchronously. Returns whether the target's default action may run.
-    pub fn dispatch(&mut self, target: NodeId, kind: &'static str, data: EventData) -> bool {
-        self.dispatch_at(target, kind, data, EventContext::default())
+    pub fn dispatch(
+        &mut self,
+        target: NodeId,
+        kind: impl Into<&'static str>,
+        data: EventData,
+    ) -> bool {
+        let kind = kind.into();
+        EventName::is_supported(kind)
+            && self.dispatch_at(target, kind, data, EventContext::default())
+    }
+
+    /// A missing or retired target returns None.
+    pub fn dispatch_outcome(
+        &mut self,
+        target: NodeId,
+        kind: EventName,
+        data: EventData,
+    ) -> Option<DispatchOutcome> {
+        self.deliver(target, kind.as_str(), data, EventContext::default())
     }
     pub(crate) fn dispatch_at(
         &mut self,
@@ -513,11 +586,20 @@ impl Document {
         data: EventData,
         context: EventContext,
     ) -> bool {
-        if self.node(target).is_none() {
-            return false;
-        }
+        self.deliver(target, kind, data, context)
+            .is_some_and(|o| !o.default_prevented)
+    }
+
+    fn deliver(
+        &mut self,
+        target: NodeId,
+        kind: &'static str,
+        data: EventData,
+        context: EventContext,
+    ) -> Option<DispatchOutcome> {
+        self.node(target)?;
         if self.listeners.is_empty() && (kind != "click" || self.handlers.is_empty()) {
-            return true;
+            return Some(DispatchOutcome::default());
         }
         let path: Vec<_> =
             std::iter::successors(Some(target), |&id| self.node(id)?.parent()).collect();
@@ -566,7 +648,10 @@ impl Document {
                 });
             }
         }
-        !event.prevented
+        Some(DispatchOutcome {
+            default_prevented: event.prevented,
+            propagation_stopped: event.stopped,
+        })
     }
     pub(crate) fn set_attr(
         &mut self,

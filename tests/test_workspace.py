@@ -51,7 +51,7 @@ class WorkspaceBoundaries(unittest.TestCase):
                            env={**os.environ, "CARGO_TARGET_DIR": str(target)})
 
     def test_downstream_window_handlers(self):
-        # Exercise the guide verbatim. Only a second package requests hot reload.
+        # The exact same handler must also compile when only a sibling enables reload.
         guide = (ROOT / "docs/features.md").read_text(encoding="utf-8")
         handler, = (code for code in re.findall(r"```rust\n(.*?)```", guide, re.S)
                     if "fn open_status(" in code)
@@ -78,9 +78,14 @@ class WorkspaceBoundaries(unittest.TestCase):
                 f'silvan = {{ path = "{silvan}" }}\n', encoding="utf-8")
             (app / "lib.rs").write_text(handler, encoding="utf-8")
             shutil.copyfile(ROOT / "Cargo.lock", app / "Cargo.lock")
-            for args in (["--lib", "--example", "legacy"], ["--locked", "--lib", "--features", "watcher"]):
-                subprocess.run(["cargo", "check", *args], cwd=app, check=True,
-                               env={**os.environ, "CARGO_TARGET_DIR": str(target)})
+            env = {**os.environ, "CARGO_TARGET_DIR": str(target)}
+            for flags in ([], ["--features", "silvan/hot-reload"], ["--features", "watcher"]):
+                subprocess.run(["cargo", "check", "--lib", *flags], cwd=app, check=True, env=env)
+                legacy = subprocess.run(["cargo", "check", "--example", "legacy", *flags],
+                                        cwd=app, text=True, capture_output=True, env=env)
+                self.assertNotEqual(legacy.returncode, 0)
+                self.assertIn("E0004", legacy.stderr)
+                self.assertIn("non-exhaustive", legacy.stderr)
 
     def test_default_compiler_is_host_only(self):
         host_and_target = packages("silvan", include_macros=True)
@@ -121,7 +126,7 @@ class WorkspaceBoundaries(unittest.TestCase):
                 self.assertTrue(target.isdisjoint({"rfd", "winit", "silvan-winit", "silvan-compiler"}))
 
     def test_runtime_loading_opts_in_to_compiler_without_windows(self):
-        for feature in ("runtime-html", "hot-reload"):
+        for feature in ("runtime-css", "runtime-html", "hot-reload"):
             with self.subTest(feature=feature):
                 target = packages("silvan", "--no-default-features", "--features", feature)
                 self.assertIn("silvan-compiler", target)

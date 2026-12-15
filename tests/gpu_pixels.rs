@@ -32,6 +32,14 @@ fn offscreen_matches_paint_order_clips_and_image_texels()
         ],
     };
     let mut gpu = OffscreenRenderer::new(&scene)?;
+    assert!(matches!(
+        gpu.set_scene_at_scale(&scene, 0.),
+        Err(silvan::Error::Render(_))
+    ));
+    assert!(matches!(
+        gpu.render(0, 9, 1.),
+        Err(silvan::Error::Render(_))
+    ));
     if let Ok(expected) = std::env::var("WGPU_BACKEND")
         && matches!(expected.as_str(), "dx12" | "vulkan" | "metal" | "gl")
     {

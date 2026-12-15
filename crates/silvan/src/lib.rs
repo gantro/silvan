@@ -41,7 +41,12 @@ mod keys;
 pub use app::App;
 #[cfg(feature = "desktop")]
 pub use app::Windows;
-pub use keys::{DuplicateKey, validate_keys};
+pub use keys::validate_keys;
+pub use silvan_core::{DispatchOutcome, EventName, ListenerId, ListenerPhase, Redraw};
+pub use silvan_schema::error::{
+    BoxError, CollectionError, CssDiagnostic, DuplicateKey, Error, RequestError, SetupError,
+    StylesheetError, ValidationError,
+};
 #[cfg(feature = "devtools")]
 pub use silvan_schema::profile::Counter;
 #[cfg(all(feature = "devtools", feature = "desktop"))]
@@ -51,7 +56,7 @@ mod hot_reload;
 #[cfg(feature = "hot-reload")]
 pub use hot_reload::StylesheetFile;
 /// Error result returned by desktop applications.
-pub type Result<T, E = Box<dyn std::error::Error + Send + Sync>> = std::result::Result<T, E>;
+pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 /// Common imports for building a retained application.
 ///
@@ -150,7 +155,7 @@ macro_rules! css { ($source:literal) => { $crate::__private::expand_css!([$crate
 #[macro_export]
 macro_rules! css_file { ($path:literal) => { $crate::__private::expand_css_file!([$crate] $path) }; }
 
-#[cfg(feature = "runtime-html")]
+#[cfg(feature = "runtime-css")]
 pub use silvan_compiler::compile_css;
 pub use silvan_core::{Cascade, ComputedStyle, Interaction, LayoutTree};
 pub use silvan_schema::css::{ColorScheme, State, Stylesheet};
@@ -299,7 +304,30 @@ macro_rules! svg { ($source:literal) => { $crate::__private::expand_svg!([$crate
 #[macro_export]
 macro_rules! svg_file { ($path:literal) => { $crate::__private::expand_svg_file!([$crate] $path) }; }
 
-pub use silvan_schema::FaceId;
+/// Drawing and clipping payloads that occur in display lists in every configuration.
+pub use silvan_schema::canvas::{
+    Affine, CanvasGroup, ClipShape, ColorStop, ExternalTextureId, LinearGradient, Paint,
+};
+pub use silvan_schema::css::{
+    CssColorStop, CssShadow, Declaration, MathOp, Media, OuterShadow, PseudoElement, Rule,
+    Selector, Test,
+};
+pub use silvan_schema::template::{
+    DomTemplate, InlineStyle, SlotKind, TemplateAttribute, TemplateKind, TemplateNode, TemplateSlot,
+};
+pub use silvan_schema::{BackgroundSource, BezPath, EdgeStyle, FaceId, IconLayer, PathEl, Point};
+pub use silvan_text::{
+    editor::{Editor, Motion},
+    paragraph::NumericSpacing,
+};
+/// GPU resources available to offscreen clients without the canvas recorder.
+#[cfg(any(feature = "canvas", feature = "headless", feature = "desktop"))]
+pub mod graphics {
+    pub use silvan_schema::canvas::ExternalTextureId;
+    pub use silvan_wgpu::{ExternalTextures, GpuSurface, RenderError, TextureAlpha, wgpu};
+}
+#[cfg(any(feature = "canvas", feature = "headless", feature = "desktop"))]
+pub use graphics::{ExternalTextures, GpuSurface, RenderError, TextureAlpha};
 pub use silvan_schema::{Color, DisplayList, Image, PaintCommand, Rect};
 pub use silvan_schema::{
     FillRule, GlyphBitmap, GlyphRun, Outline, PositionedGlyph, TextRenderMode,
@@ -307,11 +335,11 @@ pub use silvan_schema::{
 pub use silvan_text::{Font, FontRegistry, FontRequest, FontStyle};
 #[cfg(feature = "canvas")]
 pub mod canvas {
+    pub use crate::graphics::{ExternalTextures, GpuSurface, TextureAlpha, wgpu};
     pub use silvan_core::canvas::*;
     pub use silvan_vector::path::{
         BezPath, Cap, Circle, Join, Point, Shape, Stroke, fill_path, hit_test, stroke_path,
     };
-    pub use silvan_wgpu::{ExternalTextures, GpuSurface, TextureAlpha, wgpu};
 }
 #[cfg(feature = "animations")]
 pub use silvan_core::transition::{Easing, Transition};
@@ -323,7 +351,7 @@ pub use silvan_wgpu::GlyphCacheStats;
 pub use silvan_wgpu::{FrameProfile, InstanceUpload, OffscreenRenderer, ReadbackProfile};
 #[cfg(feature = "desktop")]
 pub use silvan_winit::{
-    FileDialog, FileSelection, FrameLatency, InputWindowEvent, SceneEvent, WindowAction,
+    FileDialog, FileSelection, FrameLatency, InputWindowEvent, SceneEvent, SendError, WindowAction,
     WindowHandle, event, run_input_window, run_input_window_with, run_window,
     run_window_with_scale,
 };

@@ -378,7 +378,13 @@ fn table_validates_dimensions_and_accepts_empty_data() {
     };
     assert!(matches!(
         build(vec![2, 2], vec![40.], 24.),
-        Err("duplicate table record key")
+        Err(silvan::CollectionError::DuplicateKey(
+            silvan::DuplicateKey {
+                key: 2,
+                first_index: 0,
+                duplicate_index: 1
+            }
+        ))
     ));
     assert!(build(vec![], vec![], 24.).is_err());
     assert!(build(vec![], vec![f32::NAN], 24.).is_err());

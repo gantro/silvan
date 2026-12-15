@@ -33,16 +33,16 @@ pub fn virtual_table(
     overscan: usize,
     compare: impl Fn(usize, u64, u64) -> Ordering + 'static,
     cell: impl Fn(u64, usize) -> View + 'static,
-) -> Result<(View, VirtualTable), &'static str> {
+) -> Result<(View, VirtualTable), crate::CollectionError> {
     if columns
         .iter()
         .any(|c| !c.width.is_finite() || c.width <= 0.)
     {
-        return Err("table track widths must be finite and positive");
+        return Err(crate::CollectionError::InvalidWidth);
     }
     let width: f32 = columns.iter().map(|c| c.width).sum();
     if !width.is_finite() {
-        return Err("table exceeds layout coordinate range");
+        return Err(crate::CollectionError::ExtentOverflow);
     }
     let column_count = columns.len();
     let table = VirtualTable::new(keys, column_count, row_height, overscan, compare)?;

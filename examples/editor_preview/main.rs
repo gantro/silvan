@@ -96,7 +96,7 @@ fn window_event(
     handle: &WindowHandle<Message>,
     print: &Print,
     observer: &Option<Sender<Notice>>,
-) -> Result<WindowAction, String> {
+) -> silvan::Result<WindowAction> {
     match event {
         InputWindowEvent::Opened => {
             if observer.is_some()
@@ -133,6 +133,7 @@ fn window_event(
         InputWindowEvent::StylesheetError(err) => {
             smoke::notify(observer, Notice::CssError(role, err))
         }
+        _ => {}
     }
     Ok(WindowAction::Keep)
 }
@@ -250,6 +251,10 @@ fn main() -> silvan::Result<()> {
                     }
                     view.close_modal()?;
                     note.resolve(choice)
+                }
+                InputWindowEvent::FileRejected { dialog, reason } => {
+                    eprintln!("Could not start {dialog:?}: {reason}");
+                    note.selected(silvan::FileSelection { dialog, path: None })
                 }
                 InputWindowEvent::File(mut selection) => {
                     if view.modal().is_some() {

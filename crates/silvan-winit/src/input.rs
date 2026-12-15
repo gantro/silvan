@@ -1,6 +1,6 @@
 use crate::{InputWindowEvent, InputWindows, WindowAction};
+use silvan_core::Error;
 use silvan_core::{Color, InputEvent, InputView, Modifiers, Pointer, PointerPhase};
-use silvan_wgpu::RenderError;
 use std::time::{Duration, Instant};
 use winit::{
     dpi::{LogicalPosition, LogicalSize},
@@ -14,7 +14,7 @@ pub fn run_input_window(
     size: [u32; 2],
     view: InputView<'_>,
     clear: Color,
-) -> Result<(), RenderError> {
+) -> Result<(), Error> {
     run_input_window_with(title, size, view, clear, |_| Ok(WindowAction::Keep))
 }
 /// As above, with a callback after each successful presentation (e.g. a smoke test).
@@ -23,8 +23,8 @@ pub fn run_input_window_with<'a>(
     size: [u32; 2],
     view: InputView<'a>,
     clear: Color,
-    presented: impl FnMut(&mut InputView<'a>) -> Result<WindowAction, String> + 'a,
-) -> Result<(), RenderError> {
+    presented: impl FnMut(&mut InputView<'a>) -> Result<WindowAction, Error> + 'a,
+) -> Result<(), Error> {
     run_input_window_with_textures(title, size, view, clear, Default::default(), presented)
 }
 /// Run a retained input window with device-local texture producers and a presentation callback.
@@ -34,8 +34,8 @@ pub fn run_input_window_with_textures<'a>(
     view: InputView<'a>,
     clear: Color,
     textures: silvan_wgpu::ExternalTextures,
-    presented: impl FnMut(&mut InputView<'a>) -> Result<WindowAction, String> + 'a,
-) -> Result<(), RenderError> {
+    presented: impl FnMut(&mut InputView<'a>) -> Result<WindowAction, Error> + 'a,
+) -> Result<(), Error> {
     let mut presented = presented;
     let mut windows = InputWindows::<()>::new()?;
     windows.set_external_textures(textures);

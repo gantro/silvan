@@ -11,7 +11,7 @@ pub struct Gallery {
     pub interaction: Interaction,
 }
 impl Gallery {
-    pub fn new(viewport: [f32; 2]) -> Result<Self, String> {
+    pub fn new(viewport: [f32; 2]) -> silvan::Result<Self> {
         let reversed = signal(false);
         let classes = reversed.clone();
         let label = reversed.clone();

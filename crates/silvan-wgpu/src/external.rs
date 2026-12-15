@@ -36,9 +36,11 @@ impl GpuSurface {
     /// Zero dimensions leave the request unchanged. Device-specific limits
     /// are checked when binding or drawing. A rejected draw can be retried
     /// with a smaller size without replacing the surface or display list.
-    pub fn resize(&self, size: [u32; 2]) -> Result<bool, RenderError> {
+    pub fn resize(&self, size: [u32; 2]) -> Result<bool, silvan_schema::error::Error> {
         if size.contains(&0) {
-            return Err("surface dimensions must be positive".into());
+            return Err(silvan_schema::error::Error::Render(
+                "surface dimensions must be positive".into(),
+            ));
         }
         Ok(self.state.lock().unwrap().size.replace(size) != Some(size))
     }

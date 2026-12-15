@@ -7,7 +7,7 @@ pub fn virtual_list(
     row_height: f32,
     overscan: usize,
     row: impl Fn(usize) -> View + 'static,
-) -> Result<(View, VirtualList), &'static str> {
+) -> Result<(View, VirtualList), crate::CollectionError> {
     let list = VirtualList::new(count, row_height, overscan)?;
     let (top, items, bottom) = (list.window(), list.window(), list.window());
     let view = html! {

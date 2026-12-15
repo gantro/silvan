@@ -167,7 +167,12 @@ fn measure(
                 }
             }
         }
-        if edit != Edit::Resize && applied.recv_timeout(Duration::from_secs(10))? != changed {
+        if edit != Edit::Resize
+            && applied
+                .recv_timeout(Duration::from_secs(10))
+                .map_err(silvan::Error::application)?
+                != changed
+        {
             return Err("the editor applied a different change".into());
         }
         panes = settled(handles, old[0], (edit == Edit::Resize).then_some(width))?;
@@ -221,7 +226,7 @@ fn main() -> silvan::Result<()> {
                 InputWindowEvent::Opened => {
                     let nodes = view.document.subtree(view.root).len();
                     if nodes != 1000 {
-                        return Err(format!("expected 1000 editor nodes, found {nodes}"));
+                        return Err(format!("expected 1000 editor nodes, found {nodes}").into());
                     }
                     println!("meta\teditor_nodes\t{nodes}");
                 }
@@ -286,7 +291,7 @@ fn main() -> silvan::Result<()> {
                     };
                     ack.send(*padding == 8.).map_err(|e| e.to_string())?;
                 }
-                InputWindowEvent::StylesheetError(error) => return Err(error),
+                InputWindowEvent::StylesheetError(error) => return Err(error.into()),
                 _ => {}
             }
             Ok(WindowAction::Keep)

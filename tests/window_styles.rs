@@ -108,7 +108,8 @@ fn edited_css_retains_selection_and_focus_clamps_scroll_and_recovers_from_an_err
         "silvan-css-{}-{}.css",
         std::process::id(),
         std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(silvan::Error::application)?
             .as_nanos()
     ));
     struct Remove(std::path::PathBuf);
@@ -177,10 +178,8 @@ fn edited_css_retains_selection_and_focus_clamps_scroll_and_recovers_from_an_err
     assert_eq!(ink(&view, "field"), Color([0, 0, 255, 255]));
     std::fs::write(&temp, "/* invalid save */\n#field {bad-property: initial}")?;
     let error = live.poll().unwrap().unwrap_err();
-    assert!(
-        error.starts_with(&format!("{}:2:", temp.display())),
-        "{error}"
-    );
+    assert_eq!(error.path(), temp);
+    assert!(matches!(error, silvan::StylesheetError::Compile {source,..} if source.line==2));
     assert!(live.poll().is_none());
     assert_eq!(ink(&view, "field"), Color([0, 0, 255, 255]));
     std::fs::write(&temp, "#long{height:60px} #field{color:green}")?;

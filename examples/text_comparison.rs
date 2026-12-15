@@ -5,7 +5,7 @@ const SIZE: [u32; 2] = [840, 358];
 const INK: Color = Color([28, 49, 47, 255]);
 const MUTED: Color = Color([70, 96, 88, 255]);
 
-fn comparison() -> Result<DisplayList, String> {
+fn comparison() -> silvan::Result<DisplayList> {
     let mut font = Font::from_bytes(
         include_bytes!("../assets/fonts/InterVariable.ttf").to_vec(),
         0,
@@ -69,7 +69,7 @@ fn comparison() -> Result<DisplayList, String> {
     })
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+fn main() -> silvan::Result<()> {
     let scene = comparison()?;
     let mut args = std::env::args_os().skip(1);
     let arg = args.next();
@@ -84,9 +84,11 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         png.set_color(png::ColorType::Rgba);
         png.set_depth(png::BitDepth::Eight);
         png.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
-        let mut writer = png.write_header()?;
-        writer.write_image_data(&pixels)?;
-        writer.finish()?;
+        let mut writer = png.write_header().map_err(silvan::Error::application)?;
+        writer
+            .write_image_data(&pixels)
+            .map_err(silvan::Error::application)?;
+        writer.finish().map_err(silvan::Error::application)?;
         return Ok(());
     }
     #[cfg(feature = "desktop")]

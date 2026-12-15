@@ -127,6 +127,7 @@ struct Field {
 #[derive(Clone)]
 pub struct ValidatedInput(Rc<Field>);
 
+use crate::ValidationError;
 impl ValidatedInput {
     /// A finite number on a positive step grid starting at `min`, or zero
     /// without a minimum. Both bounds are inclusive. The initial value must fit.
@@ -135,27 +136,37 @@ impl ValidatedInput {
         min: Option<f64>,
         max: Option<f64>,
         step: f64,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, ValidationError> {
         if min.is_some_and(|n| !n.is_finite())
             || max.is_some_and(|n| !n.is_finite())
             || min.zip(max).is_some_and(|(a, b)| a > b)
         {
-            return Err("Numeric bounds must be finite and ordered.".into());
+            return Err(ValidationError::Configuration(
+                "Numeric bounds must be finite and ordered.".into(),
+            ));
         }
         if !step.is_finite() || step <= 0. {
-            return Err("The step must be finite and positive.".into());
+            return Err(ValidationError::Configuration(
+                "The step must be finite and positive.".into(),
+            ));
         }
         Self::new(Rules::Number(Number { min, max, step }), value.to_string())
     }
 
     /// A Gregorian date in `YYYY-MM-DD` form, years 0001 through 9999.
     /// The initial date and any inclusive bounds must be real dates.
-    pub fn date(value: &str, min: Option<&str>, max: Option<&str>) -> Result<Self, String> {
+    pub fn date(
+        value: &str,
+        min: Option<&str>,
+        max: Option<&str>,
+    ) -> Result<Self, ValidationError> {
         for bound in min.into_iter().chain(max) {
-            calendar_date(bound)?;
+            calendar_date(bound).map_err(ValidationError::Configuration)?;
         }
         if min.zip(max).is_some_and(|(a, b)| a > b) {
-            return Err("The minimum date must precede or equal the maximum.".into());
+            return Err(ValidationError::Configuration(
+                "The minimum date must precede or equal the maximum.".into(),
+            ));
         }
         Self::new(
             Rules::Date {
@@ -166,8 +177,8 @@ impl ValidatedInput {
         )
     }
 
-    fn new(rules: Rules, value: String) -> Result<Self, String> {
-        rules.check(&value)?;
+    fn new(rules: Rules, value: String) -> Result<Self, ValidationError> {
+        rules.check(&value).map_err(ValidationError::Value)?;
         Ok(Self(Rc::new(Field {
             rules,
             draft: signal(value.clone()),
@@ -199,8 +210,8 @@ impl ValidatedInput {
 
     /// Replace the draft and committed value together, without emitting input
     /// events. A rejected value leaves both and any visible error unchanged.
-    pub fn set_value(&self, value: &str) -> Result<(), String> {
-        self.0.rules.check(value)?;
+    pub fn set_value(&self, value: &str) -> Result<(), ValidationError> {
+        self.0.rules.check(value).map_err(ValidationError::Value)?;
         self.0.value.set(value.to_owned());
         self.edit(value.to_owned());
         Ok(())
@@ -209,11 +220,11 @@ impl ValidatedInput {
     /// Validate the draft for an application action such as Apply. Enter and
     /// focus loss do this automatically. A failed commit keeps the draft
     /// editable and leaves the previous value untouched.
-    pub fn commit(&self) -> Result<String, String> {
+    pub fn commit(&self) -> Result<String, ValidationError> {
         let draft = self.draft();
         if let Err(message) = self.0.rules.check(&draft) {
             self.0.error.set(Some(message.clone()));
-            return Err(message);
+            return Err(ValidationError::Value(message));
         }
         self.0.error.set(None);
         if draft != self.value() {

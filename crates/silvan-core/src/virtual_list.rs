@@ -17,9 +17,16 @@ pub struct VirtualList {
 }
 
 impl VirtualList {
-    pub fn new(count: usize, row_height: f32, overscan: usize) -> Result<Self, &'static str> {
-        if !row_height.is_finite() || row_height <= 0. || !(count as f32 * row_height).is_finite() {
-            return Err("virtual rows require a positive finite height and finite total extent");
+    pub fn new(
+        count: usize,
+        row_height: f32,
+        overscan: usize,
+    ) -> Result<Self, crate::CollectionError> {
+        if !row_height.is_finite() || row_height <= 0. {
+            return Err(crate::CollectionError::InvalidHeight);
+        }
+        if !(count as f32 * row_height).is_finite() {
+            return Err(crate::CollectionError::ExtentOverflow);
         }
         Ok(Self {
             count: Cell::new(count),
@@ -35,9 +42,9 @@ impl VirtualList {
     pub fn window(&self) -> Signal<RowWindow> {
         self.window.clone()
     }
-    pub(crate) fn set_count(&self, count: usize) -> Result<(), &'static str> {
+    pub(crate) fn set_count(&self, count: usize) -> Result<(), crate::CollectionError> {
         if !(count as f32 * self.row_height).is_finite() {
-            return Err("list exceeds layout coordinate range");
+            return Err(crate::CollectionError::ExtentOverflow);
         }
         self.count.set(count);
         Ok(())
