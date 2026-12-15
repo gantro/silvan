@@ -1,0 +1,119 @@
+{
+  "utc": "2026-12-15T02:56:04.751674+00:00",
+  "revision": "97cf1a31cccaca1f94378454a4c304c228d63072",
+  "host": "Windows 11 26300 Ryzen 5 5600X WSLg 1.0.79",
+  "os": "Ubuntu 26.04.1 LTS",
+  "kernel": "6.18.58.1-microsoft-standard-WSL2",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25) x86_64-unknown-linux-gnu",
+  "profile": "dev debug=0",
+  "driver": [
+    "libgl1-mesa-dri:amd64\t26.0.8-1ubuntu0.3",
+    "mesa-vulkan-drivers:amd64\t26.0.8-1ubuntu0.3"
+  ],
+  "compositor": "labwc 0.9.3 (+xwayland +nls +rsvg +libsfdo)",
+  "renderer": "headless pixman",
+  "features": "default + hot-reload",
+  "requested_sizes_css_px": {
+    "editor": [
+      420,
+      530
+    ],
+    "preview": [
+      470,
+      460
+    ]
+  },
+  "workload": "desktop_probe and editor_preview --smoke, new process per trial",
+  "cache": "fresh app state, OS and driver caches uncontrolled",
+  "trials": [
+    {
+      "display": "labwc",
+      "backend": "vulkan",
+      "test": "surface",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "surface=1 backend=Vulkan adapter=llvmpipe (LLVM 21.1.8, 256 bits) scale=1 refresh_mhz=None",
+        "surface=2 backend=Vulkan adapter=llvmpipe (LLVM 21.1.8, 256 bits) scale=1 refresh_mhz=None",
+        "windows=2 producer_devices=1 idle_submissions=0 presentations=[4, 2]"
+      ]
+    },
+    {
+      "display": "labwc",
+      "backend": "vulkan",
+      "test": "editor-first",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "closed Editor first; surviving Preview accepted input and presented; idle preview frames 0; shared texture generations 2",
+        "/tmp/silvan-editor-455-1797303366282774719.css:2:9: unsupported property unknown"
+      ]
+    },
+    {
+      "display": "labwc",
+      "backend": "vulkan",
+      "test": "preview-first",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "closed Preview first; surviving Editor accepted input and presented; idle preview frames 0; shared texture generations 2",
+        "/tmp/silvan-editor-533-1797303368670444507.css:2:9: unsupported property unknown"
+      ]
+    },
+    {
+      "display": "labwc",
+      "backend": "gl",
+      "test": "surface",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "surface=1 backend=Gl adapter=llvmpipe (LLVM 21.1.8, 256 bits) scale=1 refresh_mhz=None",
+        "surface=2 backend=Gl adapter=llvmpipe (LLVM 21.1.8, 256 bits) scale=1 refresh_mhz=None",
+        "windows=2 producer_devices=1 idle_submissions=0 presentations=[3, 2]",
+        "libEGL warning: failed to get driver name for fd -1",
+        "libEGL warning: MESA-LOADER: failed to retrieve device information",
+        "libEGL warning: failed to get driver name for fd -1",
+        "MESA: error: ZINK: failed to choose pdev",
+        "libEGL warning: egl: failed to create dri2 screen"
+      ]
+    },
+    {
+      "display": "labwc",
+      "backend": "gl",
+      "test": "editor-first",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "libEGL warning: MESA-LOADER: failed to retrieve device information",
+        "libEGL warning: failed to get driver name for fd -1",
+        "MESA: error: ZINK: failed to choose pdev",
+        "libEGL warning: egl: failed to create dri2 screen",
+        "/tmp/silvan-editor-635-1797303372065106252.css:2:9: unsupported property unknown",
+        "libEGL warning: failed to get driver name for fd -1",
+        "libEGL warning: MESA-LOADER: failed to retrieve device information",
+        "libEGL warning: failed to get driver name for fd -1",
+        "MESA: error: ZINK: failed to choose pdev",
+        "libEGL warning: egl: failed to create dri2 screen"
+      ]
+    },
+    {
+      "display": "labwc",
+      "backend": "gl",
+      "test": "preview-first",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "libEGL warning: MESA-LOADER: failed to retrieve device information",
+        "libEGL warning: failed to get driver name for fd -1",
+        "MESA: error: ZINK: failed to choose pdev",
+        "libEGL warning: egl: failed to create dri2 screen",
+        "/tmp/silvan-editor-703-1797303374396100477.css:2:9: unsupported property unknown",
+        "libEGL warning: failed to get driver name for fd -1",
+        "libEGL warning: MESA-LOADER: failed to retrieve device information",
+        "libEGL warning: failed to get driver name for fd -1",
+        "MESA: error: ZINK: failed to choose pdev",
+        "libEGL warning: egl: failed to create dri2 screen"
+      ]
+    }
+  ]
+}
