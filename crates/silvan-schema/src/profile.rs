@@ -39,3 +39,42 @@ impl Counter {
         COUNTERS[self as usize].load(Ordering::Relaxed)
     }
 }
+
+/// Internal renderer probes, kept separate from the facade's work counters.
+#[doc(hidden)]
+#[derive(Clone, Copy)]
+pub enum RenderMetric {
+    AdapterNs,
+    DeviceNs,
+    PipelineNs,
+    Commands,
+    ComparedBytes,
+}
+#[cfg(feature = "devtools")]
+static RENDER: [AtomicU64; RenderMetric::ComparedBytes as usize + 1] =
+    [const { AtomicU64::new(0) }; RenderMetric::ComparedBytes as usize + 1];
+
+impl RenderMetric {
+    #[inline(always)]
+    pub fn add(self, amount: u64) {
+        #[cfg(feature = "devtools")]
+        RENDER[self as usize].fetch_add(amount, Ordering::Relaxed);
+        #[cfg(not(feature = "devtools"))]
+        let _ = amount;
+    }
+
+    #[cfg(feature = "devtools")]
+    pub fn read(self) -> u64 {
+        RENDER[self as usize].load(Ordering::Relaxed)
+    }
+
+    #[inline(always)]
+    pub fn measure<T>(self, f: impl FnOnce() -> T) -> T {
+        #[cfg(feature = "devtools")]
+        let start = std::time::Instant::now();
+        let result = f();
+        #[cfg(feature = "devtools")]
+        self.add(start.elapsed().as_nanos() as u64);
+        result
+    }
+}

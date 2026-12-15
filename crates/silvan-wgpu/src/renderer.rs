@@ -298,7 +298,7 @@ impl Renderer {
         textures: &ExternalTextures,
         profiling: bool,
     ) -> Result<Self, RenderError> {
-        let (device, queue) =
+        let (device, queue) = silvan_schema::profile::RenderMetric::DeviceNs.measure(|| {
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
                 label: Some("Silvan renderer"),
                 required_features: if profiling {
@@ -311,7 +311,8 @@ impl Renderer {
                 required_limits:
                     wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
                 ..Default::default()
-            }))?;
+            }))
+        })?;
         let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
         #[cfg(feature = "slug")]
         let source = concat!(include_str!("quad.wgsl"), include_str!("slug.wgsl"));
@@ -366,8 +367,10 @@ impl Renderer {
             ],
             immediate_size: 0,
         });
-        let make_pipeline =
-            |vertex, fragment| quad_pipeline(&device, &layout, &shader, format, vertex, fragment);
+        let make_pipeline = |vertex, fragment| {
+            silvan_schema::profile::RenderMetric::PipelineNs
+                .measure(|| quad_pipeline(&device, &layout, &shader, format, vertex, fragment))
+        };
         let pipeline = make_pipeline("vertex", "fragment");
         let premultiplied = make_pipeline("vertex", "premultiplied_fragment");
         let full_layer = make_pipeline("layer_vertex", "fragment");

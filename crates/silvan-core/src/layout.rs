@@ -93,7 +93,12 @@ pub(crate) struct AnchoredPopup {
     pub anchor: NodeId,
     pub panel: NodeId,
 }
-#[derive(PartialEq)]
+#[derive(Default)]
+struct StylePass {
+    visited: HashSet<NodeId>,
+    retained_rows: HashSet<NodeId>,
+}
+#[derive(Clone, Copy, PartialEq)]
 struct StyleInputs {
     root: NodeId,
     revision: u64,
@@ -617,6 +622,16 @@ impl<'a> LayoutTree<'a> {
             modal: self.modal,
             popup: self.popup,
         };
+        // A standalone canvas has no projected children or text. Its
+        // recording can change on every pan without changing its box.
+        #[cfg(feature = "canvas")]
+        if let Some(binding) = doc.canvases.get(&root)
+            && self.style_inputs.as_ref() == Some(&inputs)
+            && !self.timeline.active()
+        {
+            self.drawings.insert(root, binding.drawing.clone());
+            return Ok(false);
+        }
         // Reuse the cascade for text and drawing edits. Always project the
         // current paragraphs, reconcile scrollbars and advance transitions.
         let cacheable = self.update_styles(doc, &inputs)?;
@@ -693,9 +708,12 @@ impl<'a> LayoutTree<'a> {
         self.project_fixed = !self.fixed_keys.is_empty();
         self.fixed_keys.clear();
         self.fixed_children.clear();
-        let mut live = HashSet::with_capacity(self.nodes.len());
-        self.sync(doc, root, None, &ComputedStyle::default(), env, &mut live)?;
-        self.retain_nodes(|id| live.contains(&id));
+        let mut pass = StylePass {
+            visited: HashSet::with_capacity(self.nodes.len()),
+            ..Default::default()
+        };
+        self.sync(doc, root, None, &ComputedStyle::default(), env, &mut pass)?;
+        self.retain_nodes(|id| pass.visited.contains(&id));
         Ok(())
     }
 
@@ -726,7 +744,7 @@ impl<'a> LayoutTree<'a> {
         parent: Option<NodeId>,
         inherited: &ComputedStyle,
         mut env: StyleEnv,
-        live: &mut HashSet<NodeId>,
+        pass: &mut StylePass,
     ) -> Result<(), String> {
         let dom = doc.node(id).unwrap();
         // Rust bindings become available only at mount or refresh. Validate
@@ -743,7 +761,7 @@ impl<'a> LayoutTree<'a> {
         } else {
             None
         };
-        live.insert(id);
+        pass.visited.insert(id);
         let node = self.nodes.entry(id).or_insert_with(|| BoxNode {
             key: self.tree.new_leaf(tf::Style::default()).unwrap(),
             placements: 0..0,
@@ -959,7 +977,9 @@ impl<'a> LayoutTree<'a> {
             env.selected = doc.selected_option(id);
         }
         for child in &children {
-            self.sync(doc, *child, Some(id), &style, env, live)?;
+            if !pass.retained_rows.contains(child) {
+                self.sync(doc, *child, Some(id), &style, env, pass)?;
+            }
         }
         let escapes = children.iter().any(|child| self.nodes[child].escapes);
         if (escapes || self.fixed_children.contains_key(&key))

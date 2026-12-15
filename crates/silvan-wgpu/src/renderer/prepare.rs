@@ -517,6 +517,7 @@ impl Renderer {
         plan: &mut Plan,
     ) -> Result<(), RenderError> {
         let mut clips = vec![];
+        silvan_schema::profile::RenderMetric::Commands.add(commands.len() as u64);
         for command in commands {
             match command {
                 PaintCommand::Group(group, children) => match group {

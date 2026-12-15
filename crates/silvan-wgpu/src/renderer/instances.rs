@@ -15,6 +15,8 @@ fn update_instances(
     mut write: impl FnMut(usize, &[Instance]),
 ) {
     let common = mirror.len().min(next.len());
+    // Logical extent compared, independent of a short-circuit or a second pass.
+    silvan_schema::profile::RenderMetric::ComparedBytes.add(bytes(common));
     let mut start = 0;
     if bytemuck::cast_slice::<_, u8>(&mirror[..common])
         == bytemuck::cast_slice::<_, u8>(&next[..common])

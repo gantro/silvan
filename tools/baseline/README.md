@@ -30,6 +30,12 @@ Use `python tools/baseline/api.py --output target/candidate-api.json` to record
 the new 21-profile matrix, including the graphics namespace. Comparing the
 new surface directly to the original snapshot intentionally reports differences.
 
+## Optimization
+
+See the [milestone 7 comparison and reproduction instructions](optimization.md) for
+the original replay, the pre-optimization build and the candidate. The frozen
+results below remain the reference for the proposed targets.
+
 ## Accessible controls
 
 Run these checks from the workspace root. The two PowerShell checks need an

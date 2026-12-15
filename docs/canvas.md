@@ -141,6 +141,13 @@ recorded groups. The view also checks the host's masks, visibility, stacking and
 modal state. `finish()` and `draw()` carry paint only. For a single path use
 `hit_test` or `hit_test_with_tolerance`.
 
+For dense scenes, retain the interactive layer across pans. The first
+zero-tolerance pick builds a bounds index for large recordings. Reusing the
+layer shares that index, even across multiple transformed instances. Nearby
+shapes recorded consecutively make it easier to skip whole ranges. Fully
+overlapping regions and positive tolerances can still require a linear scan.
+The frontmost eligible key always wins.
+
 ### Pointer capture and sampling
 
 Give the drawing an accessible label and `tabindex="0"`. Supply keyboard

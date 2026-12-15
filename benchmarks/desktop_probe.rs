@@ -1,8 +1,15 @@
 //! Exercise two real Winit surfaces, the production frame scheduler and one producer device.
+#[cfg(not(feature = "devtools"))]
 #[path = "suite/heap.rs"]
+mod heap;
+#[cfg(feature = "devtools")]
+#[path = "desktop/heap.rs"]
 mod heap;
 #[path = "../crates/silvan-winit/src/scheduler.rs"]
 mod scheduler;
+#[cfg(feature = "devtools")]
+#[path = "desktop/trace.rs"]
+mod trace;
 use scheduler::{FrameScheduler, Sample, Wake};
 use silvan_core::Color;
 use silvan_wgpu::{
@@ -330,6 +337,10 @@ fn main() -> Result<(), RenderError> {
     let backend = std::env::args()
         .nth(1)
         .ok_or("pass the expected WGPU backend")?;
+    #[cfg(feature = "devtools")]
+    if std::env::args().nth(2).as_deref() == Some("--trace") {
+        return trace::run(backend);
+    }
     let mut probe = Probe {
         backend,
         latency: match std::env::args().nth(2).as_deref() {

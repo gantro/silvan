@@ -168,7 +168,7 @@ pub(super) fn object_rect(s: &ComputedStyle, area: Rect, natural: [f32; 2]) -> R
     };
     Rect::new(area.x + offset[0], area.y + offset[1], w, h)
 }
-fn kurbo_rect(r: Rect) -> kurbo::Rect {
+pub(crate) fn kurbo_rect(r: Rect) -> kurbo::Rect {
     kurbo::Rect::from_origin_size(
         (f64::from(r.x), f64::from(r.y)),
         (f64::from(r.width), f64::from(r.height)),

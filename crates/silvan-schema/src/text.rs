@@ -15,6 +15,7 @@ pub enum FillRule {
 struct PathData {
     layers: Box<[IconLayer]>,
     curves: BezPath,
+    control_box: kurbo::Rect,
     bounds: Rect,
     rule: FillRule,
     bands: Option<&'static [[f32; 4]]>,
@@ -38,6 +39,7 @@ impl Outline {
             return Err("path requires finite coordinates and a positive coordinate box");
         }
         Ok(Self(Arc::new(PathData {
+            control_box: curves.control_box(),
             curves,
             bounds,
             rule,
@@ -54,8 +56,10 @@ impl Outline {
         bands: &'static [[f32; 4]],
     ) -> Self {
         assert!(!bands.is_empty(), "compiled paths require a Slug header");
+        let curves = BezPath::from_vec(elements.to_vec());
         Self(Arc::new(PathData {
-            curves: BezPath::from_vec(elements.to_vec()),
+            control_box: curves.control_box(),
+            curves,
             bounds,
             rule,
             bands: Some(bands),
@@ -66,6 +70,7 @@ impl Outline {
     #[doc(hidden)]
     pub fn from_layers(bounds: Rect, layers: Vec<IconLayer>) -> Self {
         Self(Arc::new(PathData {
+            control_box: kurbo::Rect::ZERO,
             curves: BezPath::new(),
             rule: FillRule::NonZero,
             bounds,
@@ -80,6 +85,11 @@ impl Outline {
     /// Host-encoded Slug geometry, when this outline came from a compiled asset.
     pub fn slug_bands(&self) -> Option<&'static [[f32; 4]]> {
         self.0.bands
+    }
+    /// Conservative double-precision bounds of the curve control points.
+    /// The coordinate box supplied to the constructor may be a different viewport.
+    pub fn control_box(&self) -> kurbo::Rect {
+        self.0.control_box
     }
     pub fn curves(&self) -> &BezPath {
         &self.0.curves

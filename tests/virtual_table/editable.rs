@@ -639,3 +639,51 @@ fn replacement_preserves_a_pinned_selected_key_at_a_fractional_offset() {
     assert_eq!(cell(&v, 3, 0), pinned);
     assert_eq!(v.layout.bounds(pinned).unwrap(), rect);
 }
+
+#[test]
+fn scroll_restyles_simultaneous_edits_and_order_sensitive_siblings() {
+    for adjacent in [false, true] {
+        let changed = silvan::signal(false);
+        let read = changed.clone();
+        let (grid, model) = virtual_table(
+            "Records",
+            (0..1000).collect(),
+            vec![TableColumn::new("Name", 180.)],
+            24.,
+            1,
+            |_, a, b| a.cmp(&b),
+            move |id, _| {
+                let read = read.clone();
+                html! {
+                    <td id={format!("cell-{id}-0")}
+                        class={move || if id == 2 && read.get() { "wide" } else { "normal" }}>
+                        <input id={format!("edit-{id}")}/>
+                    </td>
+                }
+            },
+        )
+        .unwrap();
+        let mut app = app().stylesheet(css!(".wide {padding-left:17px;}"));
+        if adjacent {
+            app = app.stylesheet(css!("tr[data-record='0'] + tr td {padding-left:11px;}"));
+        }
+        let mut v = app.mount(|| grid).unwrap();
+        let gap = |v: &InputView<'_>, k| {
+            v.layout
+                .bounds(v.document.find_id(v.root, &format!("edit-{k}")).unwrap())
+                .unwrap()
+                .x
+                - v.layout.bounds(cell(v, k, 0)).unwrap().x
+        };
+        let original = cell(&v, 2, 0);
+        if adjacent {
+            assert_eq!(gap(&v, 1), 11.);
+        }
+        changed.set(true);
+        scroll(&mut v, [0., 48.]);
+        assert_eq!(model.window().rows.start, 1);
+        assert_eq!(cell(&v, 2, 0), original);
+        assert_eq!(gap(&v, 2), 17.);
+        assert_ne!(gap(&v, 1), 11.);
+    }
+}

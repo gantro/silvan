@@ -740,3 +740,43 @@ fn selected_part_has_an_accessible_text_alternative_and_editable_dimensions() ->
     );
     Ok(())
 }
+
+#[test]
+fn standalone_canvas_reuses_placement_only_until_the_size_or_style_changes() -> silvan::Result<()> {
+    let hidden = signal(false);
+    let style = hidden.clone();
+    let mut v = view::app()?.size(480, 220).mount(|| {
+        html! {
+            <canvas width="480" height="220" style={move || if style.get() {
+                "display:none"
+            } else {
+                "display:block;width:100%;height:100%"
+            }}/>
+        }
+    })?;
+    let key = signal(1);
+    let id = v.root;
+    let read = key.clone();
+    v.document.bind_interactive_canvas(id, 0., move || {
+        let mut c = Canvas::new();
+        c.fill_rect_region(read.get(), Rect::new(0., 0., 480., 220.), INK);
+        c
+    })?;
+    for k in 1..5 {
+        key.set(k);
+        v.try_refresh()?;
+        assert_eq!(v.canvas_hit(id, [360., 110.]), Some(k));
+    }
+    v.handle(InputEvent::Resize([240., 110.]))?;
+    assert_eq!(v.layout.bounds(id).unwrap().width, 240.);
+    assert_eq!(v.canvas_hit(id, [360., 110.]), None);
+    assert_eq!(v.canvas_hit(id, [120., 55.]), Some(4));
+    hidden.set(true);
+    v.try_refresh()?;
+    assert_eq!(v.canvas_hit(id, [120., 55.]), None);
+    hidden.set(false);
+    key.set(5);
+    v.try_refresh()?;
+    assert_eq!(v.canvas_hit(id, [120., 55.]), Some(5));
+    Ok(())
+}

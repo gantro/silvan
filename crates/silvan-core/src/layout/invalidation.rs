@@ -16,7 +16,7 @@ impl LayoutTree<'_> {
                 return Ok(true);
             }
             if self.fixed_keys.is_empty() && !roots.contains(&inputs.root) {
-                let mut visited = HashSet::new();
+                let mut pass = StylePass::default();
                 let mut reproject = false;
                 for id in roots {
                     let node = &self.nodes[&id];
@@ -38,7 +38,15 @@ impl LayoutTree<'_> {
                     {
                         env.rendered = self.nodes[&parent].rendered;
                     }
-                    self.sync(doc, id, Some(parent), &style, env, &mut visited)?;
+                    if structural
+                        && old.env == inputs.env
+                        && !self.cascade.adjacent
+                        && doc.tables.contains_key(&parent)
+                        && doc.node(id).unwrap().tag() == Some("tbody")
+                    {
+                        self.reuse_rows(doc, old.revision, id, &mut pass);
+                    }
+                    self.sync(doc, id, Some(parent), &style, env, &mut pass)?;
                     // A new fixed box or a change in out-of-flow descendants
                     // can alter containing blocks above our chosen root.
                     if !self.fixed_keys.is_empty() || escapes != self.nodes[&id].escapes {
@@ -50,7 +58,7 @@ impl LayoutTree<'_> {
                     if structural {
                         self.retain_nodes(|id| doc.node(id).is_some());
                     }
-                    return Ok(visited.iter().all(|id| {
+                    return Ok(pass.visited.iter().all(|id| {
                         !self.nodes[id].style.depends_on_font_metrics
                             && doc.node(*id).and_then(crate::Node::tag) != Some("select")
                     }));
@@ -62,6 +70,34 @@ impl LayoutTree<'_> {
             !n.style.depends_on_font_metrics
                 && doc.node(id).and_then(crate::Node::tag) != Some("select")
         }))
+    }
+
+    // A keyed fragment changed the body's child list. Keep inherited styles on
+    // surviving rows unless that row (or a descendant) changed in the same batch.
+    // Ancestor edits, adjacent selectors and interaction changes take the full path.
+    fn reuse_rows(&self, doc: &Document, revision: u64, body: NodeId, pass: &mut StylePass) {
+        let Some(edits) = doc.edits_since(revision) else {
+            return;
+        };
+        let mut changed = HashSet::new();
+        for edit in edits {
+            if edit == body {
+                return;
+            }
+            let mut up = Some(edit);
+            while let Some(id) = up {
+                if id == body || !changed.insert(id) {
+                    break;
+                }
+                up = doc.node(id).and_then(crate::Node::parent);
+            }
+        }
+        for &child in &self.nodes[&body].children {
+            if !changed.contains(&child) && doc.node(child).and_then(crate::Node::tag) == Some("tr")
+            {
+                pass.retained_rows.insert(child);
+            }
+        }
     }
 
     // None requests full reconciliation, including stale node removal.

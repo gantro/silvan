@@ -64,7 +64,8 @@ pub fn hit_test(path: &Outline, transform: Affine, point: Point) -> bool {
         return false;
     };
     let local = inverse * point;
-    if !local.is_finite() {
+    let b = path.control_box();
+    if !local.is_finite() || local.x < b.x0 || local.x > b.x1 || local.y < b.y0 || local.y > b.y1 {
         return false;
     }
     let winding = path.curves().winding(local);

@@ -14,6 +14,32 @@ python benchmarks/run.py --long-notes-only --output target/notes.json
 
 The runner records the machine and measurements as JSON. It checks structural and memory limits on all machines. Use `--reference` only on a matching reference system to apply the [timing and size thresholds](budgets.json). Driver and OS caches can stay warm between launches.
 
+## Silvan 0.5.0 optimization checks
+
+On 15 December 2026 the [reference run](results/v0.5.0-windows-dx12.json)
+for `9de28b4885e5+0c82b6f4c60e9f28` passed the existing budgets on Windows 11
+build 26300, Ryzen 5 5600X, GeForce RTX 4060, driver 32.0.16.1088 and DX12.
+Release builds started fresh processes with OS and driver caches left in place.
+The 100,000-row list stayed at 52 nodes and under 2 MiB. The original canvas
+used 32 draws. The dashboard rendered 64 warm frames with 96 surface passes,
+zero restyles, zero new instance buffers and zero glyph or path upload bytes.
+
+For the additional scheduling trace, use a visible desktop with two displays.
+Set `WGPU_BACKEND` to match the first argument.
+
+```sh
+cargo run --release --locked -p silvan-winit --features devtools --example desktop_probe -- dx12 --trace
+```
+
+The [trace](desktop/trace.rs) queues 20 steady movements, 20 bursts of 480
+positions and 20 reverse movements. It moves one window to the other display
+if available, recreates its renderer, checks the sibling stayed idle and
+requires 350 ms without another presentation. Five runs started at 150% scale
+and 60 Hz and moved to 100% at 59 Hz. Median event-to-submit p95 was 16.888 ms
+for steady movement, 16.888 ms for bursts and 16.895 ms for reversal. The
+clock starts on entry to the scheduler and stops just after queue submission.
+Neither hardware input delivery nor physical display latency is included.
+
 ## Accessible controls
 
 On 15 December 2026 the Windows 11 reference desktop (Ryzen 5 5600X,

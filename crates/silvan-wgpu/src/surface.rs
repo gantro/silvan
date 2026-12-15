@@ -80,7 +80,8 @@ impl SurfaceRenderer {
         W: wgpu::DisplayAndWindowHandle + Debug + Send + Sync + 'static,
     {
         let surface = instance.create_surface(window)?;
-        let adapter = renderer::adapter(&instance, Some(&surface))?;
+        let adapter = silvan_schema::profile::RenderMetric::AdapterNs
+            .measure(|| renderer::adapter(&instance, Some(&surface)))?;
         let mut config =
             surface_config(&surface, &adapter).ok_or("adapter cannot present to the window")?;
         config.format = surface
