@@ -212,6 +212,69 @@ These events carry `EventData::Pointer` with `Pointer::Mouse` and share the posi
 
 Use `view.handle_pointer` for all button transitions, motion and cancellation. Existing `handle_mouse_button` and `handle_with_modifiers` calls remain supported. `MouseButton::Primary` follows the existing pointer path. Only the primary button and touch use ordinary pointer activation. The returned boolean requests a frame when the view changes.
 
+## Retained drawings and overlays
+
+Run the [slide plate](../examples/README.md#drafting-and-clipped-export) to
+resize a drawing pane and move its carriage. The inspector reports the plate
+width, guide and carriage positions as text. Its keyboard commands, range
+control and placement button provide alternatives to pointer placement.
+
+Call `Canvas::retain` once per independently changing piece. A `CanvasLayer`
+shares immutable commands, paths, shaped runs and any hit regions across clones.
+Use `draw_layer(transform, &layer)` to place it. Each instance keeps its
+application keys. Record separate keys for independently selectable copies.
+Moving or scaling an instance changes its placement. Editing its geometry
+requires a new recording for that piece. Use `layer(opacity, ...)` for an
+isolated group whose overlap must composite once.
+
+The [drawing code](../examples/drafting/scene.rs) records the base plate,
+dimension marks and dashed centerline once. It shapes the labels with
+`Font::shape` and passes the shared runs to `Canvas::text`. A second retained
+recording moves along the slot. For a camera pan, change the transform supplied
+to each `draw_layer`. Paint the guide last. Repositioning it leaves both
+recordings intact. A renderer can still rebuild instances and look up cached
+glyphs or paths. Raster text may require fresh glyphs at a new effective scale.
+
+The renderer rejects retained groups outside a known clip before looking up
+paths or allocating layer targets. Use an explicit viewport clip on a standalone
+drawing. Bounds are conservative. Screen-space content, shadows and glyph
+overhang can make an extent unknown. Such groups follow normal traversal.
+An enclosing clip can bound the whole subtree. Picking still checks the
+actual clip shapes and visits the visible keys in reverse paint order.
+
+- `screen_space([x, y], |c| ...)` transforms the anchor through the camera,
+  object fit and CSS. Local offsets from that point use unrotated logical
+  window pixels. A 10 × 10 handle therefore covers 15 × 15 physical pixels
+  at 1.5×. Its registered hit region follows the same transform.
+- `hairline(from, to, color)` draws a straight segment one physical pixel wide.
+  Axis-aligned segments snap to pixel centers. A scale change updates the
+  stroke even with the original display list. Use `stroke_path` with
+  `Stroke::with_dashes` for construction lines in model units.
+- `image_region(destination, image, source)?` takes a source in image texels
+  and a local destination. It clips a transformed placement of the same image.
+  Empty or out-of-range sources fail before recording. `image_pattern` repeats
+  a tile from its local origin across the requested area.
+- `RadialGradient::new(center, radius, stops)` produces a clamped circular
+  gradient in local coordinates for shapes and paths. The renderer reuses the
+  same stop textures as linear gradients. A nonuniform transform produces an
+  ellipse. This API does not extend the CSS or SVG parsers.
+
+### Clipped headless output
+
+The [exporter](../examples/drafting/export.rs) omits editor overlays when
+composing the shared drawing, then calls `retain().clipped_scene(crop, clear)?`.
+The crop is in drawing units. Its upper left becomes the output origin.
+The clip keeps the exterior clear even on a larger target. Pass the same
+texture registry to `OffscreenRenderer::with_textures`. For the example's
+360 × 200 crop, `render(720, 400, 2.)` produces a 720 × 400 image.
+
+Readback is tightly packed top-to-bottom RGBA8 with `4 * width` bytes per row.
+RGB is the sRGB encoding of premultiplied linear-light color. Alpha is linear.
+The paper in the example is opaque, so the bytes can go straight to the PNG
+encoder. For transparent output to a straight-alpha consumer, decode RGB to
+linear light first, divide by nonzero alpha, then encode as sRGB again. Set RGB
+to zero for transparent pixels. `Image::from_rgba8` expects straight alpha.
+
 ## Paint and composition
 
 Linear gradients use local endpoints and ordered stops in the range 0–1. They follow the drawing's transform. Stops may coincide to make a hard edge. Colors extend beyond the outer stops and interpolate in premultiplied linear light. The Slug cache shares outlines across colors, gradients, transforms and device scales.
@@ -235,11 +298,40 @@ Record a `GpuSurface::id()` with `Canvas::texture` at a logical rectangle. Silva
 
 For a CAD panel, use automatic sizing and draw the texture across the canvas's logical drawing area. For example, a 100 × 40 drawing displayed at 56 × 32 CSS pixels gets a 112 × 64 target at 2×. Its center still maps to `[50., 20.]` through `event.canvas_position()`. Use the callback's physical extent for pixel-sized details, depth buffers and projection updates. See the [splitter and picking test](../tests/canvas/surfaces.rs) and [dashboard passes](../examples/dashboard/surfaces.rs).
 
-Both registrations support `surface.resize([width, height])?` to request a fixed physical size and `surface.fit_to_canvas()` to resume automatic sizing. Each returns whether the request changed. Clones share requests. The ID and previously recorded drawings stay valid. Zero dimensions return an error immediately from `resize`. A size beyond the device limit returns an error when binding or rendering. Submit a smaller size before retrying.
+Both registrations support `surface.resize([width, height])?` to request a fixed physical size and `surface.fit_to_canvas()` to resume automatic sizing. Each returns whether the request changed. Clones share requests. The ID and previously recorded drawings stay valid. Zero dimensions return an error immediately from `resize`. A size beyond the device limit fails at draw time with `SurfaceSizeError` carrying the ID, requested size and limit. Offscreen, inspect the source of `Error::Render` and render again after a smaller `resize`. A hosted input window receives `InputWindowEvent::SurfaceRejected` and can resize the same handle in its callback. The corrected request wakes the window for a retry.
 
 Automatic sizing rounds each transformed axis length to the nearest physical pixel, with a minimum of one. Multiple instances in a scene share the largest width and height across surviving instances. A partial clip preserves the full rectangle's resolution. A fully clipped surface with no surviving instances stays pending. Separate windows on the same device share the target, so alternating scenes with different sizes can resize it repeatedly. Use separate registrations for independent viewports.
 
-The factory receives the device and target format. Build pipelines and bindings there. Return a `Send + Sync` callback that records the pass into the supplied encoder. Initialize the entire view on first use and on resize. Silvan keeps the producer across resizes and reruns the factory on device recreation. Each device redraws only on first use, a change in physical extent or `surface.invalidate()`. Repeated requests coalesce before the next draw. For background changes, also request a window frame.
+The factory receives the device and target format. Build pipelines and bindings there. Return a `Send + Sync` callback that records the pass into the supplied encoder. Initialize the entire view on first use and on resize. Silvan keeps the producer across resizes and reruns the factory on device recreation. Each device redraws only on first use, a change in physical extent or `surface.invalidate()`. Repeated requests coalesce before the next draw.
+
+### Worker updates and retirement
+
+Register the producers before creating a device. Pass the registry to
+`Windows::set_external_textures`. A worker can clone a `GpuSurface` and call
+`invalidate()` after publishing its data. Changes to the requested size also
+wake the host. The event loop coalesces notifications and compares each
+window's last observed changes against its prepared, visible surfaces. A
+window without a matching surface stays idle. Equal-sized samples on a shared
+device reuse the completed target. A separate device has its own target.
+An offscreen caller controls when to call `render`.
+
+Keep a UI-thread clone of `ExternalTextures` to remove a producer at runtime.
+First remove its ID from affected drawings and request a view refresh. Then
+call `unregister(id)`. The first removal returns `true`, releases the CPU
+factory and retires that ID across registry clones. Existing recordings that
+still sample it fail on preparation or draw. Registrations use fresh IDs.
+`try_invalidate` and `resize` report `RequestError::Closed` after retirement.
+`invalidate` becomes a no-op and `fit_to_canvas` returns `false`.
+
+The desktop host drops retired device bindings when handling the notification.
+Offscreen renderers collect on preparation or drawing. Call
+`collect_retired_textures()` to reclaim them while a renderer sits idle.
+Already submitted GPU work can finish. A fresh device runs the remaining
+factories again using the same live IDs. Retain CPU data in the factory and
+create pipelines and other device-specific objects inside it. Use a new
+renderer to pick up registrations added after device creation. See the
+[surface checks](../tests/canvas/surfaces.rs) and
+[worker replay](../examples/drafting/smoke.rs).
 
 `OffscreenRenderer::profiled_with_textures` accepts the same registry. The reported encode time includes the producer callbacks. GPU pass timestamps and draw counts cover Silvan's composition only. The [dashboard replay](../benchmarks/README.md#dashboard-replay) measures the full cost through synchronous readback.
 

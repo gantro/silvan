@@ -2,12 +2,13 @@ use super::{Affine, CanvasGroup, ClipShape, Paint};
 use crate::layout::geometry::Region;
 use kurbo::Point;
 use silvan_vector::path::{checked_inverse, hit_test_with_tolerance};
+use std::sync::Arc;
 
 #[derive(Default)]
 pub struct HitRegions(Vec<Hit>);
 enum Hit {
     Shape(u64, ClipShape),
-    Group(CanvasGroup, HitRegions),
+    Group(CanvasGroup, Arc<HitRegions>),
 }
 
 fn contains(shape: &ClipShape, transform: Affine, point: Point, tolerance: f64) -> bool {
@@ -24,13 +25,17 @@ impl HitRegions {
     pub(super) fn record(&mut self, key: u64, shape: ClipShape, paint: &Paint) {
         let visible = match paint {
             Paint::Solid(c) => c.0[3] != 0,
+            Paint::Radial(g) => g.stops().iter().any(|s| s.color.0[3] != 0),
             Paint::Linear(g) => g.stops().iter().any(|s| s.color.0[3] != 0),
         };
         if visible {
             self.0.push(Hit::Shape(key, shape));
         }
     }
-    pub(super) fn group(&mut self, group: &CanvasGroup, children: Self) {
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    pub(super) fn group(&mut self, group: &CanvasGroup, children: Arc<Self>) {
         if !children.0.is_empty()
             && !matches!(group, CanvasGroup::Layer { opacity } if !opacity.is_finite() || *opacity <= 0.)
         {
@@ -60,7 +65,13 @@ impl HitRegions {
             Hit::Shape(key, shape) => contains(shape, transform, point, tolerance).then_some(*key),
             Hit::Group(group, children) => {
                 let next = match group {
-                    CanvasGroup::Transform(local) => transform * *local,
+                    CanvasGroup::Transform(local)
+                    | CanvasGroup::Instance {
+                        transform: local, ..
+                    } => transform * *local,
+                    CanvasGroup::Screen(anchor) => {
+                        silvan_schema::canvas::screen_transform(transform, *anchor)
+                    }
                     CanvasGroup::Clip(clip) if !contains(clip, transform, point, 0.) => {
                         return None;
                     }

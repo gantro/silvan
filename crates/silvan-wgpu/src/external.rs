@@ -1,7 +1,13 @@
 use crate::RenderError;
 use silvan_schema::canvas::ExternalTextureId;
-use std::collections::HashMap;
+use silvan_schema::error::{Error, RequestError};
 use std::sync::{Arc, Mutex};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    rc::Rc,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 /// RGB encoding after the view's sRGB decode, relative to its linear alpha.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -10,19 +16,59 @@ pub enum TextureAlpha {
     Premultiplied,
 }
 
+/// The requested physical extent exceeds this device's limits. Submit a corrected
+/// size on the original handle to retry without replacing any other resources.
+#[derive(Debug, Clone, Copy)]
+pub struct SurfaceSizeError {
+    pub id: ExternalTextureId,
+    pub size: [u32; 2],
+    pub limit: u32,
+}
+impl std::fmt::Display for SurfaceSizeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "surface dimensions {:?} must be within 1..={}",
+            self.size, self.limit
+        )
+    }
+}
+impl std::error::Error for SurfaceSizeError {}
+
+// Factories stay on the UI thread. Only the notification crosses threads.
+type Wake = dyn Fn() + Send + Sync;
+#[derive(Clone, Default)]
+struct Notifications(Arc<Mutex<Option<std::sync::Weak<Wake>>>>);
+impl Notifications {
+    fn send(&self) {
+        let wake = self
+            .0
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade);
+        if let Some(wake) = wake {
+            wake();
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct SurfaceState {
     // None follows the transformed destinations in the scene being drawn.
     size: Option<[u32; 2]>,
     revision: u64,
+    serial: u64,
 }
 
 /// A retained, sampleable render target. Clones share sizing and invalidation.
-/// Request a window frame separately when updating outside input dispatch.
+/// Changes wake only desktop scenes that sample this surface.
 #[derive(Clone)]
 pub struct GpuSurface {
     id: ExternalTextureId,
     state: Arc<Mutex<SurfaceState>>,
+    live: Arc<AtomicBool>,
+    wake: Notifications,
 }
 impl GpuSurface {
     /// Record this ID with `Canvas::texture`. It stays valid across resizes.
@@ -30,11 +76,30 @@ impl GpuSurface {
         self.id
     }
 
+    /// False after the registry retires this ID.
+    pub fn is_registered(&self) -> bool {
+        self.live.load(Ordering::Acquire)
+    }
+
+    fn change(&self, edit: impl FnOnce(&mut SurfaceState) -> bool) -> Result<bool, Error> {
+        let mut state = self.state.lock().unwrap();
+        if !self.is_registered() {
+            return Err(RequestError::Closed.into());
+        }
+        if !edit(&mut state) {
+            return Ok(false);
+        }
+        state.serial = state.serial.wrapping_add(1);
+        drop(state);
+        self.wake.send();
+        Ok(true)
+    }
+
     /// Request a fixed physical size on every device. Returns whether the
     /// request changed. The last request before the next draw wins.
     ///
     /// Zero dimensions leave the request unchanged. Device-specific limits
-    /// are checked when binding or drawing. A rejected draw can be retried
+    /// are checked when drawing. A rejected draw can be retried
     /// with a smaller size without replacing the surface or display list.
     pub fn resize(&self, size: [u32; 2]) -> Result<bool, silvan_schema::error::Error> {
         if size.contains(&0) {
@@ -42,19 +107,27 @@ impl GpuSurface {
                 "surface dimensions must be positive".into(),
             ));
         }
-        Ok(self.state.lock().unwrap().size.replace(size) != Some(size))
+        self.change(|s| s.size.replace(size) != Some(size))
     }
 
     /// Follow the painted rectangle and device scale on each draw, as with
     /// [ExternalTextures::register_resizable_surface]. Returns true on change.
     pub fn fit_to_canvas(&self) -> bool {
-        self.state.lock().unwrap().size.take().is_some()
+        self.change(|s| s.size.take().is_some()).unwrap_or(false)
     }
 
     /// Redraw on the next frame sampling this surface, once per device.
     pub fn invalidate(&self) {
-        let mut state = self.state.lock().unwrap();
-        state.revision = state.revision.wrapping_add(1);
+        let _ = self.try_invalidate();
+    }
+
+    /// Like invalidate, reporting a retired surface as RequestError::Closed.
+    pub fn try_invalidate(&self) -> Result<(), Error> {
+        self.change(|s| {
+            s.revision = s.revision.wrapping_add(1);
+            true
+        })?;
+        Ok(())
     }
 }
 
@@ -81,21 +154,18 @@ enum Source {
     Surface(SurfacePass),
 }
 
-fn validate_size(size: [u32; 2], limit: u32) -> Result<(), RenderError> {
-    if size.iter().any(|n| !(1..=limit).contains(n)) {
-        return Err(format!("surface dimensions {size:?} must be within 1..={limit}").into());
-    }
-    Ok(())
-}
-
 pub(crate) struct BoundTexture {
     pub alpha: TextureAlpha,
+    pub live: Arc<AtomicBool>,
     source: Source,
 }
 
 impl BoundTexture {
-    pub fn is_surface(&self) -> bool {
-        matches!(self.source, Source::Surface(_))
+    pub fn changed(&self, observed: Option<u64>) -> bool {
+        if let Source::Surface(pass) = &self.source {
+            return Some(pass.surface.state.lock().unwrap().serial) != observed;
+        }
+        false
     }
 
     pub fn binding(&self) -> &wgpu::BindGroup {
@@ -113,11 +183,15 @@ impl BoundTexture {
         layout: &wgpu::BindGroupLayout,
         logical: [f64; 2],
         scale: f32,
+        observed: &mut Option<u64>,
     ) -> Result<(), RenderError> {
         let Source::Surface(pass) = &mut self.source else {
-            unreachable!()
+            return Ok(());
         };
         let state = *pass.surface.state.lock().unwrap();
+        // A rejected request has also been observed. A different window's
+        // update must not cause a repeat rejection of an unchanged size.
+        *observed = Some(state.serial);
         let size = state
             .size
             .unwrap_or_else(|| logical.map(|n| ((n * f64::from(scale)).round() as u32).max(1)));
@@ -125,7 +199,14 @@ impl BoundTexture {
         if pass.target.as_ref().is_some_and(|t| t.size == size) {
             return Ok(());
         }
-        validate_size(size, device.limits().max_texture_dimension_2d)?;
+        let limit = device.limits().max_texture_dimension_2d;
+        if size.iter().any(|n| !(1..=limit).contains(n)) {
+            return Err(Box::new(SurfaceSizeError {
+                id: pass.surface.id,
+                size,
+                limit,
+            }));
+        }
         let desc = crate::renderer::texture_desc(
             "Silvan embedded surface",
             size,
@@ -145,10 +226,10 @@ impl BoundTexture {
 
     pub fn update(&mut self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder) {
         let Source::Surface(pass) = &mut self.source else {
-            unreachable!()
+            return;
         };
         let target = pass.target.as_mut().unwrap();
-        if target.rendered != Some(pass.revision) {
+        if target.rendered != Some(pass.revision) && pass.surface.is_registered() {
             (pass.draw)(queue, encoder, &target.view, target.size);
             target.rendered = Some(pass.revision);
         }
@@ -157,16 +238,40 @@ impl BoundTexture {
 
 type Producer =
     Box<dyn Fn(&wgpu::Device, &wgpu::Queue, &wgpu::BindGroupLayout) -> Result<Source, RenderError>>;
+struct Registration {
+    alpha: TextureAlpha,
+    live: Arc<AtomicBool>,
+    make: Producer,
+}
 /// Producers run once on each new renderer device, including after surface recovery.
 /// Submit writes to the supplied queue before requesting a redraw.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct ExternalTextures {
-    producers: HashMap<ExternalTextureId, (TextureAlpha, Producer)>,
+    producers: Rc<RefCell<HashMap<ExternalTextureId, Rc<Registration>>>>,
+    wake: Notifications,
 }
 impl ExternalTextures {
     pub fn new() -> Self {
         Self::default()
     }
+    /// Install a weak event-loop notification. Keep the callback alive for the run.
+    /// The Silvan desktop host installs this automatically.
+    pub fn set_waker(&self, wake: &Arc<dyn Fn() + Send + Sync>) {
+        *self.wake.0.lock().unwrap() = Some(Arc::downgrade(wake));
+    }
+
+    /// Retire the producer and invalidate existing bindings across all registry
+    /// clones. Remove the ID from live recordings before their next draw.
+    pub fn unregister(&self, id: ExternalTextureId) -> bool {
+        let Some(entry) = self.producers.borrow_mut().remove(&id) else {
+            return false;
+        };
+        entry.live.store(false, Ordering::Release);
+        drop(entry);
+        self.wake.send();
+        true
+    }
+
     pub fn register(
         &mut self,
         alpha: TextureAlpha,
@@ -182,7 +287,14 @@ impl ExternalTextures {
             }
             Ok(Source::Image(binding))
         });
-        self.producers.insert(id, (alpha, producer));
+        self.producers.borrow_mut().insert(
+            id,
+            Rc::new(Registration {
+                alpha,
+                live: Arc::new(AtomicBool::new(true)),
+                make: producer,
+            }),
+        );
         id
     }
 
@@ -242,13 +354,16 @@ impl ExternalTextures {
     ) -> GpuSurface {
         let surface = GpuSurface {
             id: ExternalTextureId::new(),
-            state: Arc::new(Mutex::new(SurfaceState { size, revision: 0 })),
+            state: Arc::new(Mutex::new(SurfaceState {
+                size,
+                revision: 0,
+                serial: 0,
+            })),
+            wake: self.wake.clone(),
+            live: Arc::new(AtomicBool::new(true)),
         };
         let handle = surface.clone();
         let producer: Producer = Box::new(move |device, _, _| {
-            if let Some(size) = handle.state.lock().unwrap().size {
-                validate_size(size, device.limits().max_texture_dimension_2d)?;
-            }
             Ok(Source::Surface(SurfacePass {
                 surface: handle.clone(),
                 draw: make(device, crate::renderer::SRGB)?,
@@ -256,7 +371,14 @@ impl ExternalTextures {
                 target: None,
             }))
         });
-        self.producers.insert(surface.id, (alpha, producer));
+        self.producers.borrow_mut().insert(
+            surface.id,
+            Rc::new(Registration {
+                alpha,
+                live: surface.live.clone(),
+                make: producer,
+            }),
+        );
         surface
     }
 
@@ -266,14 +388,18 @@ impl ExternalTextures {
         queue: &wgpu::Queue,
         layout: &wgpu::BindGroupLayout,
     ) -> Result<HashMap<ExternalTextureId, BoundTexture>, RenderError> {
-        self.producers
-            .iter()
-            .map(|(&id, (alpha, make))| {
-                let source = make(device, queue, layout)?;
+        // User code can unregister another producer. Never borrow the map across a callback.
+        let entries = self.producers.borrow().clone();
+        entries
+            .into_iter()
+            .filter(|(_, entry)| entry.live.load(Ordering::Acquire))
+            .map(|(id, entry)| {
+                let source = (entry.make)(device, queue, layout)?;
                 Ok((
                     id,
                     BoundTexture {
-                        alpha: *alpha,
+                        alpha: entry.alpha,
+                        live: entry.live.clone(),
                         source,
                     },
                 ))

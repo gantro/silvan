@@ -308,6 +308,7 @@ macro_rules! svg_file { ($path:literal) => { $crate::__private::expand_svg_file!
 /// Drawing and clipping payloads that occur in display lists in every configuration.
 pub use silvan_schema::canvas::{
     Affine, CanvasGroup, ClipShape, ColorStop, ExternalTextureId, LinearGradient, Paint,
+    RadialGradient,
 };
 pub use silvan_schema::css::{
     CssColorStop, CssShadow, Declaration, MathOp, Media, OuterShadow, PseudoElement, Rule,
@@ -325,10 +326,12 @@ pub use silvan_text::{
 #[cfg(any(feature = "canvas", feature = "headless", feature = "desktop"))]
 pub mod graphics {
     pub use silvan_schema::canvas::ExternalTextureId;
-    pub use silvan_wgpu::{ExternalTextures, GpuSurface, RenderError, TextureAlpha, wgpu};
+    pub use silvan_wgpu::{
+        ExternalTextures, GpuSurface, RenderError, SurfaceSizeError, TextureAlpha, wgpu,
+    };
 }
 #[cfg(any(feature = "canvas", feature = "headless", feature = "desktop"))]
-pub use graphics::{ExternalTextures, GpuSurface, RenderError, TextureAlpha};
+pub use graphics::{ExternalTextures, GpuSurface, RenderError, SurfaceSizeError, TextureAlpha};
 pub use silvan_schema::{Color, DisplayList, Image, PaintCommand, Rect};
 pub use silvan_schema::{
     FillRule, GlyphBitmap, GlyphRun, Outline, PositionedGlyph, TextRenderMode,
@@ -336,7 +339,7 @@ pub use silvan_schema::{
 pub use silvan_text::{Font, FontRegistry, FontRequest, FontStyle};
 #[cfg(feature = "canvas")]
 pub mod canvas {
-    pub use crate::graphics::{ExternalTextures, GpuSurface, TextureAlpha, wgpu};
+    pub use crate::graphics::{ExternalTextures, GpuSurface, SurfaceSizeError, TextureAlpha, wgpu};
     pub use silvan_core::canvas::*;
     pub use silvan_vector::path::{
         BezPath, Cap, Circle, Join, Point, Shape, Stroke, fill_path, hit_test,

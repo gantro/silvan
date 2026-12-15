@@ -54,6 +54,26 @@ application. See [interaction checks](../tests/canvas/interaction.rs) and
 a stroke and a drag in a native window. Each sequence must present and then
 stay idle for 300 ms.
 
+## Drafting and clipped export
+
+The [slide plate](drafting/main.rs) uses a resizable drawing pane. Drag the
+divider or focus it and press Left or Right. Move the pointer across the
+drawing to snap the guide in 5 mm increments. Click to place the carriage.
+With the drawing focused, use Left or Right followed by Enter. The inspector
+also offers a labelled slider, a placement button and both positions as text.
+
+```sh
+cargo run --locked -p silvan --example drafting
+cargo run --locked -p silvan --no-default-features --features canvas,headless --example drafting_export -- target/plate.png
+```
+
+The [shared recording](drafting/scene.rs) retains the plate and carriage
+independently. The [PNG export](drafting/export.rs) prints the central
+360 × 200 drawing units at 2× without the snapping guide, handle or selection
+outline. See [retained drawings](../docs/canvas.md#retained-drawings-and-overlays).
+Add `-- --smoke` to the desktop command to check that worker updates and
+a smaller retry after a rejected resize leave a second window idle.
+
 ## Field note index
 
 Run `cargo run --locked -p silvan --example note_index` to open 100,000 notes. Tab enters the table. Arrow keys move between column headers and data cells. Home and End move to the first and last columns, Page Up and Page Down move a viewport, and Ctrl+Home/End (Command on macOS) reach the first header and last cell. Enter or Space on a header sorts that column. Activate **Review progress** on a data row to change that note’s review level. The edit follows the record through sorting and scrolling. [Example](note_index/component.rs)

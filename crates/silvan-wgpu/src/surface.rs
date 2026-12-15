@@ -180,6 +180,15 @@ impl SurfaceRenderer {
         Ok(())
     }
 
+    /// Check the visible bindings of this window, independently of other
+    /// windows sharing the device. Reap retired resources even while idle.
+    pub fn surfaces_changed(&self) -> Result<bool, RenderError> {
+        Ok(self
+            .renderer
+            .lock()
+            .map_err(|_| "renderer lock poisoned")?
+            .surfaces_changed(&self.scene))
+    }
     pub fn draw(
         &mut self,
         [width, height]: [u32; 2],

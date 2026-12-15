@@ -9,7 +9,7 @@ mod glyphs;
 #[cfg(feature = "headless")]
 mod offscreen;
 mod renderer;
-pub use external::{ExternalTextures, GpuSurface, TextureAlpha};
+pub use external::{ExternalTextures, GpuSurface, SurfaceSizeError, TextureAlpha};
 #[cfg(any(feature = "slug", feature = "raster-text"))]
 pub use glyphs::GlyphCacheStats;
 pub use wgpu;

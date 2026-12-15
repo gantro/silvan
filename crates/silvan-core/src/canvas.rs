@@ -1,6 +1,7 @@
 //! An imperative recorder. Nested closures scope transforms, clips and opacity.
 pub use silvan_schema::canvas::{
     Affine, CanvasGroup, ClipShape, ColorStop, ExternalTextureId, LinearGradient, Paint,
+    RadialGradient,
 };
 use silvan_schema::{
     Color, DisplayList, GlyphRun, Image, Outline, PaintCommand, Rect, TextRenderMode,
@@ -8,9 +9,11 @@ use silvan_schema::{
 use std::sync::Arc;
 mod camera;
 mod hits;
+mod recording;
 pub(crate) use camera::project;
 pub use camera::{Camera, TwoContact};
 pub use hits::HitRegions;
+pub use recording::CanvasLayer;
 
 #[derive(Default)]
 pub struct Canvas {
@@ -46,6 +49,60 @@ impl Canvas {
         self.commands
             .push(PaintCommand::FillPath(rect, icon.clone(), color));
     }
+    /// Crop a source rectangle in texels and draw it into a local destination.
+    /// The same image allocation and GPU binding can serve multiple crops.
+    pub fn image_region(
+        &mut self,
+        dest: Rect,
+        image: Arc<Image>,
+        source: Rect,
+    ) -> Result<(), crate::ValidationError> {
+        let [w, h] = image.size().map(|n| n as f32);
+        if dest.is_empty()
+            || source.is_empty()
+            || source.x < 0.
+            || source.y < 0.
+            || source.x + source.width > w
+            || source.y + source.height > h
+        {
+            return Err(crate::ValidationError::Value(
+                "image crop needs a positive destination and an in-bounds source".into(),
+            ));
+        }
+        let sx = dest.width / source.width;
+        let sy = dest.height / source.height;
+        let full = Rect::new(
+            dest.x - source.x * sx,
+            dest.y - source.y * sy,
+            w * sx,
+            h * sy,
+        );
+        if full.is_empty() {
+            return Err(crate::ValidationError::Value(
+                "image crop transform exceeds the drawing range".into(),
+            ));
+        }
+        self.clipped(ClipShape::Rect(dest), |c| c.image(full, image));
+        Ok(())
+    }
+    /// Tile an image from the tile origin in both directions across the area.
+    pub fn image_pattern(&mut self, area: Rect, tile: Rect, image: Arc<Image>) {
+        self.commands.push(PaintCommand::Background {
+            area,
+            tile,
+            period: [tile.width, tile.height],
+            source: silvan_schema::BackgroundSource::Image(image),
+        });
+    }
+    /// Record a straight, one-physical-pixel line. Axis-aligned lines snap to pixel centers.
+    pub fn hairline(&mut self, from: [f32; 2], to: [f32; 2], color: Color) {
+        self.commands
+            .push(PaintCommand::Hairline { from, to, color });
+    }
+    /// Draw in logical screen units around a model point, retaining ancestor clips.
+    pub fn screen_space(&mut self, anchor: [f32; 2], record: impl FnOnce(&mut Self)) {
+        self.group(CanvasGroup::Screen(anchor), record);
+    }
     pub fn image(&mut self, rect: Rect, image: Arc<Image>) {
         self.commands.push(PaintCommand::DrawImage(rect, image));
     }
@@ -71,7 +128,9 @@ impl Canvas {
         let mut child = Self::new();
         record(&mut child);
         let (commands, regions) = child.finish_with_hits();
-        self.hits.group(&group, regions);
+        if !regions.is_empty() {
+            self.hits.group(&group, Arc::new(regions));
+        }
         self.commands.push(PaintCommand::Group(group, commands));
     }
     pub fn transformed(&mut self, transform: Affine, record: impl FnOnce(&mut Self)) {

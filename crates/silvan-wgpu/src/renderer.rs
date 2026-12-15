@@ -89,6 +89,7 @@ struct Batch {
 struct SurfaceUse {
     id: ExternalTextureId,
     logical: [f64; 2],
+    observed: Option<u64>,
 }
 
 pub(crate) struct PreparedScene {
@@ -102,7 +103,7 @@ pub(crate) struct PreparedScene {
     segments: Vec<Segment>,
     depth: usize,
     pub scale: f32,
-    raster_source: Option<DisplayList>,
+    scale_source: Option<DisplayList>,
     #[cfg(all(feature = "raster-text", feature = "slug"))]
     auto_modes: Vec<(std::sync::Weak<silvan_schema::GlyphRun>, TextRenderMode)>,
 }
@@ -465,12 +466,12 @@ impl Renderer {
             return Err("scale factor must be positive and finite".into());
         }
         if scene.scale != scale
-            && let Some(source) = scene.raster_source.take()
+            && let Some(source) = scene.scale_source.take()
         {
             match self.prepare(&source, scale, Some(scene)) {
                 Ok(new) => *scene = new,
                 Err(error) => {
-                    scene.raster_source = Some(source);
+                    scene.scale_source = Some(source);
                     return Err(error);
                 }
             }
@@ -508,6 +509,18 @@ impl Renderer {
         }
         Ok(())
     }
+    pub fn collect_retired_textures(&mut self) {
+        self.external
+            .retain(|_, t| t.live.load(std::sync::atomic::Ordering::Acquire));
+    }
+    pub fn surfaces_changed(&mut self, scene: &PreparedScene) -> bool {
+        self.collect_retired_textures();
+        scene.surfaces.iter().any(|s| {
+            self.external
+                .get(&s.id)
+                .is_some_and(|t| t.changed(s.observed))
+        })
+    }
     pub fn encode(
         &mut self,
         scene: &mut PreparedScene,
@@ -529,11 +542,19 @@ impl Renderer {
         self.layer_targets(size, scene.depth)?;
         // Validate all target sizes before consuming pending uploads or
         // recording any producer draws. A failed frame can then be retried.
-        for surface in &scene.surfaces {
-            self.external
+        self.collect_retired_textures();
+        for surface in &mut scene.surfaces {
+            let texture = self
+                .external
                 .get_mut(&surface.id)
-                .unwrap()
-                .prepare_surface(&self.device, &self.texture_layout, surface.logical, scale)?;
+                .ok_or("retired external texture ID")?;
+            texture.prepare_surface(
+                &self.device,
+                &self.texture_layout,
+                surface.logical,
+                scale,
+                &mut surface.observed,
+            )?;
         }
         self.upload_instances(scene, encoder);
         for surface in &scene.surfaces {

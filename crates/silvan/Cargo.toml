@@ -119,6 +119,16 @@ path = "../../examples/dashboard/main.rs"
 required-features = ["canvas", "macros", "raster-text"]
 
 [[example]]
+name = "drafting"
+path = "../../examples/drafting/main.rs"
+required-features = ["canvas", "desktop", "macros"]
+
+[[example]]
+name = "drafting_export"
+path = "../../examples/drafting/export.rs"
+required-features = ["canvas", "headless"]
+
+[[example]]
 name = "viewport"
 path = "../../examples/viewport/main.rs"
 required-features = ["canvas", "desktop", "macros"]

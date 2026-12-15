@@ -22,6 +22,13 @@ pub fn expand(tokens: proc_macro::TokenStream, file: bool) -> syn::Result<TokenS
                 width,
                 height,
             } = icon.bounds;
+            let emit_stops = |stops: &[silvan_schema::canvas::ColorStop]| {
+                stops.iter().map(|stop|{
+                            let rgba=stop.color.0;
+                            let offset=stop.offset;
+                            quote!(#api::canvas::ColorStop { offset: #offset, color: #facade::Color([#(#rgba),*]) })
+                        }).collect::<Vec<_>>()
+            };
             let layers=icon.layers.iter().map(|(layer,bands)|{
                 let path=outline(&facade,&api,&layer.outline,bands);
                 let paint=match &layer.paint {
@@ -30,13 +37,18 @@ pub fn expand(tokens: proc_macro::TokenStream, file: bool) -> syn::Result<TokenS
                         let rgba=color.0;
                         quote!(Some(#api::canvas::Paint::Solid(#facade::Color([#(#rgba),*]))))
                     }
+                    Some(Paint::Radial(gradient))=>{
+                        let [x,y]=gradient.center();
+                        let radius=gradient.radius();
+                        let stops=emit_stops(gradient.stops());
+                        quote!(Some(#api::canvas::Paint::Radial(
+                            #api::canvas::RadialGradient::new([#x,#y], #radius, vec![#(#stops),*])
+                                .expect("compiled SVG gradient")
+                        )))
+                    }
                     Some(Paint::Linear(gradient))=>{
                         let projection=gradient.projection();
-                        let stops=gradient.stops().iter().map(|stop|{
-                            let rgba=stop.color.0;
-                            let offset=stop.offset;
-                            quote!(#api::canvas::ColorStop { offset: #offset, color: #facade::Color([#(#rgba),*]) })
-                        });
+                        let stops=emit_stops(gradient.stops());
                         quote!(Some(#api::canvas::Paint::Linear(
                             #api::canvas::LinearGradient::from_projection([#(#projection),*], vec![#(#stops),*])
                                 .expect("compiled SVG gradient")

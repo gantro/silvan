@@ -62,7 +62,7 @@ struct Plan {
     instances: Vec<Instance>,
     segments: Vec<Segment>,
     depth: usize,
-    raster: bool,
+    scale_dependent: bool,
 }
 impl Plan {
     #[cfg(all(feature = "raster-text", feature = "slug"))]
@@ -169,6 +169,7 @@ impl Renderer {
         scale: f32,
         previous: Option<&mut PreparedScene>,
     ) -> Result<PreparedScene, RenderError> {
+        self.collect_retired_textures();
         let mut plan = Plan {
             surfaces: vec![],
             #[cfg(all(feature = "raster-text", feature = "slug"))]
@@ -185,7 +186,7 @@ impl Renderer {
                 batches: vec![],
             }],
             depth: 0,
-            raster: false,
+            scale_dependent: false,
         };
         self.images.retain(|_, (owner, _)| owner.strong_count() > 0);
         self.record(
@@ -238,31 +239,40 @@ impl Renderer {
             segments: plan.segments,
             depth: plan.depth,
             scale: plan.scale,
-            raster_source: plan.raster.then(|| scene.clone()),
+            scale_source: plan.scale_dependent.then(|| scene.clone()),
         })
     }
     fn brush(&mut self, paint: &Paint) -> Result<Brush, RenderError> {
-        let g = match paint {
-            Paint::Linear(g) => g,
+        let (stops, srgb, gradient) = match paint {
+            Paint::Linear(g) => {
+                let [x, y, z] = g.projection();
+                (
+                    g.stops(),
+                    g.srgb_interpolation(),
+                    [x, y, z, if g.srgb_interpolation() { 5. } else { 1. }],
+                )
+            }
+            Paint::Radial(g) => {
+                let [x, y] = g.center();
+                (g.stops(), false, [x, y, g.radius().recip(), 8.])
+            }
             Paint::Solid(c) => return Ok(Brush::solid(*c)),
         };
         // The texture contains stops only. Resizing a CSS box changes the instance projection.
-        let key: Vec<_> = g
-            .stops()
+        let key: Vec<_> = stops
             .iter()
             .map(|s| (s.offset.to_bits(), s.color.0))
             .collect();
-        let key = (g.srgb_interpolation(), key);
+        let key = (srgb, key);
         let binding = if let Some(b) = self.gradients.get(&key) {
             b.clone()
         } else {
-            let width = u32::try_from(g.stops().len())?;
+            let width = u32::try_from(stops.len())?;
             self.validate_size([width, 2])?;
-            let mut data: Vec<[f32; 4]> = g
-                .stops()
+            let mut data: Vec<[f32; 4]> = stops
                 .iter()
                 .map(|s| {
-                    let [r, g, b, a] = if g.srgb_interpolation() {
+                    let [r, g, b, a] = if srgb {
                         s.color.0.map(|n| f32::from(n) / 255.)
                     } else {
                         linear(s.color)
@@ -270,7 +280,7 @@ impl Renderer {
                     [r * a, g * a, b * a, a]
                 })
                 .collect();
-            data.extend(g.stops().iter().map(|s| [s.offset, 0., 0., 0.]));
+            data.extend(stops.iter().map(|s| [s.offset, 0., 0., 0.]));
             let mut desc = texture_desc(
                 "Silvan gradient stops",
                 [width, 2],
@@ -293,10 +303,9 @@ impl Renderer {
             self.gradients.put(key, binding.clone());
             binding
         };
-        let [x, y, z] = g.projection();
         Ok(Brush {
             color: [1.; 4],
-            gradient: [x, y, z, if g.srgb_interpolation() { 5. } else { 1. }],
+            gradient,
             binding: BrushBinding::Gradient(binding),
         })
     }
@@ -511,20 +520,50 @@ impl Renderer {
         for command in commands {
             match command {
                 PaintCommand::Group(group, children) => match group {
-                    CanvasGroup::Transform(matrix) => {
+                    CanvasGroup::Screen(anchor) => {
+                        let transform =
+                            silvan_schema::canvas::screen_transform(ctx.transform, *anchor);
+                        if !transform.is_finite() {
+                            return Err("nonfinite screen anchor".into());
+                        }
+                        self.record(children, Context { transform, ..ctx }, plan)?;
+                    }
+                    CanvasGroup::Transform(matrix)
+                    | CanvasGroup::Instance {
+                        transform: matrix, ..
+                    } => {
                         let t = ctx.transform * *matrix;
                         if !t.as_coeffs().iter().all(|&n| (n as f32).is_finite()) {
                             return Err("nonfinite canvas transform".into());
                         }
                         if t.determinant() != 0. {
-                            self.record(
-                                children,
-                                Context {
-                                    transform: t,
-                                    ..ctx
+                            let child = Context {
+                                transform: t,
+                                ..ctx
+                            };
+                            if let (
+                                Some(clip),
+                                CanvasGroup::Instance {
+                                    bounds: Some(local),
+                                    ..
                                 },
-                                plan,
-                            )?;
+                            ) = (ctx.clip, group)
+                            {
+                                let r = child.bounds(*local);
+                                // Keep a fringe for Slug coverage and rounding at the scissor.
+                                let pad = 2. / plan.scale;
+                                let expanded = Rect::new(
+                                    r.x - pad,
+                                    r.y - pad,
+                                    r.width + 2. * pad,
+                                    r.height + 2. * pad,
+                                );
+                                if !expanded.is_empty() && clip.intersect(expanded).is_empty() {
+                                    plan.scale_dependent = true;
+                                    continue;
+                                }
+                            }
+                            self.record(children, child, plan)?;
                         }
                     }
                     CanvasGroup::Clip(shape) => {
@@ -537,6 +576,9 @@ impl Renderer {
                     CanvasGroup::Layer { opacity } => {
                         if !(0.0..=1.0).contains(opacity) {
                             return Err("layer opacity must be in [0, 1]".into());
+                        }
+                        if *opacity == 0. {
+                            continue;
                         }
                         plan.begin_layer();
                         self.record(children, ctx, plan)?;
@@ -855,7 +897,7 @@ impl Renderer {
                         },
                         &Brush::solid(Color([255; 4])),
                     )?;
-                    if plan.instances.len() > start && texture.is_surface() {
+                    if plan.instances.len() > start {
                         // Lengths of the transformed local axes, independent of
                         // translation, rotation and the visible clip fraction.
                         let [a, b, c, d, ..] = ctx.transform.as_coeffs();
@@ -868,7 +910,11 @@ impl Renderer {
                                 *extent = extent.max(n);
                             }
                         } else {
-                            plan.surfaces.push(SurfaceUse { id: *id, logical });
+                            plan.surfaces.push(SurfaceUse {
+                                id: *id,
+                                logical,
+                                observed: None,
+                            });
                         }
                     }
                 }
@@ -907,6 +953,33 @@ impl Renderer {
                     brush.color = [period[0] / tile.width, period[1] / tile.height, 1., 1.];
                     plan.emit(ctx, *area, sample, &brush)?;
                 }
+                PaintCommand::Hairline { from, to, color } => {
+                    plan.scale_dependent = true;
+                    let map = |p: [f32; 2]| {
+                        ctx.transform * silvan_schema::Point::new(p[0].into(), p[1].into())
+                    };
+                    let (a, b) = (map(*from), map(*to));
+                    let d = b - a;
+                    let len = d.x.hypot(d.y);
+                    if !len.is_finite() {
+                        return Err("nonfinite hairline".into());
+                    }
+                    if len == 0. {
+                        continue;
+                    }
+                    let scale = f64::from(plan.scale);
+                    let snap = |v: f64| ((v * scale).floor() + 0.5) / scale;
+                    let x = if d.x == 0. { snap(a.x) } else { a.x };
+                    let y = if d.y == 0. { snap(a.y) } else { a.y };
+                    let transform =
+                        Affine::new([d.x, d.y, -d.y / len / scale, d.x / len / scale, x, y]);
+                    plan.emit(
+                        Context { transform, ..ctx },
+                        Rect::new(0., -0.5, 1., 1.),
+                        self.white_sample(),
+                        &Brush::solid(*color),
+                    )?;
+                }
                 PaintCommand::DrawImage(rect, image) => {
                     if rect.is_empty()
                         || ctx
@@ -931,7 +1004,7 @@ impl Renderer {
                 } => {
                     let brush = Brush::solid(*color);
                     let color_glyph = Brush::solid(Color([255, 255, 255, color.0[3]]));
-                    plan.raster |= cfg!(feature = "raster-text")
+                    plan.scale_dependent |= cfg!(feature = "raster-text")
                         && matches!(mode, TextRenderMode::Auto | TextRenderMode::Raster);
                     let [a, b, c, d, _, _] = ctx.transform.as_coeffs();
                     let effective = plan.scale * a.hypot(b).max(c.hypot(d)) as f32;

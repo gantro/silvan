@@ -387,6 +387,13 @@ impl Viewport {
             BezPath::from_svg("M0 0 H100 V90 H0 Z M10 10 H20 V20 H10 Z M80 10 H90 V20 H80 Z")
                 .map_err(|_| "invalid part outline")?;
         let outline = fill_path(&shape, FillRule::EvenOdd)?;
+        let layers = [1, 2].map(|key| {
+            [Color([135, 170, 200, 255]), ACCENT].map(|ink| {
+                let mut c = Canvas::new();
+                c.fill_region(key, &outline, ink);
+                c.retain()
+            })
+        });
         view.document.bind_interactive_canvas(id, 0., move || {
             let mut c = Canvas::new();
             c.fill_rect(Rect::new(0., 0., 480., 220.), INK);
@@ -395,29 +402,25 @@ impl Viewport {
                 let selection = model.selection.get();
                 let parts = model.parts.get();
                 for (i, r) in parts.iter().copied().enumerate() {
-                    let ink = if selection.contains(&i) {
-                        ACCENT
-                    } else {
-                        Color([135, 170, 200, 255])
-                    };
                     let placement = Affine::translate((r.x.into(), r.y.into()))
                         * Affine::scale_non_uniform(
                             f64::from(r.width) / 100.,
                             f64::from(r.height) / 90.,
                         );
-                    c.transformed(placement, |c| c.fill_region(i as u64 + 1, &outline, ink));
+                    c.draw_layer(placement, &layers[i][usize::from(selection.contains(&i))]);
                     if model.hover.get() == Some(i) {
                         border(c, r, 2. / zoom, Color([230, 250, 255, 255]));
                     }
                 }
                 for i in selection {
                     let r = parts[i];
-                    let s = 11. / zoom;
-                    c.fill_rect_region(
-                        i as u64 + 101,
-                        Rect::new(r.x + r.width - s * 0.5, r.y + r.height - s * 0.5, s, s),
-                        Color([255, 192, 77, 255]),
-                    );
+                    c.screen_space([r.x + r.width, r.y + r.height], |c| {
+                        c.fill_rect_region(
+                            i as u64 + 101,
+                            Rect::new(-5.5, -5.5, 11., 11.),
+                            Color([255, 192, 77, 255]),
+                        );
+                    });
                 }
                 if let Some(r) = model.marquee.get() {
                     c.fill_rect(r, Color([64, 218, 186, 46]));

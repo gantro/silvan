@@ -1,4 +1,3 @@
-#[cfg(any(feature = "macros", feature = "headless"))]
 use silvan::Rect;
 use silvan::{Color, Easing, FillRule, Transition, canvas::*};
 #[cfg(feature = "macros")]
@@ -228,4 +227,25 @@ fn canvas_bindings_batch_repaint_and_disconnect_on_rebind_and_unmount() -> silva
     assert!(doc.bind_canvas(id, || Canvas::new().finish()).is_err());
     assert!(doc.bind_canvas(root, || Canvas::new().finish()).is_err());
     Ok(())
+}
+
+#[test]
+fn retained_geometry_and_screen_keys_survive_the_source_layer() {
+    let mut c = Canvas::new();
+    {
+        let mut part = Canvas::new();
+        part.fill_rect_region(42, Rect::new(0., 0., 10., 10.), Color([255; 4]));
+        let layer = part.retain();
+        c.draw_layer(Affine::scale(3.), &layer);
+        c.draw_layer(Affine::translate((40., 0.)), &layer);
+        c.screen_space([10., 10.], |c| {
+            c.fill_rect_region(43, Rect::new(-3., -3., 6., 6.), Color([255; 4]))
+        });
+    }
+    let (_, hits) = c.finish_with_hits();
+    let pick = |x, y| hits.pick(Affine::scale(2.), [x, y], 0.);
+    assert_eq!(pick(18., 18.), Some(43));
+    assert_eq!(pick(24., 18.), Some(42));
+    assert_eq!(pick(90., 10.), Some(42));
+    assert_eq!(pick(70., 10.), None);
 }

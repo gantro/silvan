@@ -155,6 +155,11 @@ impl OffscreenRenderer {
         })
     }
 
+    /// Drop retired device bindings immediately during idle time. Preparation
+    /// and rendering also perform this collection automatically.
+    pub fn collect_retired_textures(&mut self) {
+        self.renderer.collect_retired_textures();
+    }
     pub fn set_scene(&mut self, scene: &DisplayList) -> Result<(), silvan_schema::error::Error> {
         self.set_scene_at_scale(scene, self.scene.scale)
     }

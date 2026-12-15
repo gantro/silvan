@@ -1,4 +1,6 @@
 use super::*;
+#[path = "layers.rs"]
+mod layers;
 #[path = "surfaces.rs"]
 mod surfaces;
 use silvan::{DisplayList, OffscreenRenderer, PaintCommand};

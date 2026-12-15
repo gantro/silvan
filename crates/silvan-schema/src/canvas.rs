@@ -14,6 +14,15 @@ pub struct ColorStop {
     pub offset: f32,
     pub color: Color,
 }
+fn validate_stops(stops: &[ColorStop]) -> Result<(), &'static str> {
+    if stops.len() < 2
+        || stops.iter().any(|s| !(0.0..=1.0).contains(&s.offset))
+        || stops.windows(2).any(|s| s[0].offset > s[1].offset)
+    {
+        return Err("a gradient needs at least two ordered stops in [0, 1]");
+    }
+    Ok(())
+}
 #[derive(Clone, Debug)]
 struct GradientData {
     projection: [f32; 3],
@@ -46,12 +55,7 @@ impl LinearGradient {
         if !projection.iter().all(|v| v.is_finite()) {
             return Err("nonfinite gradient projection");
         }
-        if stops.len() < 2
-            || stops.iter().any(|s| !(0.0..=1.0).contains(&s.offset))
-            || stops.windows(2).any(|s| s[0].offset > s[1].offset)
-        {
-            return Err("a gradient needs at least two ordered stops in [0, 1]");
-        }
+        validate_stops(&stops)?;
         Ok(Self(Arc::new(GradientData {
             projection,
             stops,
@@ -84,10 +88,50 @@ impl Hash for LinearGradient {
         Arc::as_ptr(&self.0).hash(state)
     }
 }
+/// Circular, clamped gradient in local drawing coordinates.
+#[derive(Clone, Debug)]
+pub struct RadialGradient {
+    center: [f32; 2],
+    radius: f32,
+    stops: Arc<[ColorStop]>,
+}
+impl RadialGradient {
+    pub fn new(center: [f32; 2], radius: f32, stops: Vec<ColorStop>) -> Result<Self, &'static str> {
+        if !center.iter().all(|c| c.is_finite())
+            || !radius.is_finite()
+            || radius <= 0.
+            || !radius.recip().is_finite()
+        {
+            return Err("a radial gradient needs a finite center and positive finite radius");
+        }
+        validate_stops(&stops)?;
+        Ok(Self {
+            center,
+            radius,
+            stops: stops.into(),
+        })
+    }
+    pub fn center(&self) -> [f32; 2] {
+        self.center
+    }
+    pub fn radius(&self) -> f32 {
+        self.radius
+    }
+    pub fn stops(&self) -> &[ColorStop] {
+        &self.stops
+    }
+}
+impl From<RadialGradient> for Paint {
+    fn from(value: RadialGradient) -> Self {
+        Self::Radial(value)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Paint {
     Solid(Color),
     Linear(LinearGradient),
+    Radial(RadialGradient),
 }
 impl From<Color> for Paint {
     fn from(v: Color) -> Self {
@@ -109,9 +153,24 @@ pub enum ClipShape {
 #[derive(Clone, Debug)]
 pub enum CanvasGroup {
     Transform(Affine),
+    /// Immutable recording with a conservative local extent, if known.
+    Instance {
+        transform: Affine,
+        bounds: Option<Rect>,
+    },
+    /// Child units are logical window pixels around the transformed anchor.
+    Screen([f32; 2]),
     Clip(ClipShape),
-    Layer { opacity: f32 },
+    Layer {
+        opacity: f32,
+    },
 }
+/// Preserve the anchor through camera, canvas fit and CSS transforms.
+pub fn screen_transform(parent: Affine, anchor: [f32; 2]) -> Affine {
+    let p = parent * kurbo::Point::new(anchor[0].into(), anchor[1].into());
+    Affine::translate(p.to_vec2())
+}
+
 /// Portable identity of an application-produced GPU texture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ExternalTextureId(u64);

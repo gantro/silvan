@@ -189,6 +189,12 @@ pub enum PaintCommand {
         color: Color,
         blur: f32,
     },
+    /// A straight segment one device pixel wide after all transforms.
+    Hairline {
+        from: [f32; 2],
+        to: [f32; 2],
+        color: Color,
+    },
     DrawImage(Rect, Arc<Image>),
     Background {
         area: Rect,

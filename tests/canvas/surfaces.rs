@@ -232,3 +232,104 @@ fn splitter_scale_and_recreated_device_keep_the_edge_and_canvas_pick_aligned() -
     assert!((x - 50.).abs() < 0.001 && (y - 20.).abs() < 0.001);
     Ok(())
 }
+
+#[test]
+fn worker_burst_and_retirement_release_factories_and_each_devices_bindings() -> Result {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let mut registry = ExternalTextures::new();
+    let owner = registry.clone();
+    let cpu = Rc::new(());
+    let factory = Rc::downgrade(&cpu);
+    let binding = Arc::new(());
+    let resources = Arc::downgrade(&binding);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let draws = calls.clone();
+    let surface = registry.register_resizable_surface(TextureAlpha::Straight, move |_, _| {
+        let _factory_guard = &cpu;
+        let (guard, draws) = (binding.clone(), draws.clone());
+        Ok(
+            move |_: &wgpu::Queue,
+                  encoder: &mut wgpu::CommandEncoder,
+                  target: &wgpu::TextureView,
+                  size| {
+                let _binding_guard = &guard;
+                assert_eq!(size, [16, 8]);
+                draws.fetch_add(1, Ordering::Relaxed);
+                let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: target,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::RED),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    ..Default::default()
+                });
+            },
+        )
+    });
+    let id = surface.id();
+    let mut c = Canvas::new();
+    for x in [0., 16.] {
+        c.texture(Rect::new(x, 0., 16., 8.), id);
+    }
+    let scene = c.display_list(CLEAR);
+    let mut a = OffscreenRenderer::with_textures(&scene, &registry)?;
+    let mut b = OffscreenRenderer::with_textures(&scene, &registry)?;
+    assert_eq!(resources.strong_count(), 3);
+    for gpu in [&mut a, &mut b] {
+        gpu.render(32, 8, 1.)?;
+    }
+    let worker = surface.clone();
+    std::thread::spawn(move || {
+        for _ in 0..480 {
+            worker.try_invalidate().unwrap();
+        }
+    })
+    .join()
+    .unwrap();
+    surface.resize([u32::MAX, 20])?;
+    let Err(silvan::Error::Render(err)) = a.render(32, 8, 1.) else {
+        panic!("expected oversized request")
+    };
+    let rejection = err.downcast::<SurfaceSizeError>()?;
+    assert_eq!((rejection.id, rejection.size), (id, [u32::MAX, 20]));
+    assert!(rejection.limit < u32::MAX);
+    assert_eq!(calls.load(Ordering::Relaxed), 2);
+    surface.resize([16, 8])?;
+    for gpu in [&mut a, &mut b] {
+        let pixels = gpu.render(32, 8, 1.)?;
+        for x in [0, 31] {
+            near(pixel(&pixels, 32, x, 4), RED.0);
+        }
+        gpu.render(32, 8, 1.)?;
+    }
+    assert_eq!(calls.load(Ordering::Relaxed), 4);
+    assert!(owner.unregister(id));
+    assert!(!registry.unregister(id));
+    assert!(!surface.is_registered());
+    assert!(matches!(
+        surface.try_invalidate(),
+        Err(silvan::Error::Rejected(silvan::RequestError::Closed))
+    ));
+    assert!(surface.resize([8, 8]).is_err());
+    assert!(!surface.fit_to_canvas());
+    surface.invalidate();
+    assert!(factory.upgrade().is_none());
+    assert_eq!(resources.strong_count(), 2);
+    a.collect_retired_textures();
+    assert_eq!(resources.strong_count(), 1);
+    assert!(b.render(32, 8, 1.).is_err());
+    assert!(resources.upgrade().is_none());
+    assert!(a.render(32, 8, 1.).is_err());
+    assert!(a.set_scene(&scene).is_err());
+    assert!(OffscreenRenderer::with_textures(&scene, &registry).is_err());
+    let next = Probe::default().register(&mut registry);
+    assert_ne!(id, next.id());
+    a.set_scene(&Canvas::new().display_list(BLUE))?;
+    near(pixel(&a.render(4, 4, 1.)?, 4, 2, 2), BLUE.0);
+    assert_eq!(calls.load(Ordering::Relaxed), 4);
+    Ok(())
+}

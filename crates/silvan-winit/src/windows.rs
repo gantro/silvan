@@ -47,6 +47,8 @@ pub enum InputWindowEvent<M> {
     Message(M),
     /// The previous keyed branch is still live. Correct its signal and request Refresh.
     UpdateRejected(silvan_core::KeyConflict),
+    /// An embedded target did not fit this device. Resize its handle and retry.
+    SurfaceRejected(silvan_wgpu::SurfaceSizeError),
     File(FileSelection),
     /// The host declined a queued picker request before showing a dialog.
     FileRejected {
@@ -87,6 +89,7 @@ pub struct Presentation {
 enum Event<M> {
     Command(u64, Command<M>),
     Lost(u64),
+    TexturesChanged(Arc<AtomicBool>),
     #[cfg(target_os = "linux")]
     SystemTheme(Option<ColorScheme>),
     #[cfg(feature = "accessibility")]
@@ -557,6 +560,14 @@ impl<'a, M: Send + 'static> InputWindows<'a, M> {
         } else {
             None
         };
+        let proxy = self.events.create_proxy();
+        let queued = Arc::new(AtomicBool::new(false));
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            if !queued.swap(true, Ordering::AcqRel) {
+                let _ = proxy.send_event(Event::TexturesChanged(queued.clone()));
+            }
+        });
+        self.app.textures.set_waker(&wake);
         self.events
             .run_app(&mut self.app)
             .map_err(|e| Error::Fatal(Box::new(e)))?;
@@ -693,9 +704,21 @@ impl<M: Send + 'static> Desktop<'_, M> {
         let pane = &mut self.panes[i];
         pane.update = SceneUpdate::Clean;
         let s = pane.surface.as_mut().unwrap();
-        match s.gpu.draw(size.into(), window.scale_factor() as f32, || {
+        let draw = s.gpu.draw(size.into(), window.scale_factor() as f32, || {
             window.pre_present_notify()
-        })? {
+        });
+        let status = match draw {
+            Ok(status) => status,
+            Err(err) => {
+                if matches!(pane.content, Content::Scene(_)) {
+                    return Err(err);
+                }
+                let rejected = err.downcast::<silvan_wgpu::SurfaceSizeError>()?;
+                let action = pane.notify(InputWindowEvent::SurfaceRejected(*rejected))?;
+                return pane.apply(action);
+            }
+        };
+        match status {
             FrameStatus::Presented => {
                 #[cfg(feature = "devtools")]
                 {
@@ -973,6 +996,17 @@ impl<M: Send + 'static> ApplicationHandler<Event<M>> for Desktop<'_, M> {
     fn user_event(&mut self, e: &ActiveEventLoop, event: Event<M>) {
         match event {
             Event::Lost(g) => self.recover(g),
+            Event::TexturesChanged(queued) => {
+                queued.store(false, Ordering::Release);
+                self.each_pane(e, |pane| {
+                    if let Some(s) = &pane.surface
+                        && s.gpu.surfaces_changed()?
+                    {
+                        pane.frames.invalidate();
+                    }
+                    Ok(true)
+                });
+            }
             #[cfg(target_os = "linux")]
             Event::SystemTheme(theme) => {
                 self.desktop_theme = theme;

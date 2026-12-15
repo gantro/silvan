@@ -96,6 +96,7 @@ fn paint(q:Quad)->vec4<f32>{
     if q.gradient.w==3.{return textureLoad(brush_texture,vec2<i32>(q.position.xy),0)*rounded_coverage(q);}
     if q.gradient.w==4.{return vec4(q.color.rgb*q.color.a,q.color.a)*(1.-rounded_coverage(q));}
     if q.gradient.w==2.{return textureLoad(brush_texture,vec2<i32>(q.position.xy),0)*q.color.a;}
+    if q.gradient.w==8. {return gradient_color(distance(q.local,q.gradient.xy)*q.gradient.z);}
     var coords=q.local;
     if q.gradient.w==6. || q.gradient.w==7. {
         coords=fract(q.uv)*q.color.xy;
