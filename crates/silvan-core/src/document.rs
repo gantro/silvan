@@ -285,6 +285,7 @@ pub struct Document {
     handlers: HashMap<NodeId, Handler>,
     listeners: HashMap<NodeId, Vec<Listener>>,
     next_listener: u64,
+    pub(crate) gesture: Option<crate::events::Gesture>,
     pub(crate) custom: HashMap<NodeId, Rc<dyn crate::CustomElement>>,
     pub(crate) tables: HashMap<NodeId, crate::VirtualTable>,
     pub(crate) validation: HashMap<NodeId, crate::ValidatedInput>,
@@ -295,6 +296,8 @@ pub struct Document {
 
 #[cfg(feature = "canvas")]
 pub(crate) struct CanvasBinding {
+    pub hits: crate::canvas::HitRegions,
+    pub tolerance: f32,
     _effect: Rc<Effect>,
     pub drawing: std::sync::Arc<[silvan_schema::PaintCommand]>,
 }
@@ -319,6 +322,7 @@ impl Default for Document {
             handlers: HashMap::new(),
             listeners: HashMap::new(),
             next_listener: 0,
+            gesture: None,
             custom: HashMap::new(),
             tables: HashMap::new(),
             validation: HashMap::new(),
@@ -485,12 +489,40 @@ impl Document {
         id: NodeId,
         mut record: impl FnMut() -> std::sync::Arc<[silvan_schema::PaintCommand]> + 'static,
     ) -> Result<(), &'static str> {
+        self.bind_recording(id, 0., move || (record(), Default::default()))
+    }
+
+    /// Atomically replace paint and hit geometry after a reactive redraw.
+    /// Outline tolerance is measured in logical window pixels.
+    #[cfg(feature = "canvas")]
+    pub fn bind_interactive_canvas(
+        &mut self,
+        id: NodeId,
+        tolerance: f32,
+        mut record: impl FnMut() -> crate::canvas::Canvas + 'static,
+    ) -> Result<(), &'static str> {
+        if !tolerance.is_finite() || tolerance < 0. {
+            return Err("hit tolerance must be finite and nonnegative");
+        }
+        self.bind_recording(id, tolerance, move || record().finish_with_hits())
+    }
+
+    #[cfg(feature = "canvas")]
+    fn bind_recording(
+        &mut self,
+        id: NodeId,
+        tolerance: f32,
+        mut record: impl FnMut() -> (
+            std::sync::Arc<[silvan_schema::PaintCommand]>,
+            crate::canvas::HitRegions,
+        ) + 'static,
+    ) -> Result<(), &'static str> {
         if self.node(id).and_then(Node::tag) != Some("canvas") || self.custom.contains_key(&id) {
             return Err("drawing target must be a mounted canvas");
         }
         let update: Update = Box::new(move |doc, id| {
-            let drawing = record();
-            doc.canvases.get_mut(&id).unwrap().drawing = drawing;
+            let binding = doc.canvases.get_mut(&id).unwrap();
+            (binding.drawing, binding.hits) = record();
             // The same commands may now reference invalidated GPU surfaces.
             Ok(true)
         });
@@ -500,6 +532,8 @@ impl Document {
             CanvasBinding {
                 _effect: effect.clone(),
                 drawing: Default::default(),
+                hits: Default::default(),
+                tolerance,
             },
         );
         effect
@@ -658,6 +692,7 @@ impl Document {
         data: EventData,
     ) -> Option<DispatchOutcome> {
         self.deliver(target, kind.as_str(), data, EventContext::default())
+            .map(|(outcome, _)| outcome)
     }
     pub(crate) fn dispatch_at(
         &mut self,
@@ -667,19 +702,19 @@ impl Document {
         context: EventContext,
     ) -> bool {
         self.deliver(target, kind, data, context)
-            .is_some_and(|o| !o.default_prevented)
+            .is_some_and(|(o, _)| !o.default_prevented)
     }
 
-    fn deliver(
+    pub(crate) fn deliver(
         &mut self,
         target: NodeId,
         kind: &'static str,
         data: EventData,
         context: EventContext,
-    ) -> Option<DispatchOutcome> {
+    ) -> Option<(DispatchOutcome, Option<crate::events::CaptureRequest>)> {
         self.node(target)?;
         if self.listeners.is_empty() && (kind != "click" || self.handlers.is_empty()) {
-            return Some(DispatchOutcome::default());
+            return Some((DispatchOutcome::default(), None));
         }
         let path: Vec<_> =
             std::iter::successors(Some(target), |&id| self.node(id)?.parent()).collect();
@@ -728,10 +763,13 @@ impl Document {
                 });
             }
         }
-        Some(DispatchOutcome {
-            default_prevented: event.prevented,
-            propagation_stopped: event.stopped,
-        })
+        Some((
+            DispatchOutcome {
+                default_prevented: event.prevented,
+                propagation_stopped: event.stopped,
+            },
+            event.context.request,
+        ))
     }
     pub(crate) fn set_attr(
         &mut self,
@@ -792,6 +830,33 @@ impl Document {
     }
 
     fn remove_subtree(&mut self, root: NodeId) {
+        // Dispatch before retiring the listeners, including for a keyed eviction.
+        if let Some(gesture) = self.gesture
+            && std::iter::successors(Some(gesture.target), |&id| self.node(id)?.parent())
+                .any(|id| id == root)
+        {
+            self.gesture = None;
+            let kind = if gesture.auxiliary {
+                "auxcancel"
+            } else {
+                "pointercancel"
+            };
+            untracked(|| {
+                self.dispatch_at(
+                    gesture.target,
+                    kind,
+                    EventData::Pointer {
+                        pointer: gesture.pointer,
+                        position: gesture.position,
+                    },
+                    EventContext {
+                        button: None,
+                        buttons: [false; 3],
+                        ..gesture.context
+                    },
+                )
+            });
+        }
         let mut stack = vec![root];
         while let Some(id) = stack.pop() {
             self.handlers.remove(&id);

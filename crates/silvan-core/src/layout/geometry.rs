@@ -193,7 +193,7 @@ pub(super) fn mapped(r: Rect, m: Affine) -> Rect {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) struct Region {
+pub(crate) struct Region {
     pub rect: Rect,
     pub radius: f32,
     pub corners: [[f32; 2]; 4],

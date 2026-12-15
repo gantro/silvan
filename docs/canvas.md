@@ -65,9 +65,127 @@ doc.bind_canvas(id, move || {
 
 `DomEvent::position()` reports logical window pixels for pointer and wheel events. `EventData::Pointer.position` keeps the same units. During dispatch by `InputView`, `DomEvent::canvas_position()` reports coordinates in the **target** canvas's drawing, including during capture and bubbling. It uses the same transform as paint, accounting for scrolling, CSS transforms, border, padding, `object-fit` and `object-position`. A non-canvas target, missing layout box, singular transform or manual `Document::dispatch` has no canvas position.
 
-For picking, use `layout.hit_test(point)` to respect clipping and stacking. Then use `layout.canvas_point(id, point)` to convert the point. Conversion alone does not test visibility or clamp coordinates. Points on padding, letterboxing or captured drags can lie outside the drawing. Apply any further transforms inside the recording when calling `canvas::hit_test`.
+### Camera and coordinate order
 
-Give an interactive canvas a descriptive `aria-label` and `tabindex="0"`. Handle `keydown` for keyboard equivalents. Let the default pointer-down action focus and capture the canvas. Track dragging through `pointermove` and clear it on both `pointerup` and `pointercancel`. Use `prevent_default()` on consumed moves to keep touch drags from panning the parent. [Dashboard input example](../examples/dashboard/model.rs)
+`canvas::Camera` is optional. The default maps model points directly to drawing
+points. Keep a camera per independent viewport, for example in a signal, and
+apply `camera.transform()` to a group when recording. An application can start
+with a rotated or sheared transform through `Camera::from_transform`.
+
+| Step | Coordinate change |
+| --- | --- |
+| Model | Apply local part transforms, then map model points with `camera.model_to_drawing`. |
+| Drawing | The canvas width and height attributes define intrinsic drawing units. `object-fit` and `object-position` place that drawing in the content box, inside border and padding. |
+| Window | Apply the element and ancestor CSS transforms, including transform origins and each scroll container's translation in its local space. `layout.canvas_to_window(id)` gives the combined drawing-to-logical-window affine for the current layout. |
+| Target | Multiply logical window coordinates by the device scale once for physical pixels. The desktop adapter divides incoming positions by that scale. |
+
+For a model point `p`, the logical window point is
+`layout.canvas_to_window(id)? * camera.transform() * p` using `canvas::Point`.
+In the reverse direction call `layout.canvas_point(id, logical_position)` and
+then `camera.drawing_to_model(drawing_position)`. These calls work between
+events. They deliberately allow a captured point outside the box. Singular or
+nonfinite conversions return `None`. To check containment and paint order, use
+`view.canvas_hit(id, logical_position)` for a keyed drawing or `layout.hit_test`
+for the element.
+
+Use `zoom_at(anchor, factor)` with a drawing-space anchor, even when the camera
+is rotated. `pan` adds a drawing-space displacement. `fit(model_bounds, size)`
+centers the bounds in the intrinsic drawing with uniform scale and clears
+rotation. `reset` restores identity. Invalid pan, fit and zoom requests return
+`false` and leave the previous transform intact.
+
+### Keyed hit regions
+
+Use the same recording for paint and input. Give interactive fills stable
+application keys. Use ordinary unkeyed paints for decorative guides and
+selection boxes. The following example uses a three-logical-pixel tolerance
+around an expanded stroke. Run it with the `canvas` and `macros` features.
+
+```rust
+use silvan::{Color, Document, NodeId, canvas::*};
+
+fn bind(doc: &mut Document, id: NodeId) -> silvan::Result<()> {
+    let mut line = BezPath::new();
+    line.move_to((8., 10.));
+    line.line_to((120., 10.));
+    let edge = stroke_path(&line, &Stroke::new(1.), 0.01)?;
+    doc.bind_interactive_canvas(id, 3., move || {
+        let mut c = Canvas::new();
+        c.fill_region(42, &edge, Color([20, 80, 130, 255]));
+        c
+    })?;
+    Ok(())
+}
+
+fn main() -> silvan::Result<()> {
+    let mut doc = Document::new();
+    let id = doc.try_mount(silvan::html! {
+        <canvas width="200" height="50" aria-label="Drawing edge"/>
+    })?;
+    bind(&mut doc, id)
+}
+```
+
+Read `event.canvas_hit()` inside pointer and wheel listeners. Picking visits
+keyed regions in reverse paint order through the recorded transforms and clips.
+A fill uses its own winding rule, including holes. A stroke uses the expanded
+outline that was painted. Tolerance measures distance to outline edges after
+transformation. Rectangular regions registered with `fill_rect_region` and clip
+boundaries remain exact. Invisible groups and fully transparent paints add no
+targets. An interactive binding replaces paint and hit regions together.
+
+For a standalone drawing use `finish_with_hits()` to obtain paint commands and
+a `HitRegions` map. Call `pick(drawing_to_window, logical_position, tolerance)`
+with the same transform used to display it. The standalone map knows only its
+recorded groups. The view also checks the host's masks, visibility, stacking and
+modal state. `finish()` and `draw()` carry paint only. For a single path use
+`hit_test` or `hit_test_with_tolerance`.
+
+### Pointer capture and sampling
+
+Give the drawing an accessible label and `tabindex="0"`. Supply keyboard
+commands for selection and editing. Use `view.handle_pointer(PointerInput {
+pointer, position, modifiers, action })` for synthetic input. Use logical window
+pixels and `PointerAction::Down(button)`, `Move`, `Up(button)`, `Wheel(delta)`
+or `Cancel`. Touch contacts carry distinct `Pointer::Touch(id)` values and use
+primary transitions. The view tracks held mouse buttons from accepted transitions.
+Listeners can inspect `event.button()`, `event.button_held(button)` and
+`event.modifiers()`.
+
+For a drawing gesture call `event.claim_pointer(policy)` on `pointerdown` or
+`auxdown`. The target keeps receiving movement outside its bounds. An explicit
+claim suppresses automatic touch scrolling and click activation. The policy
+controls only captured desktop mouse moves.
+
+- `PointerSampling::EveryMove` keeps delivered points in order for ink.
+- `PointerSampling::LatestPerFrame` permits consecutive positions to replace
+  each other until redraw or an ordered event. Calculate the preview from the
+  press snapshot and absolute position. Apply the release position before
+  committing. Direct synthetic calls always deliver the supplied samples.
+
+Save a snapshot at press. Commit once on release. Restore the snapshot from
+`pointercancel` or `auxcancel` when Escape, window blur, modal takeover,
+unmount or loss of capture interrupts a gesture. A host can explicitly report
+loss with `PointerAction::Cancel`. To end a gesture early, handle the final
+state yourself and call `event.release_pointer()` during motion. This ends
+routing without generating a click or cancellation. Unclaimed controls retain
+normal activation and touch scrolling.
+
+For native replay, keep one `DesktopPointer` per window. `translate` accepts
+a Winit event, scale and modifiers. It tracks the physical cursor for button
+and wheel events. Forward `InputEvent::Leave` and `WindowBlur` for the window
+lifecycle as well. See the [same trace through both paths](../tests/canvas/interaction.rs).
+
+### Synthetic two-contact evaluation
+
+`canvas::TwoContact` is an opt-in helper for synthetic touch IDs. Pass the ID,
+phase, drawing position and mutable camera to `update`. A single contact
+returns `false` so ordinary editing remains possible. When two IDs are tracked,
+the midpoint pans and the distance ratio zooms around the previous midpoint.
+A third ID is ignored. Canceling either tracked ID clears both contacts.
+If switching from a single-contact edit, cancel its preview before applying
+the pair. Native pinch routing remains deferred pending device tests for
+capture loss and parent scrolling.
 
 ### Wheel zoom
 
@@ -82,7 +200,7 @@ Bind `on:wheel={handler}` in `html!`, `on-wheel="{zoom}"` in an HTML file or use
 | `wheel_delta()` | Requested movement in logical window pixels, positive right and down. CSS scaling and zoom leave this value unchanged. |
 | `modifiers()` | Shift, Alt and the keyboard shortcut modifier. The shortcut is Command on macOS and Control without Alt on Windows and Linux. |
 
-The desktop host reverses Winit's wheel sign on both axes. One line is 36 logical pixels. Pixel deltas and the cursor are divided by the window scale. Synthetic hosts pass these logical values directly to `view.handle(InputEvent::Scroll { position, delta })` for empty modifiers or `view.handle_with_modifiers(event, modifiers)` for a specific gesture. Key events keep their own modifiers.
+The desktop host reverses Winit's wheel sign on both axes. One line is 36 logical pixels. Pixel deltas and the cursor are divided by the window scale. Synthetic hosts pass these logical values directly to `PointerAction::Wheel(delta)` with the cursor and modifiers on `PointerInput`. Key events keep their own modifiers.
 
 Call `prevent_default()` when consuming a gesture. For cursor-centered zoom, map the cursor back to the model with the old camera, then choose the new translation so that model point stays under the cursor. Signal writes flush even at a scroll limit. An unchanged view needs no redraw. Leave the event uncanceled to scroll the hit container and pass unused movement to its ancestors, subject to overscroll and modal boundaries. `stop_propagation()` alone allows scrolling. Vertical wheel input over open select options moves the highlight first and never reaches the drawing underneath.
 
@@ -92,7 +210,7 @@ Register `on:auxdown` on the canvas or an ancestor to opt in. An auxiliary press
 
 These events carry `EventData::Pointer` with `Pointer::Mouse` and share the position and modifier accessors above. They have no built-in focus, click or menu action. Use `event.button()` to identify a press or release and `event.button_held(MouseButton::Middle)` to track an orbit during movement. Held state reflects the change just delivered. On a secondary release, the application can request a menu and call `view.show_popup(anchor, panel)` from its window handler. See the [orbit and menu tests](../tests/input/mouse.rs).
 
-Synthetic hosts send button changes through `view.handle_mouse_button(button, pressed, position, modifiers)` and send mouse moves or cancellation through `handle_with_modifiers` with `InputEvent::Pointer`. `MouseButton::Primary` follows the existing pointer path. Only the primary button and touch use ordinary pointer activation. The returned boolean requests a frame when the view changes.
+Use `view.handle_pointer` for all button transitions, motion and cancellation. Existing `handle_mouse_button` and `handle_with_modifiers` calls remain supported. `MouseButton::Primary` follows the existing pointer path. Only the primary button and touch use ordinary pointer activation. The returned boolean requests a frame when the view changes.
 
 ## Paint and composition
 

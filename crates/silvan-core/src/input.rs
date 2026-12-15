@@ -1,7 +1,7 @@
 //! Window-independent interaction with the mounted, styled document.
 use crate::{
     Document, EventData, Interaction, LayoutTree, Modifiers, MouseButton, NodeId, Pointer,
-    PointerPhase, events::EventContext,
+    PointerAction, PointerInput, PointerPhase, events::EventContext,
 };
 use silvan_schema::{Color, DisplayList, PaintCommand, Rect, TextRenderMode};
 use silvan_text::editor::{Edit, Editor};
@@ -953,16 +953,84 @@ impl<'a> InputView<'a> {
         let text = self.field_text(id, text);
         self.edit(id, Edit::Replace(&text));
     }
+    /// Pick a keyed canvas region at a logical window position. Honor the
+    /// current modal, popups, CSS masks and topmost painted target.
+    #[cfg(feature = "canvas")]
+    pub fn canvas_hit(&self, id: NodeId, position: [f32; 2]) -> Option<u64> {
+        let binding = self.document.canvases.get(&id)?;
+        if !self.eligible(id)
+            || !self.layout.canvas_contains(id, position)
+            || self.hit(position) != Some(id)
+            || std::iter::successors(Some(id), |&n| self.document.node(n)?.parent())
+                .any(|n| self.layout.style(n).is_some() && self.layout.opacity(n) <= 0.)
+        {
+            return None;
+        }
+        binding.hits.pick(
+            self.layout.canvas_to_window(id)?,
+            position,
+            binding.tolerance,
+        )
+    }
     fn event_context(&self, id: NodeId, position: [f32; 2]) -> EventContext {
         #[cfg(not(feature = "canvas"))]
         let _ = (id, position);
         EventContext {
             #[cfg(feature = "canvas")]
             canvas_position: self.layout.canvas_point(id, position),
+            #[cfg(feature = "canvas")]
+            canvas_hit: self.canvas_hit(id, position),
             modifiers: self.modifiers,
             buttons: self.buttons,
             ..Default::default()
         }
+    }
+
+    /// Deliver a logical pointer sample. The view owns the held-button set.
+    /// Synthetic calls preserve every sample even when a native drag opts into batching.
+    pub fn handle_pointer(&mut self, input: PointerInput) -> Result<bool, String> {
+        let PointerInput {
+            pointer,
+            action,
+            modifiers,
+            position,
+        } = input;
+        if !position.iter().all(|v| v.is_finite()) && action != PointerAction::Cancel {
+            return Err("nonfinite pointer position".into());
+        }
+        let phase = match action {
+            PointerAction::Down(button) | PointerAction::Up(button) => {
+                let pressed = matches!(action, PointerAction::Down(_));
+                if pointer == Pointer::Mouse {
+                    return self.handle_mouse_button(button, pressed, position, modifiers);
+                }
+                if button != MouseButton::Primary {
+                    return Ok(false);
+                }
+                if pressed {
+                    PointerPhase::Down
+                } else {
+                    PointerPhase::Up
+                }
+            }
+            PointerAction::Move => PointerPhase::Move,
+            PointerAction::Cancel => PointerPhase::Cancel,
+            PointerAction::Wheel(delta) => {
+                if !delta.iter().all(|v| v.is_finite()) {
+                    return Err("nonfinite wheel distance".into());
+                }
+                return self
+                    .handle_with_modifiers(InputEvent::Scroll { position, delta }, modifiers);
+            }
+        };
+        self.handle_with_modifiers(
+            InputEvent::Pointer {
+                pointer,
+                phase,
+                position,
+            },
+            modifiers,
+        )
     }
 
     /// Apply input and report whether a new frame is needed. This is independent of
@@ -1085,7 +1153,11 @@ impl<'a> InputView<'a> {
                 {
                     self.layout.keyboard_focus = true;
                 }
-                self.key(&key, pressed, repeat, modifiers, text.as_deref())?
+                if pressed && key == "Escape" && self.captured().is_some() {
+                    self.cancel_capture();
+                } else {
+                    self.key(&key, pressed, repeat, modifiers, text.as_deref())?
+                }
             }
             InputEvent::Commit(s) => {
                 if let Some(id) = self.focused().filter(|id| self.editors.contains_key(id)) {

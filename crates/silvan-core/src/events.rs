@@ -34,6 +34,51 @@ pub struct Modifiers {
     pub alt: bool,
 }
 
+/// One logical-window input sample, shared by synthetic and desktop hosts.
+/// Touch contacts use the primary button transition with their own pointer ID.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PointerInput {
+    pub pointer: Pointer,
+    pub position: [f32; 2],
+    pub modifiers: Modifiers,
+    pub action: PointerAction,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PointerAction {
+    Down(MouseButton),
+    Move,
+    Up(MouseButton),
+    /// Logical scroll distance, positive right and down.
+    Wheel([f32; 2]),
+    /// The contact or platform capture was lost. Do not commit a drag.
+    Cancel,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PointerSampling {
+    /// Preserve every delivered sample, for example when drawing freehand.
+    #[default]
+    EveryMove,
+    /// The desktop host may retain just the latest position until a frame
+    /// or an ordered event. Use only for absolute-position mouse drags.
+    LatestPerFrame,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum CaptureRequest {
+    Claim(PointerSampling),
+    Release,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Gesture {
+    pub target: NodeId,
+    pub pointer: Pointer,
+    pub position: [f32; 2],
+    pub auxiliary: bool,
+    pub sampling: PointerSampling,
+    pub context: EventContext,
+}
+
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum EventData {
@@ -51,8 +96,10 @@ pub enum EventData {
 }
 
 // Additional input context accompanies each dispatch.
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 pub(crate) struct EventContext {
+    pub request: Option<CaptureRequest>,
+    pub canvas_hit: Option<u64>,
     pub canvas_position: Option<[f32; 2]>,
     pub wheel: Option<([f32; 2], [f32; 2])>,
     pub modifiers: Modifiers,
@@ -103,6 +150,24 @@ impl DomEvent {
     /// Captured events can lie outside the drawing. Other events return None.
     pub fn canvas_position(&self) -> Option<[f32; 2]> {
         self.context.canvas_position
+    }
+    /// Frontmost keyed region of the interactive target canvas.
+    pub fn canvas_hit(&self) -> Option<u64> {
+        self.context.canvas_hit
+    }
+    /// Claim the current down for an application gesture on the event target.
+    /// Subsequent moves and release stay routed there without native scrolling
+    /// or an implicit click. Claiming does not stop propagation.
+    pub fn claim_pointer(&mut self, sampling: PointerSampling) {
+        if matches!(self.kind, "pointerdown" | "auxdown") {
+            self.context.request = Some(CaptureRequest::Claim(sampling));
+        }
+    }
+    /// Give up a drag during motion without generating a click or cancel event.
+    pub fn release_pointer(&mut self) {
+        if matches!(self.kind, "pointermove" | "auxmove") {
+            self.context.request = Some(CaptureRequest::Release);
+        }
     }
     pub fn prevent_default(&mut self) {
         self.prevented = true;

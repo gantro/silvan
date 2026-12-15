@@ -1,6 +1,6 @@
 use crate::{InputWindowEvent, InputWindows, WindowAction};
 use silvan_core::Error;
-use silvan_core::{Color, InputEvent, InputView, Modifiers, Pointer, PointerPhase};
+use silvan_core::{Color, InputEvent, InputView, Modifiers, Pointer, PointerAction, PointerInput};
 use std::time::{Duration, Instant};
 use winit::{
     dpi::{LogicalPosition, LogicalSize},
@@ -70,6 +70,82 @@ fn wheel_input(cursor: [f64; 2], delta: MouseScrollDelta, scale: f64) -> ([f32; 
     (logical(cursor), delta)
 }
 
+/// Physical-to-logical pointer adapter used by the desktop host. Keep one
+/// per window when replaying native input. Non-pointer events return None.
+#[derive(Default)]
+pub struct DesktopPointer {
+    cursor: Option<[f64; 2]>,
+}
+
+impl DesktopPointer {
+    fn motion(&mut self, position: [f64; 2], scale: f64, modifiers: Modifiers) -> PointerInput {
+        self.cursor = Some(position);
+        PointerInput {
+            pointer: Pointer::Mouse,
+            position: position.map(|v| (v / scale) as f32),
+            modifiers,
+            action: PointerAction::Move,
+        }
+    }
+
+    /// CursorLeft and focus loss clear the last position. Forward Leave and
+    /// WindowBlur separately to the view. A release without coordinates cancels.
+    pub fn translate(
+        &mut self,
+        event: &WindowEvent,
+        scale: f64,
+        modifiers: Modifiers,
+    ) -> Option<PointerInput> {
+        if !scale.is_finite() || scale <= 0. {
+            return None;
+        }
+        let logical = |p: [f64; 2]| p.map(|v| (v / scale) as f32);
+        let (position, action) = match event {
+            WindowEvent::CursorMoved { position, .. } => {
+                return Some(self.motion([position.x, position.y], scale, modifiers));
+            }
+            WindowEvent::CursorLeft { .. } | WindowEvent::Focused(false) => {
+                self.cursor = None;
+                return None;
+            }
+            WindowEvent::MouseInput { button, state, .. } => {
+                let button = mouse_button(*button)?;
+                match (self.cursor, state) {
+                    (Some(p), ElementState::Pressed) => (logical(p), PointerAction::Down(button)),
+                    (Some(p), ElementState::Released) => (logical(p), PointerAction::Up(button)),
+                    (None, ElementState::Released) => ([0.; 2], PointerAction::Cancel),
+                    _ => return None,
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let (p, d) = wheel_input(self.cursor?, *delta, scale);
+                (p, PointerAction::Wheel(d))
+            }
+            WindowEvent::Touch(t) => {
+                let primary = silvan_core::MouseButton::Primary;
+                return Some(PointerInput {
+                    pointer: Pointer::Touch(t.id),
+                    position: logical([t.location.x, t.location.y]),
+                    modifiers,
+                    action: match t.phase {
+                        TouchPhase::Started => PointerAction::Down(primary),
+                        TouchPhase::Moved => PointerAction::Move,
+                        TouchPhase::Ended => PointerAction::Up(primary),
+                        TouchPhase::Cancelled => PointerAction::Cancel,
+                    },
+                });
+            }
+            _ => return None,
+        };
+        Some(PointerInput {
+            pointer: Pointer::Mouse,
+            position,
+            modifiers,
+            action,
+        })
+    }
+}
+
 fn input_modifiers(state: ModifiersState) -> Modifiers {
     Modifiers {
         shortcut: if cfg!(target_os = "macos") {
@@ -126,7 +202,7 @@ impl WheelMotion {
 pub(super) struct DesktopInput<'a> {
     pub view: InputView<'a>,
     clear: Option<Color>,
-    cursor: Option<[f64; 2]>,
+    pointer: DesktopPointer,
     wheel: Option<(silvan_core::NodeId, WheelMotion)>,
     cursor_icon: Option<CursorIcon>,
     modifiers: ModifiersState,
@@ -138,7 +214,7 @@ impl<'a> DesktopInput<'a> {
         Self {
             view,
             clear,
-            cursor: None,
+            pointer: DesktopPointer::default(),
             wheel: None,
             cursor_icon: Some(CursorIcon::Default),
             modifiers: ModifiersState::empty(),
@@ -160,7 +236,7 @@ impl<'a> DesktopInput<'a> {
         self.clipboard.as_mut()
     }
     pub fn synchronize(&mut self, window: &Window) {
-        if let Some(point) = self.cursor {
+        if let Some(point) = self.pointer.cursor {
             let scale = window.scale_factor();
             let cursor = self.view.cursor_at(point.map(|n| (n / scale) as f32));
             let icon = (cursor != "none").then(|| cursor.parse().unwrap_or(CursorIcon::Default));
@@ -211,7 +287,7 @@ impl<'a> DesktopInput<'a> {
             .set_reduced_motion(crate::motion_preference::reduced());
         self.view.layout.set_scrollbar_metrics(width, overlay);
         self.modifiers = ModifiersState::empty();
-        self.cursor = None;
+        self.pointer.cursor = None;
         self.ime_focus = None;
         self.synchronize(window);
     }
@@ -222,17 +298,11 @@ impl<'a> DesktopInput<'a> {
         scale: f64,
         left: bool,
     ) -> Result<bool, String> {
-        self.cursor = (!left).then_some(position);
         let modifiers = input_modifiers(self.modifiers);
-        let mut changed = self.view.handle_with_modifiers(
-            InputEvent::Pointer {
-                pointer: Pointer::Mouse,
-                phase: PointerPhase::Move,
-                position: position.map(|p| (p / scale) as f32),
-            },
-            modifiers,
-        )?;
+        let input = self.pointer.motion(position, scale, modifiers);
+        let mut changed = self.view.handle_pointer(input)?;
         if left {
+            self.pointer.cursor = None;
             changed |= self
                 .view
                 .handle_with_modifiers(InputEvent::Leave, modifiers)?;
@@ -250,7 +320,7 @@ impl<'a> DesktopInput<'a> {
     }
 
     pub fn queue_wheel(&mut self, delta: MouseScrollDelta, scale: f64) -> bool {
-        let Some(cursor) = self.cursor else {
+        let Some(cursor) = self.pointer.cursor else {
             return false;
         };
         let (position, [dx, dy]) = wheel_input(cursor, delta, scale);
@@ -315,7 +385,7 @@ impl<'a> DesktopInput<'a> {
             }
             WindowEvent::Focused(false) => {
                 self.modifiers = ModifiersState::empty();
-                self.cursor = None;
+                self.pointer.cursor = None;
                 InputEvent::WindowBlur
             }
             WindowEvent::Resized(size) => return self.resize(size.to_logical::<f32>(scale).into()),
@@ -327,45 +397,24 @@ impl<'a> DesktopInput<'a> {
                 return self.mouse_move([position.x, position.y], scale, false);
             }
             WindowEvent::CursorLeft { .. } => {
-                self.cursor = None;
+                self.pointer.cursor = None;
                 InputEvent::Leave
             }
-            WindowEvent::MouseInput { button, state, .. } => {
-                let Some(button) = mouse_button(*button) else {
+            WindowEvent::MouseInput { .. }
+            | WindowEvent::Touch(_)
+            | WindowEvent::MouseWheel { .. } => {
+                let Some(sample) = self.pointer.translate(event, scale, modifiers) else {
                     return Ok(false);
                 };
-                let pressed = *state == ElementState::Pressed;
-                if let Some(p) = self.cursor {
-                    let changed =
-                        self.view
-                            .handle_mouse_button(button, pressed, logical(p), modifiers)?;
-                    return self.after_input(changed);
-                }
-                if pressed || !self.view.mouse_button_held(button) {
+                if sample.action == PointerAction::Cancel
+                    && sample.pointer == Pointer::Mouse
+                    && let WindowEvent::MouseInput { button, .. } = event
+                    && !mouse_button(*button).is_some_and(|b| self.view.mouse_button_held(b))
+                {
                     return Ok(false);
                 }
-                InputEvent::Pointer {
-                    pointer: Pointer::Mouse,
-                    phase: PointerPhase::Cancel,
-                    position: [0.; 2],
-                }
-            }
-            WindowEvent::Touch(t) => InputEvent::Pointer {
-                pointer: Pointer::Touch(t.id),
-                position: logical([t.location.x, t.location.y]),
-                phase: match t.phase {
-                    TouchPhase::Started => PointerPhase::Down,
-                    TouchPhase::Moved => PointerPhase::Move,
-                    TouchPhase::Ended => PointerPhase::Up,
-                    TouchPhase::Cancelled => PointerPhase::Cancel,
-                },
-            },
-            WindowEvent::MouseWheel { delta, .. } => {
-                let Some(p) = self.cursor else {
-                    return Ok(false);
-                };
-                let (position, delta) = wheel_input(p, *delta, scale);
-                InputEvent::Scroll { position, delta }
+                let changed = self.view.handle_pointer(sample)?;
+                return self.after_input(changed);
             }
             WindowEvent::ModifiersChanged(m) => {
                 self.modifiers = m.state();

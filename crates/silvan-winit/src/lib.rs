@@ -11,7 +11,9 @@ mod scheduler;
 mod scrollbar;
 mod windows;
 pub use files::{FileDialog, FileSelection};
-pub use input::{run_input_window, run_input_window_with, run_input_window_with_textures};
+pub use input::{
+    DesktopPointer, run_input_window, run_input_window_with, run_input_window_with_textures,
+};
 use silvan_wgpu::DisplayList;
 pub use silvan_wgpu::FrameLatency;
 #[cfg(feature = "devtools")]

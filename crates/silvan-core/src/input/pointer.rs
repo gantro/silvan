@@ -1,4 +1,8 @@
 use super::*;
+use crate::{
+    PointerSampling,
+    events::{CaptureRequest, Gesture},
+};
 
 impl InputView<'_> {
     pub(super) fn retarget_hover(&mut self) -> bool {
@@ -78,14 +82,72 @@ impl InputView<'_> {
         } else if pointer != Pointer::Mouse {
             context.buttons = [false; 3];
         }
-        self.document
-            .dispatch_at(id, kind, EventData::Pointer { pointer, position }, context)
+        self.route_pointer(id, kind, pointer, position, context)
+    }
+
+    fn route_pointer(
+        &mut self,
+        id: NodeId,
+        kind: &'static str,
+        pointer: Pointer,
+        position: [f32; 2],
+        context: EventContext,
+    ) -> bool {
+        let Some((outcome, request)) =
+            self.document
+                .deliver(id, kind, EventData::Pointer { pointer, position }, context)
+        else {
+            return false;
+        };
+        match request {
+            Some(CaptureRequest::Claim(sampling)) => {
+                self.document.gesture = Some(Gesture {
+                    target: id,
+                    pointer,
+                    position,
+                    sampling,
+                    auxiliary: kind == "auxdown",
+                    context,
+                });
+                return true;
+            }
+            Some(CaptureRequest::Release) => {
+                self.clear_pointer();
+                return false;
+            }
+            None => {}
+        }
+        if let Some(gesture) = &mut self.document.gesture {
+            gesture.position = position;
+            gesture.context = context;
+            if matches!(kind, "pointerup" | "pointercancel" | "auxcancel")
+                || kind == "auxup" && self.auxiliary.is_none()
+            {
+                self.document.gesture = None;
+            }
+            return false;
+        }
+        !outcome.default_prevented
+    }
+
+    fn clear_pointer(&mut self) {
+        self.document.gesture = None;
+        self.buttons = [false; 3];
+        self.auxiliary = None;
+        self.capture = None;
+        self.scrollbar_drag = None;
+        self.state.active = None;
     }
 
     /// Whether a host can combine consecutive captured mouse moves. A
-    /// pointermove listener anywhere on the dispatch path needs every event.
+    /// pointermove listener receives every event unless the gesture explicitly
+    /// requests [PointerSampling::LatestPerFrame].
     /// Direct calls to [Self::handle] always deliver the supplied events.
     pub fn can_coalesce_mouse_moves(&self) -> bool {
+        if let Some(gesture) = self.document.gesture {
+            return gesture.pointer == Pointer::Mouse
+                && gesture.sampling == PointerSampling::LatestPerFrame;
+        }
         // Thumb movement uses the original grab offset and never dispatches
         // pointermove to the content underneath the scrollbar.
         if let Some((pointer, ..)) = self.scrollbar_drag {
@@ -162,15 +224,7 @@ impl InputView<'_> {
         let kind = if pressed { "auxdown" } else { "auxup" };
         let mut context = self.event_context(id, position);
         context.button = Some(button);
-        self.document.dispatch_at(
-            id,
-            kind,
-            EventData::Pointer {
-                pointer: Pointer::Mouse,
-                position,
-            },
-            context,
-        );
+        self.route_pointer(id, kind, Pointer::Mouse, position, context);
         if self.document.flush().is_empty() && !hover_changed {
             return Ok(false);
         }
@@ -185,10 +239,12 @@ impl InputView<'_> {
         }
         self.scrollbar_drag = None;
         if let Some(c) = self.capture.take() {
-            self.custom_pointer(c.target, c.pointer, PointerPhase::Cancel, c.last);
+            if self.document.gesture.is_none() {
+                self.custom_pointer(c.target, c.pointer, PointerPhase::Cancel, c.last);
+            }
             self.dispatch_pointer(c.target, "pointercancel", c.pointer, c.last);
         }
-        self.state.active = None;
+        self.clear_pointer();
     }
     pub(super) fn pointer(
         &mut self,
@@ -306,7 +362,11 @@ impl InputView<'_> {
                 if !self.dispatch_pointer(actual.unwrap_or(id), "pointerdown", pointer, p) {
                     return Ok(true);
                 }
-                self.custom_pointer(id, pointer, phase, p);
+                let claimed = self.document.gesture.is_some();
+                let id = self.document.gesture.map_or(id, |g| g.target);
+                if !claimed {
+                    self.custom_pointer(id, pointer, phase, p);
+                }
                 self.focus(Some(id));
                 self.capture = Some(Capture {
                     pointer,
@@ -320,6 +380,9 @@ impl InputView<'_> {
                 // Capture routes events to the control. Styling starts at
                 // the pressed descendant and includes its ancestors.
                 self.state.active = actual;
+                if claimed {
+                    return Ok(true);
+                }
                 if pointer == Pointer::Mouse && self.widget(id) == Widget::Other {
                     self.layout
                         .select_point(&self.document, self.root, p, false);
@@ -340,7 +403,9 @@ impl InputView<'_> {
                         || !self.document.flush().is_empty());
                 };
                 if !self.dispatch_pointer(c.target, "pointermove", pointer, p) {
-                    self.capture = Some(Capture { last: p, ..c });
+                    if let Some(capture) = &mut self.capture {
+                        capture.last = p;
+                    }
                     return Ok(true);
                 }
                 self.custom_pointer(c.target, pointer, phase, p);

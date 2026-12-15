@@ -489,16 +489,33 @@ impl<'a> LayoutTree<'a> {
     /// This does not test containment. Use hit_test first for uncaptured input.
     #[cfg(feature = "canvas")]
     pub fn canvas_point(&self, id: NodeId, point: [f32; 2]) -> Option<[f32; 2]> {
+        crate::canvas::project(
+            silvan_vector::path::checked_inverse(self.canvas_to_window(id)?)?,
+            point,
+        )
+    }
+    /// Intrinsic drawing to logical window, including object fit, nested CSS
+    /// transforms and ancestor scroll. Captured points need no containment test.
+    #[cfg(feature = "canvas")]
+    pub fn canvas_to_window(&self, id: NodeId) -> Option<Affine> {
         let node = self.nodes.get(&id)?;
         let Leaf::Canvas(size) = self.tree.get_node_context(node.key)? else {
             return None;
         };
         let p = self.first_box(id)?;
         let area = self.content_box(id, p.rect);
-        let transform = Self::canvas_transform(&node.style, area, *size);
-        let local = transform.inverse() * p.space.local(point)?;
-        let xy = [local.x as f32, local.y as f32];
-        xy.iter().all(|n| n.is_finite()).then_some(xy)
+        let transform = p.space.world * Self::canvas_transform(&node.style, area, *size);
+        silvan_vector::path::checked_inverse(transform)?;
+        Some(transform)
+    }
+
+    #[cfg(feature = "canvas")]
+    pub(crate) fn canvas_contains(&self, id: NodeId, point: [f32; 2]) -> bool {
+        self.first_box(id).is_some_and(|p| {
+            self.pointer_eligible(id)
+                && p.space
+                    .hit(Region::new(self.content_box(id, p.rect), 0.), point)
+        })
     }
     /// Refresh styles and intrinsic measurements. Returns true when box layout ran.
     pub fn update(
@@ -1208,7 +1225,7 @@ impl<'a> LayoutTree<'a> {
         }
         geometry::transform(&self.nodes[&id].style, rect)
     }
-    fn opacity(&self, id: NodeId) -> f32 {
+    pub(crate) fn opacity(&self, id: NodeId) -> f32 {
         let target = self.nodes[&id].style.opacity();
         #[cfg(any(feature = "animations", feature = "canvas"))]
         {

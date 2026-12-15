@@ -14,7 +14,7 @@ include.workspace = true
 [features]
 accessibility = ["dep:accesskit"]
 animations = []
-canvas = []
+canvas = ["dep:silvan-vector"]
 devtools = ["silvan-schema/devtools"]
 
 [dependencies]
@@ -24,6 +24,7 @@ taffy.workspace = true
 slotmap.workspace = true
 silvan-schema.workspace = true
 silvan-text.workspace = true
+silvan-vector = { workspace = true, optional = true }
 
 [lints]
 workspace = true

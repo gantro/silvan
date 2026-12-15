@@ -1,11 +1,11 @@
 #[path = "../../examples/viewport/view.rs"]
-mod view;
+pub(super) mod view;
 
 use silvan::{InputEvent, Modifiers, Pointer, PointerPhase, canvas::Point};
 
 #[test]
 fn cursor_zoom_repaints_the_pick_and_leaves_the_page_in_place() -> silvan::Result<()> {
-    for scale in [1., 2.] {
+    for scale in [1., 1.5, 2.] {
         let model = view::Viewport::new();
         let mut v = view::app()?.mount(|| model.root())?;
         model.bind(&mut v)?;
@@ -23,7 +23,7 @@ fn cursor_zoom_repaints_the_pick_and_leaves_the_page_in_place() -> silvan::Resul
         #[cfg(feature = "headless")]
         let mut gpu = silvan::OffscreenRenderer::new(&v.scene(silvan::Color([255; 4])))?;
         for zoom in [1., 2.] {
-            assert_eq!(model.selected.get(), 1);
+            assert_eq!(model.selection.get(), [1]);
             for phase in [PointerPhase::Down, PointerPhase::Up] {
                 v.handle(InputEvent::Pointer {
                     pointer: Pointer::Mouse,
@@ -32,8 +32,8 @@ fn cursor_zoom_repaints_the_pick_and_leaves_the_page_in_place() -> silvan::Resul
                 })?;
             }
             assert_eq!(v.focused(), Some(canvas));
-            assert_eq!(model.selected.get(), 0);
-            assert_eq!(model.camera.get().inverse() * anchor, anchor);
+            assert_eq!(model.selection.get(), [0]);
+            assert_eq!(model.camera.get().transform().inverse() * anchor, anchor);
             let expected = format!("Base  ·  {:.0}%", zoom * 100.);
             assert_eq!(
                 v.document.node(text).unwrap().text(),
@@ -54,10 +54,10 @@ fn cursor_zoom_repaints_the_pick_and_leaves_the_page_in_place() -> silvan::Resul
             #[cfg(feature = "headless")]
             {
                 gpu.set_scene_at_scale(&v.scene(silvan::Color([255; 4])), scale)?;
-                let s = scale as usize;
-                let pixels = gpu.render(520 * s as u32, 380 * s as u32, scale)?;
+                let width = (520. * scale) as u32;
+                let pixels = gpu.render(width, (380. * scale) as u32, scale)?;
                 // x=90 crosses the left edge when it moves from 100 to 80.
-                let i = (110 * s * 520 * s + 90 * s) * 4;
+                let i = ((110. * scale) as usize * width as usize + (90. * scale) as usize) * 4;
                 let expected = if zoom == 1. {
                     [20, 42, 61, 255]
                 } else {
@@ -70,7 +70,7 @@ fn cursor_zoom_repaints_the_pick_and_leaves_the_page_in_place() -> silvan::Resul
                 v.refresh()?;
                 assert!(v.handle(wheel(-36.))?);
                 assert_eq!(v.layout.scroll_offset(v.root), Some([0.; 2]));
-                assert_eq!(model.camera.get().as_coeffs()[0], 2.);
+                assert_eq!(model.zoom_level(), 2.);
             }
         }
         for (key, zoom) in [("+", 4.), ("-", 2.), ("0", 1.)] {
@@ -81,10 +81,10 @@ fn cursor_zoom_repaints_the_pick_and_leaves_the_page_in_place() -> silvan::Resul
                 modifiers: Modifiers::default(),
                 text: None,
             })?;
-            assert_eq!(model.camera.get().as_coeffs()[0], zoom);
+            assert_eq!(model.zoom_level(), zoom);
         }
         assert!(v.handle(wheel(36.))?);
-        assert_eq!(model.camera.get().as_coeffs()[0], 0.5);
+        assert_eq!(model.zoom_level(), 0.5);
         assert_eq!(v.layout.scroll_offset(v.root), Some([0.; 2]));
         assert!(v.handle_with_modifiers(
             wheel(36.),
@@ -93,7 +93,7 @@ fn cursor_zoom_repaints_the_pick_and_leaves_the_page_in_place() -> silvan::Resul
                 ..Default::default()
             }
         )?);
-        assert_eq!(model.camera.get().as_coeffs()[0], 0.5);
+        assert_eq!(model.zoom_level(), 0.5);
         assert_eq!(v.layout.scroll_offset(v.root), Some([0., 36.]));
     }
     Ok(())

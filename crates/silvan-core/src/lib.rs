@@ -23,7 +23,7 @@ mod layout;
 pub mod transition;
 pub use events::{
     DispatchOutcome, DomEvent, EventData, ListenerId, ListenerPhase, Modifiers, MouseButton, Phase,
-    Pointer, PointerPhase,
+    Pointer, PointerAction, PointerInput, PointerPhase, PointerSampling,
 };
 pub use input::{InputEvent, InputView};
 /// Frame scheduling requested by one completed input dispatch.

@@ -166,27 +166,32 @@ mod tests {
 
     #[test]
     fn drag_bursts_replace_pending_positions_without_losing_the_redraw() {
+        for scale in [1., 1.5, 2.] {
+            check_drag_burst(scale);
+        }
+    }
+    fn check_drag_burst(scale: f64) {
         let now = Instant::now();
         let mut frames = FrameScheduler::default();
-        assert!(frames.try_queue(Sample::movement([0., 20.], 1.)));
+        assert!(frames.try_queue(Sample::movement([0., 20.], scale)));
         assert_eq!(frames.next(true, now), Wake::Request);
         for x in 1..=480 {
-            assert!(frames.try_queue(Sample::movement([f64::from(x), 30.], 1.5)));
+            assert!(frames.try_queue(Sample::movement([f64::from(x), 30.], scale)));
             assert_eq!(frames.next(true, now), Wake::Wait);
         }
         assert_eq!(
             frames.take_input(),
-            Some(Sample::movement([480., 30.], 1.5))
+            Some(Sample::movement([480., 30.], scale))
         );
         assert_eq!(frames.take_input(), None);
         frames.redraw_received(now);
         assert_eq!(frames.next(true, now), Wake::Wait);
 
         // A release can consume the move before the redraw request.
-        assert!(frames.try_queue(Sample::movement([490., 30.], 1.5)));
+        assert!(frames.try_queue(Sample::movement([490., 30.], scale)));
         assert_eq!(
             frames.take_input(),
-            Some(Sample::movement([490., 30.], 1.5))
+            Some(Sample::movement([490., 30.], scale))
         );
         assert_eq!(frames.next(true, now), Wake::Request);
     }

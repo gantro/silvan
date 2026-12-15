@@ -2497,6 +2497,7 @@ dependencies = [
  "kurbo",
  "silvan-schema",
  "silvan-text",
+ "silvan-vector",
  "slotmap",
  "taffy",
 ]

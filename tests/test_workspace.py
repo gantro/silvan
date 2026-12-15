@@ -27,6 +27,9 @@ class WorkspaceBoundaries(unittest.TestCase):
     def test_downstream_collection_import(self):
         self.run_guide("collections.md", "validate_keys(", [])
 
+    def test_downstream_keyed_canvas(self):
+        self.run_guide("canvas.md", "doc.bind_interactive_canvas(", ["canvas", "macros"])
+
     def test_downstream_checked_loop(self):
         self.run_guide("collections.md", "let conflict = doc.try_flush()", ["macros"])
 

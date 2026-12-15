@@ -113,8 +113,8 @@ pub use virtual_table::{TableColumn, virtual_table};
 pub use silvan_core::{
     ClickEvent, CustomElement, Document, DomEvent, EventData, InputEvent, InputView,
     MeasureConstraints, MeasureSpace, Modifiers, MouseButton, Node, NodeId, Phase, Pointer,
-    PointerPhase, Signal, SortDirection, TablePosition, TableViewport, ValidatedInput, View,
-    VirtualTable, signal,
+    PointerAction, PointerInput, PointerPhase, PointerSampling, Signal, SortDirection,
+    TablePosition, TableViewport, ValidatedInput, View, VirtualTable, signal,
 };
 
 #[cfg(feature = "macros")]
@@ -339,7 +339,8 @@ pub mod canvas {
     pub use crate::graphics::{ExternalTextures, GpuSurface, TextureAlpha, wgpu};
     pub use silvan_core::canvas::*;
     pub use silvan_vector::path::{
-        BezPath, Cap, Circle, Join, Point, Shape, Stroke, fill_path, hit_test, stroke_path,
+        BezPath, Cap, Circle, Join, Point, Shape, Stroke, fill_path, hit_test,
+        hit_test_with_tolerance, stroke_path,
     };
 }
 #[cfg(feature = "animations")]
@@ -352,9 +353,9 @@ pub use silvan_wgpu::GlyphCacheStats;
 pub use silvan_wgpu::{FrameProfile, InstanceUpload, OffscreenRenderer, ReadbackProfile};
 #[cfg(feature = "desktop")]
 pub use silvan_winit::{
-    FileDialog, FileSelection, FrameLatency, InputWindowEvent, SceneEvent, SendError, WindowAction,
-    WindowHandle, event, run_input_window, run_input_window_with, run_window,
-    run_window_with_scale,
+    DesktopPointer, FileDialog, FileSelection, FrameLatency, InputWindowEvent, SceneEvent,
+    SendError, WindowAction, WindowHandle, event, run_input_window, run_input_window_with,
+    run_window, run_window_with_scale,
 };
 #[cfg(all(feature = "canvas", feature = "desktop"))]
 pub use silvan_winit::{run_input_window_with_textures, run_window_with_textures};

@@ -1,6 +1,9 @@
 #[cfg(any(feature = "macros", feature = "headless"))]
 use silvan::Rect;
 use silvan::{Color, Easing, FillRule, Transition, canvas::*};
+#[cfg(feature = "macros")]
+#[path = "canvas/interaction.rs"]
+mod interaction;
 #[cfg(feature = "headless")]
 #[path = "canvas/pixels.rs"]
 mod pixels;

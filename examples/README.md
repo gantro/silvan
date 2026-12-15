@@ -35,9 +35,24 @@ cargo run --locked --release -p silvan --features headless --example dashboard -
 cargo run --locked -p silvan --example viewport
 ```
 
-Select a part in the drawing or use **Next part**. The inspector shows its name and the zoom percentage. Wheel zoom keeps the model point beneath the cursor fixed. Hold Shift while scrolling or move over the inspector to scroll the page. Tab to the drawing and use **+**, **-** and **0** to zoom in, zoom out and reset.
+Select a part or drag a marquee across both. Drag a part to move it or the
+gold handle to resize it. Edits snap to five model units. Escape cancels an
+edit. **Undo** restores the last committed geometry.
 
-Add `-- --smoke` to check the native window after a scripted pick and zoom. The [viewport code](viewport/view.rs) also drives the [offscreen and input checks](../tests/canvas/viewport.rs).
+| Action | Pointer | Keyboard with drawing focused |
+| --- | --- | --- |
+| Select | Click a part | Left or Right, or use **Next part** |
+| Move | Drag a selection | Shift + Left or Right |
+| View | Middle-drag to pan and wheel to zoom at the cursor | **+**, **-**, **F** to fit, **0** to reset |
+| Commands | Right-click a part | Shift + F10, then Tab to a command |
+| Undo | **Undo** | Ctrl + Z or Command + Z |
+
+Hold Shift while scrolling or move over the inspector to scroll the page.
+The [viewport](viewport/view.rs) keeps snapping and edit history in the
+application. See [interaction checks](../tests/canvas/interaction.rs) and
+[offscreen checks](../tests/canvas/viewport.rs). Add `-- --smoke` to replay
+a stroke and a drag in a native window. Each sequence must present and then
+stay idle for 300 ms.
 
 ## Field note index
 
