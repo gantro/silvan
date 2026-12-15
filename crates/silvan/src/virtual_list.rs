@@ -9,12 +9,12 @@ pub fn virtual_list(
     row: impl Fn(usize) -> View + 'static,
 ) -> Result<(View, VirtualList), crate::CollectionError> {
     let list = VirtualList::new(count, row_height, overscan)?;
-    let (top, items, bottom) = (list.window(), list.window(), list.window());
+    let (top, items, bottom) = (list.clone(), list.clone(), list.clone());
     let view = html! {
         <div style="height:100%;overflow-y:scroll">
-            <div style={move || format!("height:{}px", top.get().before)}/>
-            for index in items.get().rows { row(index) }
-            <div style={move || format!("height:{}px", bottom.get().after)}/>
+            <div style={move || format!("height:{}px", top.window().before)}/>
+            for index in items.window().rows { row(index) }
+            <div style={move || format!("height:{}px", bottom.window().after)}/>
         </div>
     };
     Ok((view, list))

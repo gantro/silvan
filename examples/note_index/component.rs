@@ -80,6 +80,7 @@ fn review_cell(record: u64, reviews: Reviews) -> View {
     let label = reviews.clone();
     html! {<td aria-label={move || format!("Note {record}: review {}/4",label.level(record))}/>}
         .with_custom_element(ReviewMeter { record, reviews })
+        .expect("empty custom leaf")
 }
 
 pub fn stylesheet() -> &'static silvan::Stylesheet {

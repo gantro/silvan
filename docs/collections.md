@@ -40,7 +40,58 @@ For records, pass the same key the loop will use, for example `validate_keys(tas
 
 In an event handler, catch a rejected import and show the error alongside the current view. Leaving the signal and data unchanged preserves focus, text selection, drafts and undo history. For an append, subtract the previous length from `duplicate_index` to locate the conflict in the incoming batch, assuming the current IDs are unique.
 
-Validation is opt-in. An unchecked duplicate in an `html!` loop still panics at mount or when the next flush reconciles it. The `virtual_table` builder and `VirtualTable::replace_keys` already return `Err("duplicate table record key")`. Use the helper before either call if you need the positions.
+## Recover a rejected loop
+
+The same `html!` syntax works with checked mounting and updates. Validate the
+complete candidate order before publishing whenever possible. For a loop over
+a signal owned by another component, handle rejection at the document boundary.
+
+```rust
+use silvan::{Document, html, signal};
+
+fn main() -> silvan::Result<()> {
+    let keys = signal(vec![1, 2]);
+    let read = keys.clone();
+    let mut doc = Document::new();
+    let root = doc.try_mount(html! {
+        <ol>for id in read.get() { html! { <li id={id}>{id}</li> } }</ol>
+    })?;
+    let first = doc.find_id(root, "1").unwrap();
+    keys.set(vec![2, 1, 2]);
+    let conflict = doc.try_flush().unwrap_err();
+    assert_eq!((conflict.first_index, conflict.duplicate_index), (0, 2));
+    assert_eq!(doc.find_id(root, "1"), Some(first));
+    keys.set(vec![2, 1, 3]);
+    doc.try_flush()?;
+    assert_eq!(doc.find_id(root, "1"), Some(first));
+    Ok(())
+}
+```
+
+A failed `try_mount` drops the entire attempted view. During reconciliation
+each loop checks the order before invoking a factory. New children remain
+detached until their nested loops have mounted successfully. A rejected
+branch retains its children, handlers and subscriptions. Other bindings in
+the batch still run. Application signals, factory side effects and external
+data are the caller's responsibility. Correct the source signal to retry.
+
+`KeyConflict` contains zero-based `first_index` and `duplicate_index`, the
+template `slot`, the macro call `location` and the loop `fragment`. Failed
+initial or nested mounts retire their temporary IDs. Inspect the source
+location in that case. Use `validate_keys` for the typed duplicate key,
+including key types without `Debug`. Table replacements return
+`CollectionError::DuplicateKey` with the key and both indices.
+
+`try_click` dispatches and checks the batch. `try_flush` reports the first
+outstanding conflict. `take_key_conflicts` drains any remaining rejections.
+The compatibility methods `flush` and `click` return changed IDs, leaving
+rejections available until consumed, superseded or unmounted. Use `mount`
+only for known-valid initial orders because it panics on a duplicate.
+
+For a mounted input view call `try_refresh` after changing data or use
+`handle_outcome` for synthetic input. Match `Error::KeyConflict`. A native
+window receives `InputWindowEvent::UpdateRejected`. See the
+[hosted example](v0.5.0.md#recoverable-updates) for handling a rejected import.
 
 ## Fixed-height lists
 
@@ -54,13 +105,37 @@ use silvan::{InputView, TextRenderMode, html, virtual_list};
 let (rows, controller) = virtual_list(100_000, 20.0, 2, |index| {
     html! { <div style="height:20px">{index}</div> }
 })?;
-let root = document.mount(rows);
+let root = document.try_mount(rows)?;
 let mut view = InputView::new(document, root, layout, [360., 400.], TextRenderMode::Raster)?;
-view.bind_virtual_list(root, controller)?;
+view.bind_virtual_list(root, controller.clone())?;
 view.set_virtual_list_count(root, 80_000)?;
 ```
 
 Two spacer boxes preserve total scroll extent. A 400-pixel viewport, 20-pixel rows and two overscan rows on each side retain 24 rows at an aligned interior offset. A fractional offset can expose one additional partial row.
+
+### Reading a row window
+
+`VirtualList::window()` and `VirtualTable::window()` return an owned
+`RowWindow`. Reads inside a binding subscribe to changes. Cloning a controller
+shares the model. Editing a returned snapshot only changes the local copy.
+Use `list.set_count(n)` to validate the new extent and clamp the range, then
+call `view.try_refresh()` outside an event. `view.set_virtual_list_count(root, n)`
+does both. A rejected extent leaves the previous count and window intact.
+
+All ranges are zero-based and half-open in current record order. They are
+empty before placement or when the body has zero height. A row touching
+only an edge has zero intersection.
+
+| Read | Rows included | Example with 20 px rows, 61 px offset, 100 px body and overscan 2 |
+| --- | --- | --- |
+| `window.rows` | Mounted, including overscan on each available side | `1..11` |
+| `window.intersecting` | Positive overlap with the body, including partial rows | `3..9` |
+| `window.fully_visible` | Entire row inside the body | `4..8` |
+
+`before` and `after` are spacer heights in logical pixels outside the mounted
+range. `table.mounted_keys()`, the compatibility spelling `visible_keys()`
+and the settled `TableViewport` rows and keys include overscan. Use
+`table.viewport().offset` for movement within a row.
 
 ## Sortable tables
 
@@ -73,6 +148,11 @@ cargo run --locked -p silvan --example note_index
 Use `virtual_table` with a label, unique `u64` keys, `TableColumn` widths, row height, overscan, a comparator and a cell factory. The comparator receives a zero-based column index and two record keys. The factory returns a `td` view for one key and column. The returned view already carries its controller. Mount the view directly and keep the returned controller to inspect or change table state.
 
 Keep edits in application state keyed by record ID. Sorting keeps visible cells mounted when possible. When a row returns after scrolling out of the mounted range, the factory builds its cells from the stored record. Use the controller to inspect the selected key, active position, current order and mounted range.
+
+`sort()` returns a zero-based column with `SortDirection::Ascending` or
+`SortDirection::Descending`, or `None` in insertion order. Repeated header
+activation reverses direction. `replace_keys` reapplies the current direction
+and preserves surviving selection and first-column pinning.
 
 ### Insert, filter and restore records
 
@@ -87,7 +167,7 @@ fn show_tasks(
     keys: Vec<u64>,
 ) -> silvan::Result<()> {
     table.replace_keys(keys)?;
-    Ok(view.refresh()?)
+    view.try_refresh()
 }
 ```
 

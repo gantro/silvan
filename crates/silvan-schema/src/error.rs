@@ -66,6 +66,29 @@ impl StdError for CollectionError {
     }
 }
 
+/// A rejected keyed template slot. Indices and slot numbers are zero-based.
+/// The fragment identifies the live loop on update. A failed mount retires its IDs.
+/// The source location also identifies loops whose fragment was never published.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyConflict {
+    pub fragment: crate::NodeId,
+    pub slot: usize,
+    pub location: &'static std::panic::Location<'static>,
+    pub first_index: usize,
+    pub duplicate_index: usize,
+}
+
+impl fmt::Display for KeyConflict {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{}: duplicate key in html! for slot {} at indices {} and {}",
+            self.location, self.slot, self.first_index, self.duplicate_index
+        )
+    }
+}
+impl StdError for KeyConflict {}
+
 /// A syntax error in a stylesheet, with one-based CSS source coordinates.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CssDiagnostic {
@@ -151,6 +174,7 @@ pub enum Error {
     Rejected(RequestError),
     Validation(ValidationError),
     Collection(CollectionError),
+    KeyConflict(KeyConflict),
     Stylesheet(StylesheetError),
     Css(CssDiagnostic),
     Io {
@@ -207,6 +231,7 @@ impl fmt::Display for Error {
             Self::Rejected(e) => e.fmt(f),
             Self::Validation(e) => e.fmt(f),
             Self::Collection(e) => e.fmt(f),
+            Self::KeyConflict(e) => e.fmt(f),
             Self::Stylesheet(e) => e.fmt(f),
             Self::Css(e) => e.fmt(f),
             Self::Io {
@@ -228,6 +253,7 @@ impl StdError for Error {
             Self::Rejected(e) => e,
             Self::Validation(e) => e,
             Self::Collection(e) => e,
+            Self::KeyConflict(e) => e,
             Self::Stylesheet(e) => e,
             Self::Css(e) => e,
             Self::Io { source, .. } => source,
@@ -248,6 +274,7 @@ conversions! {
     RequestError => Self::Rejected,
     ValidationError => Self::Validation,
     CollectionError => Self::Collection,
+    KeyConflict => Self::KeyConflict,
     DuplicateKey<u64> => |e| Self::Collection(CollectionError::DuplicateKey(e)),
     StylesheetError => Self::Stylesheet,
     CssDiagnostic => Self::Css,

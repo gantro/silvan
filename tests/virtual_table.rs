@@ -84,6 +84,7 @@ fn meter_cell(key: u64, state: Record) -> View {
     state.alive.set(state.alive.get() + 1);
     html! {<td id={format!("meter-{key}")} aria-label={format!("Meter {key}")}/>}
         .with_custom_element(Meter(state))
+        .expect("empty custom leaf")
 }
 #[test]
 fn virtual_grid_navigates_sorts_and_restores_record_state() {
@@ -141,7 +142,7 @@ fn virtual_grid_navigates_sorts_and_restores_record_state() {
     assert_eq!(model.selected(), Some(0));
     key(&mut v, "ArrowUp", false);
     key(&mut v, "Enter", false);
-    assert_eq!(model.sort(), Some((1, true)));
+    assert_eq!(model.sort(), Some((1, silvan::SortDirection::Ascending)));
     assert_eq!(Some(old), v.document.find_id(v.root, "meter-0"));
     key(&mut v, "Enter", false);
     assert_eq!(model.row_index(0), Some(999));
@@ -335,7 +336,7 @@ fn note_index_keeps_mounted_identity_and_reveals_columns() {
     key(&mut view, "ArrowUp", false);
     key(&mut view, "ArrowLeft", false);
     key(&mut view, "Enter", false);
-    assert_eq!(model.sort(), Some((1, true)));
+    assert_eq!(model.sort(), Some((1, silvan::SortDirection::Ascending)));
     assert_eq!(model.row_index(1), Some(2));
     assert_eq!(model.selected(), Some(1));
     assert_eq!(
@@ -439,8 +440,8 @@ fn custom_baselines_and_paint_use_the_content_box() {
         ))
         .mount(|| {
             html! {<main>
-                child { html!{<span id="padded"/>}.with_custom_element(Leaf(first)) }
-                child { html!{<span id="plain"/>}.with_custom_element(Leaf(other)) }
+                child { html!{<span id="padded"/>}.with_custom_element(Leaf(first)).expect("empty custom leaf") }
+                child { html!{<span id="plain"/>}.with_custom_element(Leaf(other)).expect("empty custom leaf") }
             </main>}
         })
         .unwrap();

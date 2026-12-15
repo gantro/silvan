@@ -616,9 +616,10 @@ impl Value {
             _ => std::slice::from_ref(self),
         }
     }
-    pub fn layer(&self, index: usize) -> &Value {
+    /// Repeat nonempty lists. An explicitly empty layer list has no value.
+    pub fn layer(&self, index: usize) -> Option<&Value> {
         let xs = self.layers();
-        &xs[index % xs.len()]
+        xs.get(index.checked_rem(xs.len())?)
     }
     pub fn shadow(&self, text: bool) -> Option<CssShadow> {
         let Self::List(parts) = self else { return None };

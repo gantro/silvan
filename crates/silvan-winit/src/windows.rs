@@ -45,6 +45,8 @@ pub enum InputWindowEvent<M> {
     /// The native window and its system theme are available.
     Opened,
     Message(M),
+    /// The previous keyed branch is still live. Correct its signal and request Refresh.
+    UpdateRejected(silvan_core::KeyConflict),
     File(FileSelection),
     /// The host declined a queued picker request before showing a dialog.
     FileRejected {
@@ -327,6 +329,20 @@ impl<M: Send + 'static> Pane<'_, M> {
         }
         Ok(true)
     }
+    // Drain only the completed batch. A handler can repair the model and
+    // request a refresh without recursively dispatching a second rejection.
+    fn report_rejections(&mut self) -> Result<bool, RenderError> {
+        if let Content::Input(input, _) = &mut self.content {
+            for conflict in input.view.document.take_key_conflicts() {
+                let action = self.notify(InputWindowEvent::UpdateRejected(conflict))?;
+                if !self.apply(action)? {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+
     fn restyled(&mut self, event: InputWindowEvent<M>, changed: bool) -> Result<bool, RenderError> {
         if changed && let Content::Input(input, _) = &mut self.content {
             input.view.refresh()?;
@@ -560,9 +576,18 @@ impl<M: Send + 'static> Desktop<'_, M> {
             .iter()
             .position(|p| p.native.as_ref().is_some_and(|w| w.id() == id))
     }
-    fn finish(&mut self, events: &ActiveEventLoop, i: usize, result: Result<bool, RenderError>) {
+    fn finish(
+        &mut self,
+        events: &ActiveEventLoop,
+        i: usize,
+        result: Result<bool, RenderError>,
+    ) -> bool {
+        let result = match result {
+            Ok(true) => self.panes[i].report_rejections(),
+            other => other,
+        };
         match result {
-            Ok(true) => {}
+            Ok(true) => return true,
             Ok(false) => {
                 self.panes.remove(i);
                 if self.panes.is_empty() {
@@ -574,6 +599,7 @@ impl<M: Send + 'static> Desktop<'_, M> {
                 events.exit();
             }
         }
+        false
     }
     // A callback can close its own window while we walk the group.
     fn each_pane(
@@ -584,8 +610,7 @@ impl<M: Send + 'static> Desktop<'_, M> {
         let mut i = 0;
         while i < self.panes.len() {
             let result = update(&mut self.panes[i]);
-            let kept = matches!(result, Ok(true));
-            self.finish(events, i, result);
+            let kept = self.finish(events, i, result);
             if self.error.is_some() {
                 break;
             }
@@ -963,14 +988,14 @@ impl<M: Send + 'static> ApplicationHandler<Event<M>> for Desktop<'_, M> {
             Event::Command(key, c) => {
                 if let Some(i) = self.panes.iter().position(|p| p.handle.key == key) {
                     let result = self.command(i, c);
-                    self.finish(e, i, result)
+                    self.finish(e, i, result);
                 }
             }
             #[cfg(feature = "accessibility")]
             Event::Accessibility(event) => {
                 if let Some(i) = self.native_index(event.window_id) {
                     let result = self.accessibility(i, event.window_event);
-                    self.finish(e, i, result)
+                    self.finish(e, i, result);
                 }
             }
         }

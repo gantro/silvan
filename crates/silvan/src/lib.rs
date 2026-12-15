@@ -8,8 +8,8 @@
 //! # Bindings and lifetime
 //!
 //! Clone a [Signal] to share its value between a binding and a handler.
-//! [Document::flush] batches changes. A hosted view refreshes after input.
-//! For direct edits to a mounted view call [InputView::refresh] to reconcile
+//! [Document::try_flush] batches changes and reports rejected loops. A hosted view refreshes after input.
+//! For direct edits to a mounted view call [InputView::try_refresh] to reconcile
 //! controls and layout. Removing a subtree releases its bindings and handlers.
 //! Resolve fresh IDs when remounting.
 //!
@@ -44,8 +44,8 @@ pub use app::Windows;
 pub use keys::validate_keys;
 pub use silvan_core::{DispatchOutcome, EventName, ListenerId, ListenerPhase, Redraw};
 pub use silvan_schema::error::{
-    BoxError, CollectionError, CssDiagnostic, DuplicateKey, Error, RequestError, SetupError,
-    StylesheetError, ValidationError,
+    BoxError, CollectionError, CssDiagnostic, DuplicateKey, Error, KeyConflict, RequestError,
+    SetupError, StylesheetError, ValidationError,
 };
 #[cfg(feature = "devtools")]
 pub use silvan_schema::profile::Counter;
@@ -113,7 +113,8 @@ pub use virtual_table::{TableColumn, virtual_table};
 pub use silvan_core::{
     ClickEvent, CustomElement, Document, DomEvent, EventData, InputEvent, InputView,
     MeasureConstraints, MeasureSpace, Modifiers, MouseButton, Node, NodeId, Phase, Pointer,
-    PointerPhase, Signal, TablePosition, TableViewport, ValidatedInput, View, VirtualTable, signal,
+    PointerPhase, Signal, SortDirection, TablePosition, TableViewport, ValidatedInput, View,
+    VirtualTable, signal,
 };
 
 #[cfg(feature = "macros")]
@@ -208,9 +209,9 @@ pub use silvan_core::accesskit;
 /// In child position, `if condition { view }` mounts a child while the condition is true.
 /// `for key in keys { view }` retains a child per unique key. The body returns a `View` and
 /// runs only when a new child is needed. Both forms own a stable fragment in the document.
-/// Duplicate keys panic when the loop mounts or reconciles. Use [`validate_keys`]
-/// on the proposed order before updating the signal. [`virtual_table`] returns
-/// an error for duplicate initial keys.
+/// [Document::try_mount] and [Document::try_flush] report [KeyConflict] for
+/// duplicate keys. The old branch remains live on rejection. Use [validate_keys]
+/// to check a proposed order before updating the signal.
 ///
 /// ```
 /// use silvan::{html, signal};

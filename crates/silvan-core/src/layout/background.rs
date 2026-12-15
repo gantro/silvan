@@ -47,7 +47,7 @@ impl LayoutTree<'_> {
         let style = &self.nodes[&p.id].style;
         let keyword = style
             .get(&property)
-            .map(|v| v.layer(index))
+            .and_then(|v| v.layer(index))
             .and_then(Value::word)
             .unwrap_or(if property == P::BackgroundOrigin {
                 "padding-box"
@@ -123,7 +123,7 @@ impl LayoutTree<'_> {
             _ => return None,
         };
         let style = &self.nodes[&p.id].style;
-        let layer = |p| style.get(&p).map(|v| v.layer(index));
+        let layer = |p| style.get(&p).and_then(|v| v.layer(index));
         let dims_value = layer(P::BackgroundSize);
         let origin = self.background_box(p, P::BackgroundOrigin, index).rect;
         let extent = [origin.width, origin.height];

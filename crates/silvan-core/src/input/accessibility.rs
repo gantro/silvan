@@ -269,10 +269,10 @@ impl InputView<'_> {
             );
             n.set_column_index(pos.column);
             if pos.record.is_none()
-                && let Some((col, asc)) = model.sort()
+                && let Some((col, direction)) = model.sort()
                 && col == pos.column
             {
-                n.set_sort_direction(if asc {
+                n.set_sort_direction(if direction == crate::SortDirection::Ascending {
                     accesskit::SortDirection::Ascending
                 } else {
                     accesskit::SortDirection::Descending

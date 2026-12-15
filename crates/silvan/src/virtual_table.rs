@@ -74,7 +74,7 @@ pub fn virtual_table(
             </tr>
             <tbody style={body}>
                 <div aria-hidden="true" style={move || format!("height:{}px", top.window().before)}/>
-                for key in rows.visible_keys() {
+                for key in rows.mounted_keys() {
                     let style = style.clone();
                     let cell = cell.clone();
                     let selection = selection.clone();

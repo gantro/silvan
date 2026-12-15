@@ -19,7 +19,7 @@ pub fn cell(plan: Rc<Schedule>, id: u64, record: Rc<Record>) -> View {
             let status = if task.done { "complete" } else { "open" };
             format!("{}, {} to {}, {status}", task.name, iso(task.dates.start), iso(task.dates.finish))
         }}/>
-    }.with_custom_element(Bar { plan, id, record, offset: Cell::new(0.) })
+    }.with_custom_element(Bar { plan, id, record, offset: Cell::new(0.) }).expect("empty custom leaf")
 }
 
 struct Bar {

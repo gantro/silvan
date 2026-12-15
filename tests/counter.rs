@@ -1,5 +1,7 @@
 #[path = "../examples/counter/component.rs"]
 mod component;
+#[path = "counter/recovery.rs"]
+mod recovery;
 
 use component::counter;
 use silvan::{ClickEvent, Document, NodeId, html, signal};
@@ -385,12 +387,29 @@ fn conditional_and_keyed_slots_reconcile_their_own_children() {
 }
 
 #[test]
-#[should_panic(expected = "duplicate key in html! for slot")]
-fn unchecked_duplicate_keys_still_panic_at_mount() {
+fn invalid_initial_keys_do_not_publish_any_partial_children() {
     let mut doc = Document::new();
-    doc.mount(html! {
-        <ol>for key in [7, 7] { html! { <li>{key}</li> } }</ol>
-    });
+    let calls = Rc::new(Cell::new(0));
+    let builds = calls.clone();
+    let retained = Rc::new(());
+    let handler = retained.clone();
+    let error = doc
+        .try_mount(html! {
+            <ol><button on:click={move |_| { let _ = &handler; }}/>
+                for key in [2, 1, 2] {
+                    builds.set(builds.get() + 1);
+                    html! { <li>{key}</li> }
+                }
+            </ol>
+        })
+        .unwrap_err();
+    assert_eq!((error.first_index, error.duplicate_index), (0, 2));
+    assert_eq!(error.slot, 1);
+    assert!(error.location.file().ends_with("counter.rs"));
+    assert!(doc.node(error.fragment).is_none());
+    assert_eq!(calls.get(), 0);
+    assert_eq!(Rc::strong_count(&retained), 1);
+    assert!(doc.try_flush().unwrap().is_empty());
 }
 
 #[test]
@@ -403,8 +422,10 @@ fn a_duplicate_key_is_rejected_before_changing_any_child() {
     });
     let fragment = doc.node(root).unwrap().children()[0];
     let original = subtree(&doc, root);
-    keys.set(vec![3, 3]);
-    assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| doc.flush())).is_err());
+    keys.set(vec![2, 1, 2]);
+    let err = doc.try_flush().unwrap_err();
+    assert_eq!((err.first_index, err.duplicate_index), (0, 2));
+    assert_eq!(err.fragment, fragment);
     assert_eq!(subtree(&doc, root), original);
     keys.set(vec![2, 1]);
     assert_eq!(doc.flush(), [fragment]);
@@ -461,4 +482,57 @@ fn the_window_hit_region_updates_only_the_number_glyph_run() {
         }
     }
     assert_eq!((changed, reused), (1, 2));
+}
+
+#[test]
+fn nested_rejection_drops_staged_siblings_and_retries_on_inner_repair() {
+    let mut doc = Document::new();
+    let order = signal(vec![1]);
+    let items = order.clone();
+    let inner = signal(vec![4, 4]);
+    let nested = inner.clone();
+    let lifetime = Rc::new(());
+    let keep = lifetime.clone();
+    let progress = signal(0);
+    let status = progress.clone();
+    let root = doc
+        .try_mount(html! {
+            <main>
+                for k in items.get() {
+                    let token = keep.clone();
+                    let read = nested.clone();
+                    html! {<section id={k} on:click={move |_| { let _ = &token; }}>
+                        for index in if k == 3 {read.get()} else {vec![]} {
+                            html! {<span>{index}</span>}
+                        }
+                    </section>}
+                }
+                <p id="progress">{status.get()}</p>
+            </main>
+        })
+        .unwrap();
+    let before = doc.subtree(root);
+    let first = doc.find_id(root, "1").unwrap();
+    let refs = Rc::strong_count(&lifetime);
+    order.set(vec![2, 3, 1]);
+    progress.set(7);
+    let error = doc.try_flush().unwrap_err();
+    assert_eq!((error.first_index, error.duplicate_index), (0, 1));
+    assert_eq!(doc.subtree(root), before);
+    assert_eq!(Rc::strong_count(&lifetime), refs);
+    let label = doc.find_id(root, "progress").unwrap();
+    assert_eq!(
+        doc.node(doc.node(label).unwrap().children()[0])
+            .unwrap()
+            .text(),
+        Some("7")
+    );
+    inner.set(vec![4, 5]);
+    doc.try_flush().unwrap();
+    assert_eq!(doc.find_id(root, "1"), Some(first));
+    assert!(doc.find_id(root, "2").is_some());
+    assert!(doc.find_id(root, "3").is_some());
+    assert_eq!(Rc::strong_count(&lifetime), refs + 2);
+    doc.unmount(root);
+    assert_eq!(Rc::strong_count(&lifetime), 1);
 }

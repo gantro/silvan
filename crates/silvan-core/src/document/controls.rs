@@ -46,7 +46,7 @@ pub(super) fn attribute(name: &'static str, read: impl Fn() -> Option<String> + 
                 .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b));
         if !doc.set_attr(id, name, value) {
             // Re-evaluating an unchanged declaration preserves a user's edit.
-            return false;
+            return Ok(false);
         }
         if !mounting {
             let node = doc.node(id).unwrap();
@@ -72,7 +72,7 @@ pub(super) fn attribute(name: &'static str, read: impl Fn() -> Option<String> + 
                 _ => {}
             }
         }
-        true
+        Ok(true)
     })
 }
 

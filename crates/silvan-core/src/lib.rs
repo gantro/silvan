@@ -13,7 +13,7 @@ mod custom;
 pub use custom::{CustomElement, MeasureConstraints, MeasureSpace};
 mod table;
 mod validation;
-pub use table::{TablePosition, TableViewport, VirtualTable};
+pub use table::{SortDirection, TablePosition, TableViewport, VirtualTable};
 pub use validation::ValidatedInput;
 mod document;
 mod events;
@@ -41,7 +41,7 @@ pub use document::{Binding, ClickEvent, Document, Node, View};
 pub use layout::LayoutTree;
 pub use reactive::{Signal, signal};
 pub use silvan_schema::error::{
-    CollectionError, DuplicateKey, Error, RequestError, SetupError, StylesheetError,
+    CollectionError, DuplicateKey, Error, KeyConflict, RequestError, SetupError, StylesheetError,
     ValidationError,
 };
 pub use silvan_schema::{

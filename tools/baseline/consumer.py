@@ -31,6 +31,21 @@ def check_fixtures():
         raise ValueError("frozen 0.4.1 consumer sources have changed")
 
 
+def migrate_gantt(work):
+    """Adapt only the temporary copy. Keep the original sources and their hashes intact."""
+    folder = work / "examples/gantt"
+    bar = folder / "bar.rs"
+    old = bar.read_text(encoding="utf-8")
+    call, = [line for line in old.splitlines() if ".with_custom_element(" in line]
+    bar.write_text(old.replace(call, call + '.expect("empty custom leaf")'), encoding="utf-8")
+    planner = folder / "planner.rs"
+    old = planner.read_text(encoding="utf-8")
+    for col in ["0", "_"]:
+        for value, direction in [("true", "Ascending"), ("false", "Descending")]:
+            old = old.replace(f"Some(({col}, {value}))", f"Some(({col}, silvan::SortDirection::{direction}))")
+    planner.write_text(old, encoding="utf-8")
+
+
 @contextmanager
 def project(target, name, bins, features, *, alias="silvan", png=False):
     check_fixtures()

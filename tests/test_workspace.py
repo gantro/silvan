@@ -27,6 +27,9 @@ class WorkspaceBoundaries(unittest.TestCase):
     def test_downstream_collection_import(self):
         self.run_guide("collections.md", "validate_keys(", [])
 
+    def test_downstream_checked_loop(self):
+        self.run_guide("collections.md", "let conflict = doc.try_flush()", ["macros"])
+
     def test_downstream_validated_inputs(self):
         self.run_guide("input.md", "ValidatedInput::number(", ["macros"])
 

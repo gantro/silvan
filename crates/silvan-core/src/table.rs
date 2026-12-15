@@ -22,10 +22,16 @@ pub struct TablePosition {
     pub record: Option<u64>,
     pub column: usize,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SortDirection {
+    Ascending,
+    Descending,
+}
+
 struct Order {
     keys: Vec<u64>,
     indices: HashMap<u64, usize>,
-    sort: Option<(usize, bool)>,
+    sort: Option<(usize, SortDirection)>,
 }
 impl Order {
     fn new(keys: Vec<u64>) -> Result<Self, crate::CollectionError> {
@@ -48,15 +54,14 @@ impl Order {
 }
 struct Model {
     rows: VirtualList,
-    placement: Cell<(f32, f32)>,
     viewport: Signal<Rc<TableViewport>>,
     columns: usize,
     height: f32,
     order: Signal<Rc<Order>>,
     compare: Box<dyn Fn(usize, u64, u64) -> Ordering>,
-    active: Cell<TablePosition>,
+    active: Signal<TablePosition>,
     selected: Signal<Option<u64>>,
-    pinned: Cell<bool>,
+    pinned: Signal<bool>,
     reveal: Cell<bool>,
 }
 /// One mounted table's navigation and sort state. Application data is indexed by record key.
@@ -78,22 +83,27 @@ impl VirtualTable {
         let order = Order::new(keys)?;
         Ok(Self(Rc::new(Model {
             rows,
-            placement: Cell::default(),
             viewport: signal(Rc::default()),
             columns,
             height,
             order: signal(Rc::new(order)),
             compare: Box::new(compare),
-            active: Cell::default(),
+            active: signal(TablePosition::default()),
             selected: signal(None),
-            pinned: Cell::new(false),
+            pinned: signal(false),
             reveal: Cell::default(),
         })))
     }
     pub fn window(&self) -> RowWindow {
-        self.0.rows.window().get()
+        self.0.rows.window()
     }
+    /// Compatibility spelling for [Self::mounted_keys]. Includes overscan.
     pub fn visible_keys(&self) -> Vec<u64> {
+        self.mounted_keys()
+    }
+    /// Current keys including overscan. For clipped rows use [Self::window]'s
+    /// intersecting and fully_visible ranges.
+    pub fn mounted_keys(&self) -> Vec<u64> {
         self.0.order.get().keys[self.window().rows].to_vec()
     }
     /// Read the last completed layout. A binding that reads this snapshot
@@ -144,8 +154,8 @@ impl VirtualTable {
     pub fn active(&self) -> TablePosition {
         self.0.active.get()
     }
-    /// Sorted column and whether it is ascending.
-    pub fn sort(&self) -> Option<(usize, bool)> {
+    /// Sorted column and direction. Reading in a binding subscribes to order changes.
+    pub fn sort(&self) -> Option<(usize, SortDirection)> {
         self.0.order.get().sort
     }
     /// The first activation sorts ascending, and repeated activation reverses the order.
@@ -154,8 +164,12 @@ impl VirtualTable {
             return Err(crate::CollectionError::UnknownColumn(column));
         }
         let old = self.0.order.get();
-        let ascending = old.sort != Some((column, true));
-        self.update_order(old.keys.clone(), Some((column, ascending)), true)
+        let direction = if old.sort == Some((column, SortDirection::Ascending)) {
+            SortDirection::Descending
+        } else {
+            SortDirection::Ascending
+        };
+        self.update_order(old.keys.clone(), Some((column, direction)), true)
     }
 
     /// Replace the entire record set, reapplying the current sort without
@@ -172,14 +186,18 @@ impl VirtualTable {
     fn update_order(
         &self,
         keys: Vec<u64>,
-        sort: Option<(usize, bool)>,
+        sort: Option<(usize, SortDirection)>,
         sorting: bool,
     ) -> Result<(), crate::CollectionError> {
         let mut next = Order::new(keys)?;
-        if let Some((column, ascending)) = sort {
+        if let Some((column, direction)) = sort {
             next.keys.sort_by(|a, b| {
                 let rank = (self.0.compare)(column, *a, *b);
-                if ascending { rank } else { rank.reverse() }
+                if direction == SortDirection::Ascending {
+                    rank
+                } else {
+                    rank.reverse()
+                }
             });
             for (index, key) in next.keys.iter().enumerate() {
                 *next.indices.get_mut(key).unwrap() = index;
@@ -210,13 +228,12 @@ impl VirtualTable {
         self.0.order.set(Rc::new(next));
         // The keyed binding can run before the next layout pass. Reconcile
         // directly to the clamped window, never through a stale slice.
-        let (offset, height) = self.0.placement.get();
-        let offset = if self.0.reveal.get() {
-            self.reveal_offset(offset, height).unwrap_or(offset)
-        } else {
-            offset
-        };
-        self.0.rows.place(offset, height);
+        if self.0.reveal.get() {
+            let (offset, height) = self.0.rows.placement();
+            if let Some(offset) = self.reveal_offset(offset, height) {
+                self.0.rows.place(offset, height);
+            }
+        }
         Ok(())
     }
     pub fn select(&self, position: TablePosition) -> bool {
@@ -237,7 +254,6 @@ impl VirtualTable {
         true
     }
     pub(crate) fn place(&self, offset: f32, height: f32) -> bool {
-        self.0.placement.set((offset, height));
         self.0.rows.place(offset, height)
     }
     pub(crate) fn take_reveal(&self) -> bool {

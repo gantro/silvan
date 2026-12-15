@@ -133,6 +133,9 @@ fn partial_scroll_updates_a_bound_overlay_without_rebuilding_cells() {
         assert_eq!(snapshot.offset, [0., y]);
         assert_eq!(table.window().rows, snapshot.rows);
         assert_eq!(table.window().before, 24.);
+        assert_eq!(table.window().intersecting, 2..7);
+        assert_eq!(table.window().fully_visible, 3..6);
+        assert_eq!(table.mounted_keys(), snapshot.keys);
         assert_eq!(table.visible_keys(), snapshot.keys);
         assert_eq!(v.layout.bounds(task).unwrap().y, top);
         assert_eq!(v.layout.bounds(overlay).unwrap().y, top);
@@ -275,7 +278,7 @@ fn replace_reapplies_sort_keeps_identity_and_restores_header_navigation() {
     table.replace_keys(vec![4, 3, 2, 1]).unwrap();
     v.refresh().unwrap();
     assert_eq!(table.visible_keys(), [1, 2, 3, 4]);
-    assert_eq!(table.sort(), Some((1, true)));
+    assert_eq!(table.sort(), Some((1, silvan::SortDirection::Ascending)));
     assert_eq!(cell(&v, 3, 1), original);
     assert_eq!(table.selected(), Some(3));
     assert_eq!(table.active(), position);
@@ -285,7 +288,7 @@ fn replace_reapplies_sort_keeps_identity_and_restores_header_navigation() {
     table.replace_keys(vec![2, 4, 3]).unwrap();
     v.refresh().unwrap();
     assert_eq!(table.viewport().keys, [4, 3, 2]);
-    assert_eq!(table.sort(), Some((1, false)));
+    assert_eq!(table.sort(), Some((1, silvan::SortDirection::Descending)));
     assert_eq!(table.row_index(3), Some(1));
     assert_eq!(cell(&v, 3, 1), original);
     check_grid(&v, 3, Role::GridCell, 2, 1);
@@ -307,7 +310,7 @@ fn replace_reapplies_sort_keeps_identity_and_restores_header_navigation() {
     assert_eq!(table.row_index(5), None);
     assert_eq!(table.active(), position);
     assert_eq!(table.selected(), Some(3));
-    assert_eq!(table.sort(), Some((1, false)));
+    assert_eq!(table.sort(), Some((1, silvan::SortDirection::Descending)));
     v.refresh().unwrap();
     assert_eq!(v.document.subtree(v.root), order);
     assert_eq!(table.viewport(), prior);
@@ -590,4 +593,49 @@ fn pinned_column_clips_a_custom_bar_but_keeps_its_local_coordinates() {
     drag(&mut v, Pointer::Mouse, [110., 32.], [110., 32.]);
     assert_eq!(record.pointer.get(), Some([160., 8.]));
     assert_eq!(record.value.get(), 1);
+}
+
+#[test]
+fn initial_layout_checks_loops_in_lazy_cells() {
+    let (grid, _) = virtual_table(
+        "Nested",
+        vec![1],
+        vec![TableColumn::new("Item", 100.)],
+        24.,
+        1,
+        |_, a, b| a.cmp(&b),
+        |_, _| html! {<td>for key in [2, 1, 2] { html! {<span>{key}</span>} }</td>},
+    )
+    .unwrap();
+    let Err(silvan::Error::KeyConflict(error)) = app().size(260, 120).mount(|| grid) else {
+        panic!("the initial layout published a rejected row")
+    };
+    assert_eq!((error.first_index, error.duplicate_index), (0, 2));
+}
+
+#[test]
+fn replacement_preserves_a_pinned_selected_key_at_a_fractional_offset() {
+    let (grid, table) = tasks((1..=50).collect(), Rc::default());
+    table.set_first_column_pinned(true);
+    let mut v = app().size(260, 120).mount(|| grid).unwrap();
+    assert!(table.select(TablePosition {
+        record: Some(3),
+        column: 0
+    }));
+    v.try_refresh().unwrap();
+    scroll(&mut v, [100., 49.5]);
+    let pinned = cell(&v, 3, 0);
+    let rect = v.layout.bounds(pinned).unwrap();
+    assert_eq!(rect.x, 0.);
+    assert_eq!(table.viewport().offset, [100., 49.5]);
+    let prior = table.window();
+    assert!(table.replace_keys(vec![2, 1, 2]).is_err());
+    assert_eq!(table.window(), prior);
+    table.replace_keys((1..=60).collect()).unwrap();
+    v.try_refresh().unwrap();
+    assert!(table.first_column_pinned());
+    assert_eq!(table.selected(), Some(3));
+    assert_eq!(table.viewport().offset, [100., 49.5]);
+    assert_eq!(cell(&v, 3, 0), pinned);
+    assert_eq!(v.layout.bounds(pinned).unwrap(), rect);
 }

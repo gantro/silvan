@@ -4,7 +4,7 @@ use std::{
     rc::{Rc, Weak},
 };
 
-use crate::Document;
+use crate::{Document, KeyConflict};
 use silvan_schema::NodeId;
 
 // The document owns live effects. Neither a signal nor a pending update prolongs a mount.
@@ -60,7 +60,7 @@ impl<T> Signal<T> {
     }
 }
 
-pub(crate) type Update = Box<dyn FnMut(&mut Document, NodeId) -> bool>;
+pub(crate) type Update = Box<dyn FnMut(&mut Document, NodeId) -> Result<bool, KeyConflict>>;
 
 pub(crate) struct Effect {
     pub node: NodeId,
@@ -111,11 +111,22 @@ impl Effect {
         }
     }
 
-    pub fn evaluate(self: &Rc<Self>, document: &mut Document) -> bool {
+    pub fn evaluate(self: &Rc<Self>, document: &mut Document) -> Result<bool, KeyConflict> {
         self.queued.set(false);
         self.disconnect();
-        let _scope = ActiveScope(ACTIVE.replace(Some(self.clone())));
-        (self.update.borrow_mut())(document, self.node)
+        let scope = ActiveScope(ACTIVE.replace(Some(self.clone())));
+        let outcome = (self.update.borrow_mut())(document, self.node);
+        // A rejected staged child is about to lose all subscriptions. Let the
+        // enclosing slot retry when just the child's invalid source is repaired.
+        if outcome.is_err()
+            && let Some(parent) = &scope.0
+            && parent.queue.ptr_eq(&self.queue)
+        {
+            for source in self.dependencies.borrow().iter().filter_map(Weak::upgrade) {
+                parent.subscribe(&source);
+            }
+        }
+        outcome
     }
 }
 

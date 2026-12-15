@@ -1,6 +1,6 @@
 use crate::events::{DomEvent, EventContext, EventData, Listener, Phase};
 use crate::reactive::{Effect, Queue, Update, untracked};
-use crate::{DispatchOutcome, EventName, ListenerId, ListenerPhase};
+use crate::{DispatchOutcome, EventName, KeyConflict, ListenerId, ListenerPhase};
 use silvan_schema::{
     NodeId,
     template::{DomTemplate, SlotKind, TemplateKind},
@@ -22,6 +22,7 @@ pub struct ClickEvent {
     pub current_target: NodeId,
 }
 
+type Children = Box<dyn FnMut(&mut Document, NodeId, usize) -> Result<bool, KeyConflict>>;
 type Handler = Box<dyn FnMut(ClickEvent)>;
 
 /// Per-instance Rust bindings in the same order as the compiled slot table.
@@ -32,7 +33,7 @@ pub enum Binding {
     Click(Handler),
     Event(Box<dyn FnMut(&mut DomEvent)>),
     Child(Box<View>),
-    Children(Update),
+    Children(Children),
 }
 
 impl Binding {
@@ -59,33 +60,57 @@ impl Binding {
         Self::keyed(move || condition().then_some(()), move |()| child())
     }
 
+    #[track_caller]
     pub fn keyed<K, I>(keys: impl Fn() -> I + 'static, child: impl Fn(K) -> View + 'static) -> Self
     where
         K: Eq + Hash + Clone + 'static,
         I: IntoIterator<Item = K>,
     {
         let mut mounted = HashMap::<K, NodeId>::new();
-        Self::Children(Box::new(move |doc, fragment| {
+        let location = std::panic::Location::caller();
+        Self::Children(Box::new(move |doc, fragment, slot| {
             let keys: Vec<K> = keys().into_iter().collect();
-            let wanted: HashSet<&K> = keys.iter().collect();
-            assert_eq!(wanted.len(), keys.len(), "duplicate key in html! for slot");
+            // Validate the entire order before running even the first new factory.
+            let mut wanted = HashMap::with_capacity(keys.len());
+            for (duplicate_index, key) in keys.iter().enumerate() {
+                if let Some(first_index) = wanted.insert(key, duplicate_index) {
+                    return Err(KeyConflict {
+                        fragment,
+                        slot,
+                        location,
+                        first_index,
+                        duplicate_index,
+                    });
+                }
+            }
+            // A new child's own template can fail. Stage its root detached so
+            // the old order, effects and live controls survive a nested rejection.
             let mut order = Vec::with_capacity(keys.len());
-            let mut changed = false;
+            let mut staged = StagedChildren {
+                doc,
+                roots: Vec::new(),
+            };
             for key in &keys {
-                let existing = mounted
+                let id = if let Some(&id) = mounted
                     .get(key)
-                    .copied()
-                    .filter(|&id| doc.node(id).is_some());
-                let id = existing.unwrap_or_else(|| {
-                    let id = doc.mount_child(fragment, untracked(|| child(key.clone())));
-                    mounted.insert(key.clone(), id);
-                    changed = true;
+                    .filter(|&&id| staged.doc.node(id).is_some())
+                {
                     id
-                });
+                } else {
+                    let view = untracked(|| child(key.clone()));
+                    let id = staged.doc.mount_view(view)?;
+                    staged.roots.push((key, id));
+                    id
+                };
                 order.push(id);
             }
+            for (key, id) in staged.roots.drain(..) {
+                staged.doc.node_mut(id).unwrap().parent = Some(fragment);
+                mounted.insert(key.clone(), id);
+            }
+            drop(staged);
             mounted.retain(|key, id| {
-                if wanted.contains(key) {
+                if wanted.contains_key(key) {
                     return true;
                 }
                 if doc.node(*id).is_some() {
@@ -93,12 +118,11 @@ impl Binding {
                 }
                 false
             });
-            let children = &mut doc.node_mut(fragment).unwrap().children;
-            if *children != order {
-                *children = order;
-                changed = true;
+            if doc.node(fragment).unwrap().children == order {
+                return Ok(false);
             }
-            changed
+            doc.node_mut(fragment).unwrap().children = order;
+            Ok(true)
         }))
     }
 }
@@ -130,14 +154,24 @@ impl View {
     }
 
     /// Attach a measured Rust element to the empty root element of this view.
-    pub fn with_custom_element(mut self, element: impl crate::CustomElement) -> Self {
-        assert!(
-            self.template.nodes.len() == 1
-                && matches!(self.template.nodes[0].kind, TemplateKind::Element(_)),
-            "custom elements require an empty element"
-        );
+    pub fn with_custom_element(
+        mut self,
+        element: impl crate::CustomElement,
+    ) -> Result<Self, crate::ValidationError> {
+        let template = self.template;
+        if self.custom.is_some()
+            || self.validation.is_some()
+            || self.table.is_some()
+            || template.nodes.len() != 1
+            || !matches!(template.nodes[0].kind, TemplateKind::Element(i)
+                if !matches!(template.strings[i], "input" | "select" | "textarea" | "option" | "img" | "canvas"))
+        {
+            return Err(crate::ValidationError::Attachment(
+                "a custom leaf requires one empty element without a control, image or drawing binding",
+            ));
+        }
         self.custom = Some(Rc::new(element));
-        self
+        Ok(self)
     }
     #[doc(hidden)]
     pub fn with_virtual_table(mut self, table: crate::VirtualTable) -> Self {
@@ -158,6 +192,8 @@ impl View {
     ) -> Result<Self, crate::ValidationError> {
         let template = self.template;
         if self.validation.is_some()
+            || self.custom.is_some()
+            || self.table.is_some()
             || template.nodes.len() != 1
             || !matches!(template.nodes[0].kind, TemplateKind::Element(i) if template.strings[i] == "input")
         {
@@ -253,6 +289,8 @@ pub struct Document {
     pub(crate) tables: HashMap<NodeId, crate::VirtualTable>,
     pub(crate) validation: HashMap<NodeId, crate::ValidatedInput>,
     pending: Rc<Queue>,
+    // At most one outstanding rejection per live enclosing effect.
+    conflicts: VecDeque<(NodeId, KeyConflict)>,
 }
 
 #[cfg(feature = "canvas")]
@@ -285,6 +323,7 @@ impl Default for Document {
             tables: HashMap::new(),
             validation: HashMap::new(),
             pending: Rc::default(),
+            conflicts: VecDeque::new(),
         }
     }
 }
@@ -311,20 +350,22 @@ impl Document {
     }
 
     /// Instantiate the compiled preorder table once; subsequent updates address its live IDs.
+    ///
+    /// # Panics
+    /// Panics for duplicate initial keys. Use [Self::try_mount] for fallible data.
     pub fn mount(&mut self, view: View) -> NodeId {
-        let root = self.mount_view(view);
+        self.try_mount(view)
+            .unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// Instantiate a view or drop the entire attempted mount on a key conflict.
+    pub fn try_mount(&mut self, view: View) -> Result<NodeId, KeyConflict> {
+        let root = self.mount_view(view)?;
         self.resolve_radios();
-        root
+        Ok(root)
     }
 
-    fn mount_child(&mut self, fragment: NodeId, view: View) -> NodeId {
-        let id = self.mount_view(view);
-        self.node_mut(id).unwrap().parent = Some(fragment);
-        self.node_mut(fragment).unwrap().children.push(id);
-        id
-    }
-
-    fn mount_view(&mut self, view: View) -> NodeId {
+    fn mount_view(&mut self, view: View) -> Result<NodeId, KeyConflict> {
         let template = view.template;
         let strings = template.strings;
         let mut ids = Vec::with_capacity(template.nodes.len());
@@ -362,7 +403,7 @@ impl Document {
             mount.doc.node_mut(ids[style.node]).unwrap().inline_style =
                 Some((style.declarations)());
         }
-        for (slot, binding) in template.slots.iter().zip(view.bindings) {
+        for (index, (slot, binding)) in template.slots.iter().zip(view.bindings).enumerate() {
             let id = ids[slot.node];
             let update: Update = match (slot.kind, binding) {
                 (SlotKind::Click, Binding::Click(handler)) => {
@@ -378,10 +419,10 @@ impl Document {
                     let node = &mut doc.nodes[id.key_for(doc.id).unwrap()];
                     let value = read();
                     if node.text() == Some(&value) {
-                        return false;
+                        return Ok(false);
                     }
                     node.content = Content::Text(Cow::Owned(value));
-                    true
+                    Ok(true)
                 }),
                 (SlotKind::Attribute(i), Binding::Value(read)) => {
                     controls::attribute(strings[i], move || Some(read()))
@@ -390,14 +431,18 @@ impl Document {
                     controls::attribute(strings[i], read)
                 }
                 (SlotKind::Conditional, Binding::Child(child)) => {
-                    mount.doc.mount_child(id, *child);
+                    let child = mount.doc.mount_view(*child)?;
+                    mount.doc.node_mut(child).unwrap().parent = Some(id);
+                    mount.doc.node_mut(id).unwrap().children.push(child);
                     continue;
                 }
-                (SlotKind::Conditional | SlotKind::Keyed, Binding::Children(update)) => update,
+                (SlotKind::Conditional | SlotKind::Keyed, Binding::Children(mut update)) => {
+                    Box::new(move |doc, id| update(doc, id, index))
+                }
                 _ => panic!("binding does not match the compiled slot kind"),
             };
             let effect = Effect::new(id, update, &mount.doc.pending);
-            effect.evaluate(mount.doc);
+            effect.evaluate(mount.doc)?;
             mount.doc.effects.entry(id).or_default().push(effect);
         }
         // Resolve defaults only after all slots (including type and name) are bound.
@@ -422,13 +467,13 @@ impl Document {
                 let invalid = field.error().is_some();
                 changed |= doc.set_attr(id, "aria-invalid", invalid.then(|| "true".into()));
                 changed |= doc.set_attr(id, "data-silvan-invalid", invalid.then(String::new));
-                changed
+                Ok(changed)
             });
             let effect = Effect::new(root, update, &mount.doc.pending);
-            effect.evaluate(mount.doc);
+            effect.evaluate(mount.doc)?;
             mount.doc.effects.entry(root).or_default().push(effect);
         }
-        root
+        Ok(root)
     }
 
     /// Record a mounted canvas now and again when signals read by the callback change.
@@ -447,7 +492,7 @@ impl Document {
             let drawing = record();
             doc.canvases.get_mut(&id).unwrap().drawing = drawing;
             // The same commands may now reference invalidated GPU surfaces.
-            true
+            Ok(true)
         });
         let effect = Effect::new(id, update, &self.pending);
         self.canvases.insert(
@@ -457,27 +502,62 @@ impl Document {
                 drawing: Default::default(),
             },
         );
-        effect.evaluate(self);
+        effect
+            .evaluate(self)
+            .expect("canvas updates have no keyed children");
         Ok(())
     }
 
     /// Drain invalidated slots, returning each changed node once for layout or painting.
+    /// Rejected loops keep their old children. Inspect [Self::take_key_conflict]
+    /// or use [Self::try_flush] to receive a rejection directly.
     pub fn flush(&mut self) -> Vec<NodeId> {
         let mut changed = Vec::new();
         let mut seen = HashSet::new();
         loop {
             let next = self.pending.borrow_mut().pop_front();
             let Some(next) = next else { break };
-            if let Some(effect) = next.upgrade()
-                && effect.evaluate(self)
-                && seen.insert(effect.node)
-            {
-                changed.push(effect.node);
+            let Some(effect) = next.upgrade() else {
+                continue;
+            };
+            // Finish unrelated work even if one branch rejects its proposed order.
+            if !self.conflicts.is_empty() {
+                self.conflicts.retain(|(node, _)| *node != effect.node);
+            }
+            match effect.evaluate(self) {
+                Ok(true) if seen.insert(effect.node) => changed.push(effect.node),
+                Ok(_) => {}
+                Err(error) => self.conflicts.push_back((effect.node, error)),
             }
         }
         self.resolve_radios();
         changed.retain(|&id| self.node(id).is_some());
         changed
+    }
+
+    /// Drain the batch and return the first unreported conflict, if any.
+    /// Other bindings still run. The rejected loop stays subscribed to its source.
+    pub fn try_flush(&mut self) -> Result<Vec<NodeId>, KeyConflict> {
+        let changed = self.flush();
+        self.take_key_conflict().map_or(Ok(changed), Err)
+    }
+
+    /// Consume the oldest rejection from an automatic or explicit flush.
+    pub fn take_key_conflict(&mut self) -> Option<KeyConflict> {
+        self.conflicts.pop_front().map(|(_, error)| error)
+    }
+
+    /// Take all unreported rejections. A retry during iteration belongs to the next batch.
+    pub fn take_key_conflicts(&mut self) -> impl Iterator<Item = KeyConflict> + use<> {
+        std::mem::take(&mut self.conflicts)
+            .into_iter()
+            .map(|(_, error)| error)
+    }
+
+    /// Dispatch a click and check the resulting batch for rejected loops.
+    pub fn try_click(&mut self, target: NodeId) -> Result<Vec<NodeId>, KeyConflict> {
+        self.dispatch(target, "click", EventData::None);
+        self.try_flush()
     }
 
     /// Dispatch from the target up through its ancestors, then apply the batch of signal writes.
@@ -720,11 +800,29 @@ impl Document {
             self.tables.remove(&id);
             self.validation.remove(&id);
             self.selections.remove(&id);
+            self.pending_radios.remove(&id);
+            if !self.conflicts.is_empty() {
+                self.conflicts.retain(|(node, _)| *node != id);
+            }
             self.effects.remove(&id);
             #[cfg(feature = "canvas")]
             self.canvases.remove(&id);
             let node = self.nodes.remove(id.key_for(self.id).unwrap()).unwrap();
             stack.extend(node.children);
+        }
+    }
+}
+
+// Detached siblings are not yet owned by the parent's PendingMount. Roll
+// them back together if a later factory fails before the order is committed.
+struct StagedChildren<'a, 'k, K> {
+    doc: &'a mut Document,
+    roots: Vec<(&'k K, NodeId)>,
+}
+impl<K> Drop for StagedChildren<'_, '_, K> {
+    fn drop(&mut self) {
+        for (_, root) in self.roots.drain(..) {
+            self.doc.remove_subtree(root);
         }
     }
 }

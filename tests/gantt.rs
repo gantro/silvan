@@ -533,7 +533,7 @@ fn task_survives_add_sort_eviction_and_remount() {
     assert_eq!(table.selected(), Some(1));
     key(&mut v, "ArrowUp", false, false);
     key(&mut v, "Enter", false, false);
-    assert_eq!(table.sort(), Some((0, true)));
+    assert_eq!(table.sort(), Some((0, silvan::SortDirection::Ascending)));
     assert!(table.row_index(10) < table.row_index(2));
     key(&mut v, "ArrowDown", false, false);
     table.sort_by_column(0).unwrap();

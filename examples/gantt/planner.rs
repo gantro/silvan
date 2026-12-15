@@ -175,10 +175,10 @@ pub fn build() -> silvan::Result<(View, VirtualTable)> {
                     let count = summary.row_count();
                     let unit = if count == 1 { "task" } else { "tasks" };
                     let sort = match summary.sort() {
-                        Some((0, true)) => " · Name A–Z",
-                        Some((0, false)) => " · Name Z–A",
-                        Some((_, true)) => " · Earliest first",
-                        Some((_, false)) => " · Latest first",
+                        Some((0, silvan::SortDirection::Ascending)) => " · Name A–Z",
+                        Some((0, silvan::SortDirection::Descending)) => " · Name Z–A",
+                        Some((_, silvan::SortDirection::Ascending)) => " · Earliest first",
+                        Some((_, silvan::SortDirection::Descending)) => " · Latest first",
                         None => "",
                     };
                     format!("{count} {unit}{sort}")

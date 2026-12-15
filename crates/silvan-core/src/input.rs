@@ -174,7 +174,7 @@ impl<'a> InputView<'a> {
             .get_mut(&id)
             .ok_or(crate::CollectionError::UnknownList)?
             .set_count(count)?;
-        self.refresh().map_err(|e| crate::Error::Input(e.into()))
+        self.try_refresh()
     }
     pub fn focused(&self) -> Option<NodeId> {
         self.state.focused
@@ -440,6 +440,18 @@ impl<'a> InputView<'a> {
         };
         self.focus(Some(tabs[next]));
     }
+    /// Refresh and surface rejected keyed updates without discarding the live view.
+    pub fn try_refresh(&mut self) -> Result<(), crate::Error> {
+        self.refresh().map_err(|e| crate::Error::Input(e.into()))?;
+        self.check_updates()
+    }
+
+    fn check_updates(&mut self) -> Result<(), crate::Error> {
+        self.document
+            .take_key_conflict()
+            .map_or(Ok(()), |e| Err(e.into()))
+    }
+
     /// Flush bindings, reconcile control state and rebuild the current scene geometry.
     pub fn refresh(&mut self) -> Result<(), String> {
         let mut checked_hover = false;
@@ -956,15 +968,15 @@ impl<'a> InputView<'a> {
     /// Apply input and report whether a new frame is needed. This is independent of
     /// default prevention, event propagation and the current pointer capture.
     pub fn handle_outcome(&mut self, event: InputEvent) -> Result<crate::Redraw, crate::Error> {
-        self.handle(event)
-            .map_err(|e| crate::Error::Input(e.into()))
-            .map(|changed| {
-                if changed {
-                    crate::Redraw::Requested
-                } else {
-                    crate::Redraw::Unchanged
-                }
-            })
+        let changed = self
+            .handle(event)
+            .map_err(|e| crate::Error::Input(e.into()))?;
+        self.check_updates()?;
+        Ok(if changed {
+            crate::Redraw::Requested
+        } else {
+            crate::Redraw::Unchanged
+        })
     }
 
     /// Apply a logical input event and flush its signal writes. True requests a new frame.

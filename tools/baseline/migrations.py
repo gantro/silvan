@@ -1,14 +1,55 @@
 """Verify 0.4.1 callers against the 0.5 application contracts."""
 import argparse
 import re
-from consumer import HERE, ROOT, cargo, project, target_dir
+import subprocess
+import sys
+import time
+from consumer import HERE, ROOT, cargo, migrate_gantt, project, target_dir
+
+
+def windows_key(app, binary):
+    """Deliver F6 only to the prepared test window, without global keyboard input."""
+    import ctypes as c
+    from ctypes import wintypes as w
+    ui = c.WinDLL("user32", use_last_error=True)
+    ui.FindWindowW.restype = w.HWND
+    ui.FindWindowW.argtypes = [w.LPCWSTR, w.LPCWSTR]
+    ui.GetWindowThreadProcessId.argtypes = [w.HWND, c.POINTER(w.DWORD)]
+    ui.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+    with subprocess.Popen([binary, "--native-key"], cwd=app) as child:
+        try:
+            deadline = time.monotonic() + 30
+            while not (app / "editor-ready").exists():
+                if child.poll() is not None or time.monotonic() >= deadline:
+                    raise AssertionError("test editor did not become ready")
+                time.sleep(0.05)
+            hwnd = ui.FindWindowW(None, f"Recoverable updates {child.pid}")
+            owner = w.DWORD()
+            if not hwnd or not ui.GetWindowThreadProcessId(hwnd, c.byref(owner)) or owner.value != child.pid:
+                raise AssertionError("cannot identify the test window")
+            # WM_KEYDOWN and WM_KEYUP, VK_F6, scan code 0x40.
+            for message, flags in [(0x100, 0x00400001), (0x101, 0xC0400001)]:
+                if not ui.PostMessageW(hwnd, message, 0x75, flags):
+                    raise c.WinError(c.get_last_error())
+            if child.wait(timeout=30):
+                raise AssertionError("native input recovery failed")
+        finally:
+            if child.poll() is None:
+                child.terminate()
 
 
 def verify(pixels=False, desktop=False, check_only=False):
     target = target_dir()
-    with project(target, "minimal-client", {"types": "public_types.rs"}, []) as app:
+    with project(target, "minimal-client", {"types": "public_types.rs", "write-window": "write.rs"}, []) as app:
         (app / "public_types.rs").write_bytes((HERE / "public_types.rs").read_bytes())
         cargo(app, "check", "--bin", "types")
+        (app / "write.rs").write_text("""
+            fn main() {
+                let list = silvan::VirtualList::new(2, 24., 1).unwrap();
+                list.window().set(silvan::RowWindow::default());
+            }
+        """, encoding="utf-8")
+        cargo(app, "check", "--bin", "write-window", failure=("E0599", "no method named `set`"))
 
     clients = {"old-counter": "examples/counter/main.rs", "old-gantt": "examples/gantt/main.rs",
                "old-handler": "tests/downstream_windows/legacy.rs", "contracts": "contracts.rs",
@@ -28,7 +69,9 @@ def verify(pixels=False, desktop=False, check_only=False):
             quickstart.replace("../../silvan-0.5.0/assets/", "assets/"), encoding="utf-8")
         cargo(app, "check", "--bin", "old-handler", failure=("E0004", "non-exhaustive"))
         cargo(app, "check", "--bin", "old-counter", failure=("E0308", "mismatched types"))
-        # Only the smoke-test error needs conversion. Keep all frozen sources intact.
+        cargo(app, "check", "--bin", "old-gantt", failure=("E0308", "mismatched types"))
+        migrate_gantt(app)
+        # Convert the counter smoke-test error only in the temporary source tree.
         main = app / "examples/counter/main.rs"
         old_message = 'format!("expected counter to display {expected}")'
         migrated = main.read_text(encoding="utf-8").replace(old_message, old_message + ".into()")
@@ -39,11 +82,21 @@ def verify(pixels=False, desktop=False, check_only=False):
         if not check_only:
             print(cargo(app, "run", "--bin", "contracts"))
 
-    if desktop:
-        with project(target, "native-client", {"hosted": "hosted.rs"},
-                     ["default", "hot-reload"]) as app:
-            (app / "hosted.rs").write_bytes((HERE / "hosted.rs").read_bytes())
+    with project(target, "native-client", {"hosted": "hosted.rs", "recovery": "recovery.rs"},
+                 ["default", "hot-reload"]) as app:
+        for path in ["hosted.rs", "recovery.rs"]:
+            (app / path).write_bytes((HERE / path).read_bytes())
+        case = "tests/counter/recovery.rs"
+        (app / case).parent.mkdir(exist_ok=True, parents=True)
+        (app / case).write_bytes((ROOT / case).read_bytes())
+        cargo(app, "check", "--bins")
+        if desktop and not check_only:
             print(cargo(app, "run", "--bin", "hosted"))
+            if sys.platform == "win32":
+                cargo(app, "build", "--bin", "recovery")
+                windows_key(app, target / "debug/recovery.exe")
+            else:
+                print(cargo(app, "run", "--bin", "recovery"))
 
     with project(target, "alias-client", {"old-assets": "tests/downstream_assets/main.rs"},
                  ["default"], alias="ui") as app:

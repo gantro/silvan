@@ -165,11 +165,15 @@ impl<'a> App<'a> {
             }
         }
         let mut document = Document::new();
-        let id = document.mount(root());
-        Ok(
-            InputView::new(document, id, layout, self.size.map(|n| n as f32), self.mode)
-                .map_err(crate::SetupError::Layout)?,
-        )
+        let id = document.try_mount(root())?;
+        let mut view = InputView::new(document, id, layout, self.size.map(|n| n as f32), self.mode)
+            .map_err(crate::SetupError::Layout)?;
+        // Virtual tables first instantiate their visible cells during layout.
+        // Their initial bindings must pass the same checks as the root template.
+        if let Some(conflict) = view.document.take_key_conflict() {
+            return Err(conflict.into());
+        }
+        Ok(view)
     }
 
     #[cfg(feature = "desktop")]

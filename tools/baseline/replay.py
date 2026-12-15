@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 
-from consumer import HERE, ROOT, cargo, project, target_dir
+from consumer import HERE, ROOT, cargo, migrate_gantt, project, target_dir
 
 sys.path.insert(0, str(ROOT / "benchmarks"))
 from run import cpu, source_revision
@@ -110,6 +110,7 @@ def replay(runs, desktop, output):
     target = target_dir()
     with project(target, "baseline-traces", {"silvan-traces": "traces.rs"},
                  ["default", "devtools"]) as work:
+        migrate_gantt(work)
         shutil.copyfile(HERE / "traces.rs", work / "traces.rs")
         cargo(work, "build", "--release")
         binary = target / "release" / ("silvan-traces.exe" if sys.platform == "win32" else "silvan-traces")

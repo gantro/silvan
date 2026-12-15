@@ -178,3 +178,65 @@ fn strict_startup_preserves_io_and_css_context_and_allows_retry() -> silvan::Res
     app.mount(|| html! {<main/>})?;
     Ok(())
 }
+
+struct Leaf;
+impl CustomElement for Leaf {
+    fn measure(&self, _: MeasureConstraints) -> [f32; 2] {
+        [12., 12.]
+    }
+    fn paint(&self, _: [f32; 2], _: &mut Vec<PaintCommand>) {}
+}
+
+#[test]
+fn custom_leaves_compose_in_inline_and_file_views_and_refuse_ownership_conflicts()
+-> silvan::Result<()> {
+    let field = ValidatedInput::number(1., None, None, 1.)?;
+    let invalid = [
+        html! {<div>"content"</div>},
+        html! {<div>child { html! {<span/>} }</div>},
+        html! {<div/>}.with_custom_element(Leaf)?,
+        html! {<input/>}.with_validation(&field)?,
+        html! {<input value={"draft"}/>},
+        html_file!(
+            "counter/panel.html",
+            mode = "compact",
+            child = "Name",
+            panel = html! {<span/>}
+        ),
+    ];
+    for view in invalid {
+        assert!(matches!(
+            view.with_custom_element(Leaf),
+            Err(ValidationError::Attachment(_))
+        ));
+    }
+    let inline = html! {<span id="inline"/>}.with_custom_element(Leaf)?;
+    let file = html_file!("fixtures/leaf.html", label = "File leaf").with_custom_element(Leaf)?;
+    let panel = html_file!(
+        "counter/panel.html",
+        mode = "compact",
+        child = "Name",
+        panel = file
+    );
+    let mut doc = Document::new();
+    let root = doc.try_mount(html! {<main>child { inline } child { panel }</main>})?;
+    assert!(doc.find_id(root, "inline").is_some());
+    let file = doc.find_id(root, "file").unwrap();
+    assert_eq!(
+        doc.node(file).unwrap().attribute("aria-label"),
+        Some("File leaf")
+    );
+    assert!(doc.unmount(root));
+    Ok(())
+}
+
+#[test]
+fn layers_repeat_only_when_nonempty() {
+    assert!(Value::Layers(vec![]).layer(usize::MAX).is_none());
+    let image = Value::Image("first".into());
+    let second = Value::Image("second".into());
+    assert_eq!(image.layer(17), Some(&image));
+    let both = Value::Layers(vec![image.clone(), second.clone()]);
+    assert_eq!(both.layer(2), Some(&image));
+    assert_eq!(both.layer(3), Some(&second));
+}
