@@ -34,6 +34,7 @@ class ReleaseChecks(unittest.TestCase):
             version = tomllib.loads((kit / "Cargo.toml").read_text())["workspace"]["package"]["version"]
             self.assertIn(f"docs/v{version}.md", names)
             self.assertIn(f"benchmarks/results/v{version}-windows-dx12.json", names)
+            self.assertIn(f"docs/release-{version}.md", names)
             self.assertIn("docs/getting-started.md", names)
             self.assertIn("examples/dashboard/main.rs", names)
             for file in ("main.rs", "planner.rs", "planner.css", "bar.rs", "schedule.rs"):

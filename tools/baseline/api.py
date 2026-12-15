@@ -122,12 +122,13 @@ def capture():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="write a candidate snapshot instead of comparing")
+    parser.add_argument("--against", type=Path, default=SNAPSHOT, help="snapshot to verify")
     args = parser.parse_args()
     actual = capture()
     if args.output:
         args.output.write_text(json.dumps(actual, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         return
-    expected = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
+    expected = json.loads(args.against.read_text(encoding="utf-8"))
     if expected != actual:
         def expand(snapshot, profile):
             return {name: shape for name, shapes in snapshot["paths"].items()
@@ -139,7 +140,7 @@ def main():
             changed = sorted(k for k in old.keys() | new.keys() if old.get(k) != new.get(k))
             if changed:
                 print(profile, changed)
-        raise SystemExit("API differs from 0.4.1. Use --output to inspect a candidate separately.")
+        raise SystemExit(f"API differs from {args.against.name}. Use --output to inspect a candidate separately.")
     print(f"Matched {len(actual['paths'])} public paths across {len(PROFILES)} profiles.")
 
 

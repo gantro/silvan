@@ -32,7 +32,7 @@ Cargo follows the local dependencies between the nine crates. Keep the workspace
 
 ## Archive-only installation
 
-Use the nine `.crate` files and `SHA256SUMS` from the same [0.5.0 development build](v0.5.0.md). All nine packages use the shared 0.5.0 schema. Create a project with `cargo new --bin archive-demo`. Verify each archive against the manifest before extraction. Extract all nine with `tar -xzf <archive>.crate` into a sibling folder named `vendor`. Each archive contains its own versioned directory. Put these sections in the application's root manifest, replacing its empty dependencies section.
+Use the nine `.crate` files and `SHA256SUMS` from the same [0.5.0 candidate build](v0.5.0.md). All nine packages use the shared 0.5.0 schema. Create a project with `cargo new --bin archive-demo`. Verify each archive against the manifest before extraction. Extract all nine with `tar -xzf <archive>.crate` into a sibling folder named `vendor`. Each archive contains its own versioned directory. Put these sections in the application's root manifest, replacing its empty dependencies section.
 
 ```toml
 [dependencies]

@@ -1,6 +1,6 @@
 # Your first window from the source kit
 
-Build a desktop counter with a button, a signal and a label. This guide uses the [0.5.0 development kit](v0.5.0.md), which includes all nine crates, example assets and font notices. To use the published crate without downloading the workspace, follow [installation from crates.io](installation.md#using-cratesio) and the [desktop counter](../README.md#build-a-small-app).
+Build a desktop counter with a button, a signal and a label. This guide uses the [0.5.0 candidate kit](v0.5.0.md), which includes all nine crates, example assets and font notices. To use the published crate without downloading the workspace, follow [installation from crates.io](installation.md#using-cratesio) and the [desktop counter](../README.md#build-a-small-app).
 
 ## 1. Check desktop requirements
 

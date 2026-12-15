@@ -37,10 +37,22 @@ def trials(args, session, runtime):
             command = [args.cage, "--"]
     for backend in ("vulkan", "gl"):
         env["WGPU_BACKEND"] = backend
-        for test in ("surface", "editor-first", "preview-first"):
+        tests = ["surface", "editor-first", "preview-first"]
+        if args.live:
+            tests.extend(["viewport", "gantt", "recovery-failure"])
+        for test in tests:
             if test == "surface":
                 client = [args.bin_dir / "desktop_probe", backend]
                 marker = "idle_submissions=0"
+            elif test == "viewport":
+                client = [args.bin_dir / test, "--smoke"]
+                marker = "Drag released, presented and idle"
+            elif test == "gantt":
+                client = ["env", "SILVAN_GANTT_SMOKE=1", args.bin_dir / test]
+                marker = "Gantt presented with one selected task."
+            elif test == "recovery-failure":
+                client = [args.bin_dir / "editor_preview", "--runtime-smoke", test]
+                marker = "recovery_failure=fatal final=0"
             else:
                 client = [args.bin_dir / "editor_preview", "--smoke", test]
                 first = test.split("-")[0].capitalize()
@@ -60,6 +72,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-dir", required=True, type=Path)
     parser.add_argument("--cage", default="cage")
+    parser.add_argument("--live", action="store_true", help="exercise both current sessions without a nested compositor")
     parser.add_argument("--labwc", help="collect only the supplementary multi-window control")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--revision", required=True)
@@ -74,17 +87,22 @@ def main():
     report = dict(utc=datetime.now(timezone.utc).isoformat(), revision=args.revision,
                   host=args.host, os=platform.freedesktop_os_release()["PRETTY_NAME"],
                   kernel=platform.release(), rustc=args.rustc, profile=args.profile,
-                  driver=packages, compositor=subprocess.check_output([args.labwc or args.cage, "-v"], text=True,
+                  driver=packages, compositor="current display" if args.live else subprocess.check_output([args.labwc or args.cage, "-v"], text=True,
                                                                stderr=subprocess.STDOUT).strip(),
-                  renderer="headless pixman", features="default + hot-reload",
+                  renderer="see surface log" if args.live else "headless pixman",
+                  features="default + hot-reload + devtools" if args.live else "default + hot-reload",
                   requested_sizes_css_px={"editor": [420, 530], "preview": [470, 460]},
-                  workload="desktop_probe and editor_preview --smoke, new process per trial",
+                  workload="surface, both close orders, viewport, Gantt, recovery" if args.live else
+                           "desktop_probe and editor_preview --smoke, new process per trial",
                   cache="fresh app state, OS and driver caches uncontrolled", trials=[])
     with tempfile.TemporaryDirectory() as runtime:
-        for session in (["labwc"] if args.labwc else ["wayland", "x11", "cage"]):
+        sessions = ["labwc"] if args.labwc else ["wayland", "x11", "cage"]
+        for session in (["wayland", "x11"] if args.live else sessions):
             for row in trials(args, session, runtime):
                 report["trials"].append(row)
                 args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    if args.live and any(not row["passed"] for row in report["trials"]):
+        raise SystemExit("Review failed native trials in the output file.")
 
 
 if __name__ == "__main__":

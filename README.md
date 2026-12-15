@@ -2,7 +2,7 @@
 
 **A desktop GUI toolkit for Rust.** Build windows with HTML templates and CSS, bind them to Rust state, and draw custom graphics alongside native input controls. Silvan compiles templates and styles at build time and renders through WGPU without a browser or JavaScript runtime.
 
-[crates.io](https://crates.io/crates/silvan/0.4.0) · [API reference](https://docs.rs/silvan/0.4.0/silvan/) · [Installation](docs/installation.md) · [Examples](examples/README.md) · [Feature flags](docs/features.md) · [HTML and CSS reference](docs/web-standards-support.md) · [0.5.0 migration guide](docs/v0.5.0.md)
+[crates.io](https://crates.io/crates/silvan/0.4.0) · [API reference](https://docs.rs/silvan/0.4.0/silvan/) · [Installation](docs/installation.md) · [Examples](examples/README.md) · [Feature flags](docs/features.md) · [HTML and CSS reference](docs/web-standards-support.md) · [0.5.0 release candidate](docs/release-0.5.0.md) · [Migration guide](docs/v0.5.0.md)
 
 [![Windward dashboard with an interactive power chart, 32 wind turbines and a direction indicator](docs/media/dashboard.png)](examples/README.md#wind-farm-dashboard)
 
@@ -51,7 +51,7 @@ Click **Add one** or press Tab and Enter. The handler and label share a signal. 
 
 ## Run the examples
 
-Run these commands from the repository root or the extracted [0.5.0 development kit](docs/getting-started.md). The kit includes templates, styles, fonts and their licenses.
+Run these commands from the repository root or the extracted [0.5.0 candidate kit](docs/getting-started.md). The kit includes templates, styles, fonts and their licenses.
 
 ```sh
 cargo run --locked -p silvan --example counter

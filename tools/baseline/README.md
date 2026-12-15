@@ -5,6 +5,37 @@ This is the milestone 0 record for [Silvan](../../crates/silvan/src/lib.rs) at
 changes to the facade, canvas and window host can be evaluated independently. Only test
 clients, tools and results were added. No published crate or dependency changed.
 
+## Candidate checks
+
+Compare the [reviewed facade](api-0.5.0.json) with a clean build from the
+workspace root. The [API guide](../../docs/v0.5.0.md#reviewed-api-changes-from-041)
+covers changes relative to the original snapshot. Allow for differences
+in Rustdoc formatting when changing toolchains.
+
+```sh
+python tools/baseline/api.py --against tools/baseline/api-0.5.0.json
+python tools/verify_consumers.py
+python tools/baseline/migrations.py --pixels --desktop
+python tools/package_release.py
+python tools/verify_candidate.py --desktop --output target/candidate.json
+```
+
+The consumer check uses a temporary standalone Cargo project. It compiles
+the counter, every facade example at its declared minimum features and
+the full set together. A separate backend project checks the Winit probe.
+The feature test compiles each switch directly and on a dependency of
+a minimal client. Run packaging and archive verification sequentially
+from a clean commit. The verifier checks the embedded Git revision, all
+ten hashes, source files and notices. With a desktop, it runs the counter,
+part inspector and Gantt, including a tree test on Windows. Without
+`--desktop` it still renders the PNG and needs a graphics adapter.
+
+To test an existing Linux session with both display protocols, pass
+`--live` to [the display runner](wayland.py) using the command below.
+Also build `viewport` and `gantt` and enable `devtools,hot-reload` on
+`editor_preview`. This mode skips nested compositors and reports failure
+if any trial fails.
+
 ## Migration checks on the 0.5 branch
 
 The frozen sources, hashes, metrics and original API snapshot below describe

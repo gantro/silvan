@@ -38,7 +38,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: |
-          cargo build --locked -p silvan --example input_gallery --example editor_preview --example note_index
+          cargo build --locked -p silvan --example input_gallery --example editor_preview --example note_index --example viewport
+          ./tests/tree_uia.ps1 -Executable target/debug/examples/viewport.exe
           ./tests/table_uia.ps1
           ./tests/input_uia.ps1
           ./tests/window_uia.ps1
@@ -57,6 +58,13 @@ jobs:
       - run: cargo test --locked -p silvan --no-default-features --features macros,hot-reload --test api_contracts --test window_styles
       - run: cargo check --locked -p silvan --no-default-features --features desktop
       - run: python tools/baseline/migrations.py --check-only
+      - name: Check independent examples and additive features
+        if: runner.os == 'Linux'
+        run: python tools/verify_consumers.py
+      - name: Check public documentation
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --locked --workspace --no-deps --all-features
       - run: cargo test --locked -p silvan --no-default-features --features macros,accessibility --test input --test virtual_table --test gantt
       - run: cargo test --locked -p silvan --no-default-features --features canvas --test canvas
       - run: cargo check --locked -p silvan --no-default-features
@@ -130,6 +138,16 @@ jobs:
           xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
           xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke preview-first
 
+      - name: Verify runtime windows, both close orders and device recovery
+        if: runner.os != 'Linux'
+        run: python tools/baseline/runtime.py --output target/runtime-windows.json
+      - name: Verify runtime windows on Linux Vulkan
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a sh -ec '
+            openbox --sm-disable >"$RUNNER_TEMP/runtime-wm.log" 2>&1 &
+            exec python tools/baseline/runtime.py --output target/runtime-windows.json
+          '
       - name: Verify retained editor edits and per-window frames
         if: runner.os != 'Linux'
         run: python benchmarks/run.py --editor-only --backend ${{ matrix.backend }} --output target/editor-edits.json
@@ -146,7 +164,9 @@ jobs:
         if: always()
         with:
           name: editor-edits-${{ matrix.backend }}
-          path: target/editor-edits.json
+          path: |
+            target/editor-edits.json
+            target/runtime-windows.json
           if-no-files-found: warn
 
       - name: Measure portable release budgets

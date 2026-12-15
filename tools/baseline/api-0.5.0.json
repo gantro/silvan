@@ -1,0 +1,3165 @@
+{
+  "availability": {
+    "set00": [
+      "accessibility",
+      "macros,accessibility"
+    ],
+    "set01": [
+      "accessibility",
+      "macros,accessibility",
+      "default",
+      "default,hot-reload",
+      "all"
+    ],
+    "set02": [
+      "all"
+    ],
+    "set03": [
+      "animations"
+    ],
+    "set04": [
+      "canvas",
+      "animations",
+      "headless,canvas",
+      "default",
+      "default,hot-reload",
+      "all"
+    ],
+    "set05": [
+      "canvas",
+      "headless,canvas"
+    ],
+    "set06": [
+      "canvas",
+      "headless,canvas",
+      "default",
+      "default,hot-reload",
+      "all"
+    ],
+    "set07": [
+      "default",
+      "default,hot-reload",
+      "all"
+    ],
+    "set08": [
+      "desktop",
+      "canvas",
+      "headless",
+      "headless,canvas",
+      "desktop,hot-reload",
+      "default",
+      "default,hot-reload",
+      "all"
+    ],
+    "set09": [
+      "desktop",
+      "default"
+    ],
+    "set10": [
+      "desktop",
+      "desktop,hot-reload"
+    ],
+    "set11": [
+      "desktop",
+      "desktop,hot-reload",
+      "default",
+      "default,hot-reload"
+    ],
+    "set12": [
+      "desktop",
+      "desktop,hot-reload",
+      "default",
+      "default,hot-reload",
+      "all"
+    ],
+    "set13": [
+      "desktop,hot-reload",
+      "default,hot-reload"
+    ],
+    "set14": [
+      "desktop,hot-reload",
+      "default,hot-reload",
+      "all"
+    ],
+    "set15": [
+      "devtools",
+      "all"
+    ],
+    "set16": [
+      "headless"
+    ],
+    "set17": [
+      "headless",
+      "headless,canvas",
+      "all"
+    ],
+    "set18": [
+      "headless,canvas",
+      "all"
+    ],
+    "set19": [
+      "hot-reload"
+    ],
+    "set20": [
+      "hot-reload",
+      "desktop,hot-reload",
+      "default,hot-reload",
+      "all"
+    ],
+    "set21": [
+      "macros",
+      "macros,accessibility",
+      "default",
+      "default,hot-reload",
+      "all"
+    ],
+    "set22": [
+      "minimal",
+      "macros",
+      "canvas",
+      "headless",
+      "raster-text",
+      "slug",
+      "svg",
+      "accessibility",
+      "system-fonts",
+      "runtime-html",
+      "devtools",
+      "animations",
+      "headless,canvas",
+      "macros,accessibility",
+      "runtime-css"
+    ],
+    "set23": [
+      "minimal",
+      "macros",
+      "desktop",
+      "canvas",
+      "headless",
+      "raster-text",
+      "slug",
+      "svg",
+      "accessibility",
+      "runtime-html",
+      "hot-reload",
+      "devtools",
+      "animations",
+      "headless,canvas",
+      "desktop,hot-reload",
+      "macros,accessibility",
+      "default",
+      "default,hot-reload",
+      "runtime-css"
+    ],
+    "set24": [
+      "minimal",
+      "macros",
+      "desktop",
+      "canvas",
+      "headless",
+      "raster-text",
+      "slug",
+      "svg",
+      "accessibility",
+      "system-fonts",
+      "runtime-html",
+      "hot-reload",
+      "devtools",
+      "animations",
+      "headless,canvas",
+      "desktop,hot-reload",
+      "macros,accessibility",
+      "default",
+      "default,hot-reload",
+      "all",
+      "runtime-css"
+    ],
+    "set25": [
+      "minimal",
+      "macros",
+      "desktop",
+      "headless",
+      "raster-text",
+      "slug",
+      "svg",
+      "accessibility",
+      "system-fonts",
+      "runtime-html",
+      "hot-reload",
+      "devtools",
+      "animations",
+      "desktop,hot-reload",
+      "macros,accessibility",
+      "runtime-css"
+    ],
+    "set26": [
+      "minimal",
+      "macros",
+      "desktop",
+      "headless",
+      "raster-text",
+      "slug",
+      "svg",
+      "accessibility",
+      "system-fonts",
+      "runtime-html",
+      "hot-reload",
+      "devtools",
+      "desktop,hot-reload",
+      "macros,accessibility",
+      "runtime-css"
+    ],
+    "set27": [
+      "minimal",
+      "macros",
+      "desktop",
+      "headless",
+      "raster-text",
+      "slug",
+      "svg",
+      "system-fonts",
+      "runtime-html",
+      "hot-reload",
+      "devtools",
+      "desktop,hot-reload",
+      "runtime-css"
+    ],
+    "set28": [
+      "runtime-html",
+      "hot-reload",
+      "desktop,hot-reload",
+      "default,hot-reload",
+      "all",
+      "runtime-css"
+    ],
+    "set29": [
+      "svg",
+      "default",
+      "default,hot-reload",
+      "all"
+    ],
+    "set30": [
+      "system-fonts",
+      "all"
+    ]
+  },
+  "features": {
+    "accessibility": [
+      "silvan-core/accessibility",
+      "silvan-winit?/accessibility"
+    ],
+    "animations": [
+      "silvan-core/animations"
+    ],
+    "canvas": [
+      "slug",
+      "dep:silvan-vector",
+      "silvan-core/canvas",
+      "animations"
+    ],
+    "default": [
+      "desktop",
+      "macros",
+      "raster-text",
+      "slug",
+      "svg",
+      "canvas",
+      "accessibility"
+    ],
+    "desktop": [
+      "dep:silvan-winit",
+      "dep:silvan-wgpu"
+    ],
+    "devtools": [
+      "silvan-core/devtools",
+      "silvan-winit?/devtools"
+    ],
+    "headless": [
+      "dep:silvan-wgpu",
+      "silvan-wgpu/headless"
+    ],
+    "hot-reload": [
+      "runtime-css",
+      "silvan-winit?/hot-reload"
+    ],
+    "macros": [
+      "dep:silvan-macros"
+    ],
+    "raster-text": [
+      "dep:silvan-wgpu",
+      "silvan-wgpu/raster-text"
+    ],
+    "runtime-css": [
+      "dep:silvan-compiler"
+    ],
+    "runtime-html": [
+      "runtime-css"
+    ],
+    "slug": [
+      "dep:silvan-wgpu",
+      "silvan-wgpu/slug"
+    ],
+    "svg": [
+      "slug",
+      "dep:silvan-vector",
+      "silvan-vector/svg"
+    ],
+    "system-fonts": [
+      "silvan-text/system-fonts"
+    ]
+  },
+  "paths": {
+    "Affine": {
+      "set24": {
+        "members": {
+          "FLIP_X": "pub const FLIP_X: Affine",
+          "FLIP_Y": "pub const FLIP_Y: Affine",
+          "IDENTITY": "pub const IDENTITY: Affine",
+          "as_coeffs": "pub const fn as_coeffs(self) -> [f64; 6]",
+          "determinant": "pub const fn determinant(self) -> f64",
+          "frobenius_norm_squared": "pub const fn frobenius_norm_squared(self) -> f64",
+          "inverse": "pub const fn inverse(self) -> Affine",
+          "is_finite": "pub const fn is_finite(&self) -> bool",
+          "is_nan": "pub const fn is_nan(&self) -> bool",
+          "map_unit_square": "pub const fn map_unit_square(rect: Rect) -> Affine",
+          "new": "pub const fn new(c: [f64; 6]) -> Affine",
+          "nuclear_norm_squared": "pub const fn nuclear_norm_squared(self) -> f64",
+          "pre_reflect": "pub fn pre_reflect( self, point: impl Into<Point>, direction: impl Into<Vec2>, ) -> Affine",
+          "pre_rotate": "pub fn pre_rotate(self, th: f64) -> Affine",
+          "pre_rotate_about": "pub fn pre_rotate_about(self, th: f64, center: impl Into<Point>) -> Affine",
+          "pre_scale": "pub fn pre_scale(self, scale: f64) -> Affine",
+          "pre_scale_non_uniform": "pub fn pre_scale_non_uniform(self, scale_x: f64, scale_y: f64) -> Affine",
+          "pre_skew": "pub fn pre_skew(self, skew_x: f64, skew_y: f64) -> Affine",
+          "pre_translate": "pub fn pre_translate(self, trans: Vec2) -> Affine",
+          "reflect": "pub fn reflect(point: impl Into<Point>, direction: impl Into<Vec2>) -> Affine",
+          "rotate": "pub fn rotate(th: f64) -> Affine",
+          "rotate_about": "pub fn rotate_about(th: f64, center: impl Into<Point>) -> Affine",
+          "scale": "pub const fn scale(s: f64) -> Affine",
+          "scale_about": "pub fn scale_about(s: f64, center: impl Into<Point>) -> Affine",
+          "scale_non_uniform": "pub const fn scale_non_uniform(s_x: f64, s_y: f64) -> Affine",
+          "skew": "pub const fn skew(skew_x: f64, skew_y: f64) -> Affine",
+          "spectral_norm": "pub fn spectral_norm(self) -> f64",
+          "then_reflect": "pub fn then_reflect( self, point: impl Into<Point>, direction: impl Into<Vec2>, ) -> Affine",
+          "then_rotate": "pub fn then_rotate(self, th: f64) -> Affine",
+          "then_rotate_about": "pub fn then_rotate_about(self, th: f64, center: impl Into<Point>) -> Affine",
+          "then_scale": "pub fn then_scale(self, scale: f64) -> Affine",
+          "then_scale_about": "pub fn then_scale_about(self, scale: f64, center: impl Into<Point>) -> Affine",
+          "then_scale_non_uniform": "pub fn then_scale_non_uniform(self, scale_x: f64, scale_y: f64) -> Affine",
+          "then_skew": "pub fn then_skew(self, skew_x: f64, skew_y: f64) -> Affine",
+          "then_translate": "pub const fn then_translate(self, trans: Vec2) -> Affine",
+          "transform_rect_bbox": "pub fn transform_rect_bbox(self, rect: Rect) -> Rect",
+          "translate": "pub fn translate<V>(p: V) -> Affinewhere V: Into<Vec2>,",
+          "translation": "pub const fn translation(self) -> Vec2",
+          "with_translation": "pub const fn with_translation(self, trans: Vec2) -> Affine"
+        },
+        "signature": "pub struct Affine(/* private fields */);"
+      }
+    },
+    "App": {
+      "set09": {
+        "members": {
+          "clear_color": "pub fn clear_color(self, color: Color) -> Self",
+          "font": "pub fn font(self, font: Font) -> Self",
+          "font_registry": "pub fn font_registry(self, fonts: FontRegistry) -> Self",
+          "frame_latency": "pub fn frame_latency(self, latency: FrameLatency) -> Self",
+          "icon": "pub fn icon(self, key: impl Into<String>, icon: Outline) -> Self",
+          "image": "pub fn image(self, key: impl Into<String>, image: Arc<Image>) -> Self",
+          "mount": "pub fn mount(self, root: impl FnOnce() -> View) -> Result<InputView<'a>>",
+          "new": "pub fn new() -> Self",
+          "run": "pub fn run(self, root: impl FnOnce() -> View) -> Result<()>",
+          "run_with": "pub fn run_with( self, root: impl FnOnce() -> View, presented: impl FnMut(&mut InputView<'a>) -> Result<WindowAction> + 'a, ) -> Result<()>",
+          "size": "pub fn size(self, width: u32, height: u32) -> Self",
+          "stylesheet": "pub fn stylesheet(self, sheet: &'a Stylesheet) -> Self",
+          "text_mode": "pub fn text_mode(self, mode: TextRenderMode) -> Self",
+          "theme_override": "pub fn theme_override(self, theme: Option<ColorScheme>) -> Self",
+          "title": "pub fn title(self, title: impl Into<String>) -> Self",
+          "windows": "pub fn windows<M: Send + 'static>(self) -> Result<Windows<'a, M>>"
+        },
+        "signature": "pub struct App<'a> { /* private fields */ }"
+      },
+      "set14": {
+        "members": {
+          "clear_color": "pub fn clear_color(self, color: Color) -> Self",
+          "font": "pub fn font(self, font: Font) -> Self",
+          "font_registry": "pub fn font_registry(self, fonts: FontRegistry) -> Self",
+          "frame_latency": "pub fn frame_latency(self, latency: FrameLatency) -> Self",
+          "icon": "pub fn icon(self, key: impl Into<String>, icon: Outline) -> Self",
+          "image": "pub fn image(self, key: impl Into<String>, image: Arc<Image>) -> Self",
+          "mount": "pub fn mount(self, root: impl FnOnce() -> View) -> Result<InputView<'a>>",
+          "new": "pub fn new() -> Self",
+          "run": "pub fn run(self, root: impl FnOnce() -> View) -> Result<()>",
+          "run_with": "pub fn run_with( self, root: impl FnOnce() -> View, presented: impl FnMut(&mut InputView<'a>) -> Result<WindowAction> + 'a, ) -> Result<()>",
+          "size": "pub fn size(self, width: u32, height: u32) -> Self",
+          "stylesheet": "pub fn stylesheet(self, sheet: &'a Stylesheet) -> Self",
+          "text_mode": "pub fn text_mode(self, mode: TextRenderMode) -> Self",
+          "theme_override": "pub fn theme_override(self, theme: Option<ColorScheme>) -> Self",
+          "title": "pub fn title(self, title: impl Into<String>) -> Self",
+          "watch_stylesheet": "pub fn watch_stylesheet(self, path: impl Into<PathBuf>) -> Self",
+          "windows": "pub fn windows<M: Send + 'static>(self) -> Result<Windows<'a, M>>"
+        },
+        "signature": "pub struct App<'a> { /* private fields */ }"
+      },
+      "set19": {
+        "members": {
+          "clear_color": "pub fn clear_color(self, color: Color) -> Self",
+          "font": "pub fn font(self, font: Font) -> Self",
+          "font_registry": "pub fn font_registry(self, fonts: FontRegistry) -> Self",
+          "icon": "pub fn icon(self, key: impl Into<String>, icon: Outline) -> Self",
+          "image": "pub fn image(self, key: impl Into<String>, image: Arc<Image>) -> Self",
+          "mount": "pub fn mount(self, root: impl FnOnce() -> View) -> Result<InputView<'a>>",
+          "new": "pub fn new() -> Self",
+          "size": "pub fn size(self, width: u32, height: u32) -> Self",
+          "stylesheet": "pub fn stylesheet(self, sheet: &'a Stylesheet) -> Self",
+          "text_mode": "pub fn text_mode(self, mode: TextRenderMode) -> Self",
+          "theme_override": "pub fn theme_override(self, theme: Option<ColorScheme>) -> Self",
+          "title": "pub fn title(self, title: impl Into<String>) -> Self",
+          "watch_stylesheet": "pub fn watch_stylesheet(self, path: impl Into<PathBuf>) -> Self"
+        },
+        "signature": "pub struct App<'a> { /* private fields */ }"
+      },
+      "set22": {
+        "members": {
+          "clear_color": "pub fn clear_color(self, color: Color) -> Self",
+          "font": "pub fn font(self, font: Font) -> Self",
+          "font_registry": "pub fn font_registry(self, fonts: FontRegistry) -> Self",
+          "icon": "pub fn icon(self, key: impl Into<String>, icon: Outline) -> Self",
+          "image": "pub fn image(self, key: impl Into<String>, image: Arc<Image>) -> Self",
+          "mount": "pub fn mount(self, root: impl FnOnce() -> View) -> Result<InputView<'a>>",
+          "new": "pub fn new() -> Self",
+          "size": "pub fn size(self, width: u32, height: u32) -> Self",
+          "stylesheet": "pub fn stylesheet(self, sheet: &'a Stylesheet) -> Self",
+          "text_mode": "pub fn text_mode(self, mode: TextRenderMode) -> Self",
+          "theme_override": "pub fn theme_override(self, theme: Option<ColorScheme>) -> Self",
+          "title": "pub fn title(self, title: impl Into<String>) -> Self"
+        },
+        "signature": "pub struct App<'a> { /* private fields */ }"
+      }
+    },
+    "BackgroundSource": {
+      "set24": {
+        "signature": "pub enum BackgroundSource { Image(Arc<Image>), Gradient(LinearGradient), }",
+        "variants": [
+          "Image",
+          "Gradient"
+        ]
+      }
+    },
+    "BezPath": {
+      "set24": {
+        "members": {
+          "apply_affine": "pub fn apply_affine(&mut self, affine: Affine)",
+          "close_path": "pub fn close_path(&mut self)",
+          "control_box": "pub fn control_box(&self) -> Rect",
+          "current_position": "pub fn current_position(&self) -> Option<Point>",
+          "curve_to": "pub fn curve_to<P>(&mut self, p1: P, p2: P, p3: P)where P: Into<Point>,",
+          "elements": "pub fn elements(&self) -> &[PathEl]",
+          "elements_mut": "pub fn elements_mut(&mut self) -> &mut [PathEl]",
+          "from_path_segments": "pub fn from_path_segments(segments: impl Iterator<Item = PathSeg>) -> BezPath",
+          "from_svg": "pub fn from_svg(data: &str) -> Result<BezPath, SvgParseError>",
+          "from_vec": "pub fn from_vec(v: Vec<PathEl>) -> BezPath",
+          "get_seg": "pub fn get_seg(&self, ix: usize) -> Option<PathSeg>",
+          "into_elements": "pub fn into_elements(self) -> Vec<PathEl>",
+          "is_empty": "pub fn is_empty(&self) -> bool",
+          "is_finite": "pub fn is_finite(&self) -> bool",
+          "is_nan": "pub fn is_nan(&self) -> bool",
+          "iter": "pub fn iter(&self) -> impl Iterator<Item = PathEl> + Clone",
+          "line_to": "pub fn line_to<P>(&mut self, p: P)where P: Into<Point>,",
+          "move_to": "pub fn move_to<P>(&mut self, p: P)where P: Into<Point>,",
+          "new": "pub fn new() -> BezPath",
+          "pop": "pub fn pop(&mut self) -> Option<PathEl>",
+          "push": "pub fn push(&mut self, el: PathEl)",
+          "quad_to": "pub fn quad_to<P>(&mut self, p1: P, p2: P)where P: Into<Point>,",
+          "reverse_subpaths": "pub fn reverse_subpaths(&self) -> BezPath",
+          "segments": "pub fn segments(&self) -> impl Iterator<Item = PathSeg> + Clone",
+          "subpaths": "pub fn subpaths(&self) -> impl Iterator<Item = &[PathEl]>",
+          "to_svg": "pub fn to_svg(&self) -> String",
+          "truncate": "pub fn truncate(&mut self, len: usize)",
+          "with_capacity": "pub fn with_capacity(capacity: usize) -> BezPath",
+          "write_to": "pub fn write_to<W>(&self, writer: W) -> Result<(), Error>where W: Write,"
+        },
+        "signature": "pub struct BezPath(/* private fields */);"
+      }
+    },
+    "BoxError": {
+      "set24": {
+        "signature": "pub type BoxError = Box<dyn Error + Send + Sync>;"
+      }
+    },
+    "CanvasGroup": {
+      "set24": {
+        "signature": "pub enum CanvasGroup { Transform(Affine), Instance { transform: Affine, bounds: Option<Rect>, }, Screen([f32; 2]), Clip(ClipShape), Layer { opacity: f32, }, }",
+        "variants": [
+          "Transform",
+          "Instance",
+          "Screen",
+          "Clip",
+          "Layer"
+        ]
+      }
+    },
+    "Cascade": {
+      "set24": {
+        "members": {
+          "new": "pub fn new( defaults: &[&'a Stylesheet], authors: &[&'a Stylesheet], ) -> Cascade<'a>",
+          "set_live_stylesheet": "pub fn set_live_stylesheet(&mut self, sheet: Arc<Stylesheet>)"
+        },
+        "signature": "pub struct Cascade<'a> { /* private fields */ }"
+      }
+    },
+    "ClickEvent": {
+      "set24": {
+        "signature": "pub struct ClickEvent { pub target: NodeId, pub current_target: NodeId, }"
+      }
+    },
+    "ClipShape": {
+      "set24": {
+        "signature": "pub enum ClipShape { Rect(Rect), Rounded(Rect, f32), Corners(Rect, [[f32; 2]; 4]), Path(Outline), }",
+        "variants": [
+          "Rect",
+          "Rounded",
+          "Corners",
+          "Path"
+        ]
+      }
+    },
+    "CollectionError": {
+      "set24": {
+        "signature": "#[non_exhaustive]pub enum CollectionError { DuplicateKey(DuplicateKey<u64>), UnknownColumn(usize), NoColumns, InvalidWidth, InvalidHeight, ExtentOverflow, UnknownList, }",
+        "variants": [
+          "DuplicateKey",
+          "UnknownColumn",
+          "NoColumns",
+          "InvalidWidth",
+          "InvalidHeight",
+          "ExtentOverflow",
+          "UnknownList"
+        ]
+      }
+    },
+    "Color": {
+      "set24": {
+        "signature": "pub struct Color(pub [u8; 4]);"
+      }
+    },
+    "ColorScheme": {
+      "set24": {
+        "signature": "pub enum ColorScheme { Light, Dark, }",
+        "variants": [
+          "Light",
+          "Dark"
+        ]
+      }
+    },
+    "ColorStop": {
+      "set24": {
+        "signature": "pub struct ColorStop { pub offset: f32, pub color: Color, }"
+      }
+    },
+    "ComputedStyle": {
+      "set24": {
+        "members": {
+          "color": "pub fn color(&self) -> Color",
+          "font_size": "pub fn font_size(&self) -> f32",
+          "get": "pub fn get(&self, property: &Property) -> Option<&Value>",
+          "opacity": "pub fn opacity(&self) -> f32"
+        },
+        "signature": "pub struct ComputedStyle { /* private fields */ }"
+      }
+    },
+    "Counter": {
+      "set15": {
+        "members": {
+          "add": "pub fn add(self, amount: u64)",
+          "read": "pub fn read(self) -> u64"
+        },
+        "signature": "pub enum Counter { NodesVisited, NodesRestyled, ParagraphsShaped, ParagraphsReflowed, LayoutPasses, StylesheetsCompiled, InstanceAllocations, InstanceBytes, RasterBytes, SlugBytes, ImageBytes, GradientBytes, UniformBytes, }",
+        "variants": [
+          "NodesVisited",
+          "NodesRestyled",
+          "ParagraphsShaped",
+          "ParagraphsReflowed",
+          "LayoutPasses",
+          "StylesheetsCompiled",
+          "InstanceAllocations",
+          "InstanceBytes",
+          "RasterBytes",
+          "SlugBytes",
+          "ImageBytes",
+          "GradientBytes",
+          "UniformBytes"
+        ]
+      }
+    },
+    "CssColorStop": {
+      "set24": {
+        "signature": "pub struct CssColorStop { pub offset: f32, pub color: Option<Color>, }"
+      }
+    },
+    "CssDiagnostic": {
+      "set24": {
+        "signature": "pub struct CssDiagnostic { pub line: u32, pub column: u32, pub message: String, }"
+      }
+    },
+    "CssShadow": {
+      "set24": {
+        "signature": "pub struct CssShadow { pub offset: [f32; 2], pub blur: f32, pub spread: f32, pub inset: bool, pub color: Option<Color>, }"
+      }
+    },
+    "CustomElement": {
+      "set24": {
+        "signature": "pub trait CustomElement: 'static { // Required methods fn measure(&self, constraints: MeasureConstraints) -> [f32; 2]; fn paint(&self, size: [f32; 2], commands: &mut Vec<PaintCommand>); // Provided methods fn revision(&self) -> u64 { ... } fn baseline(&self, _size: [f32; 2]) -> Option<f32> { ... } fn pointer( &self, _pointer: Pointer, _phase: PointerPhase, _position: [f32; 2], ) { ... } fn coalesce_mouse_moves(&self) -> bool { ... } fn interactive(&self) -> bool { ... } fn activate(&self) { ... } }"
+      }
+    },
+    "Declaration": {
+      "set24": {
+        "signature": "pub struct Declaration { pub property: Property, pub value: Vec<Value>, pub important: bool, }"
+      }
+    },
+    "DesktopPointer": {
+      "set12": {
+        "members": {
+          "translate": "pub fn translate( &mut self, event: &WindowEvent, scale: f64, modifiers: Modifiers, ) -> Option<PointerInput>"
+        },
+        "signature": "pub struct DesktopPointer { /* private fields */ }"
+      }
+    },
+    "DispatchOutcome": {
+      "set24": {
+        "signature": "pub struct DispatchOutcome { pub default_prevented: bool, pub propagation_stopped: bool, }"
+      }
+    },
+    "DisplayList": {
+      "set24": {
+        "signature": "pub struct DisplayList { pub clear: Color, pub commands: Vec<PaintCommand>, }"
+      }
+    },
+    "Document": {
+      "set06": {
+        "members": {
+          "add_listener": "pub fn add_listener( &mut self, target: NodeId, kind: EventName, phase: ListenerPhase, handler: impl FnMut(&mut DomEvent) + 'static, ) -> Option<ListenerId>",
+          "bind_canvas": "pub fn bind_canvas( &mut self, id: NodeId, record: impl FnMut() -> Arc<[PaintCommand]> + 'static, ) -> Result<(), &'static str>",
+          "bind_interactive_canvas": "pub fn bind_interactive_canvas( &mut self, id: NodeId, tolerance: f32, record: impl FnMut() -> Canvas + 'static, ) -> Result<(), &'static str>",
+          "click": "pub fn click(&mut self, target: NodeId) -> Vec<NodeId>",
+          "dispatch": "pub fn dispatch( &mut self, target: NodeId, kind: impl Into<&'static str>, data: EventData, ) -> bool",
+          "dispatch_outcome": "pub fn dispatch_outcome( &mut self, target: NodeId, kind: EventName, data: EventData, ) -> Option<DispatchOutcome>",
+          "find_id": "pub fn find_id(&self, root: NodeId, name: &str) -> Option<NodeId>",
+          "flush": "pub fn flush(&mut self) -> Vec<NodeId>",
+          "is_checked": "pub fn is_checked(&self, id: NodeId) -> bool",
+          "is_selected": "pub fn is_selected(&self, id: NodeId) -> bool",
+          "listen": "pub fn listen( &mut self, target: NodeId, kind: impl Into<&'static str>, capture: bool, handler: impl FnMut(&mut DomEvent) + 'static, ) -> bool",
+          "mount": "pub fn mount(&mut self, view: View) -> NodeId",
+          "new": "pub fn new() -> Document",
+          "node": "pub fn node(&self, id: NodeId) -> Option<&Node>",
+          "remove_listener": "pub fn remove_listener(&mut self, id: ListenerId) -> bool",
+          "selected_option": "pub fn selected_option(&self, select: NodeId) -> Option<NodeId>",
+          "selected_value": "pub fn selected_value(&self, select: NodeId) -> Option<String>",
+          "subtree": "pub fn subtree(&self, root: NodeId) -> Vec<NodeId>",
+          "take_key_conflict": "pub fn take_key_conflict(&mut self) -> Option<KeyConflict>",
+          "take_key_conflicts": "pub fn take_key_conflicts( &mut self, ) -> impl Iterator<Item = KeyConflict> + use<>",
+          "try_click": "pub fn try_click(&mut self, target: NodeId) -> Result<Vec<NodeId>, KeyConflict>",
+          "try_flush": "pub fn try_flush(&mut self) -> Result<Vec<NodeId>, KeyConflict>",
+          "try_mount": "pub fn try_mount(&mut self, view: View) -> Result<NodeId, KeyConflict>",
+          "unmount": "pub fn unmount(&mut self, root: NodeId) -> bool"
+        },
+        "signature": "pub struct Document { /* private fields */ }"
+      },
+      "set25": {
+        "members": {
+          "add_listener": "pub fn add_listener( &mut self, target: NodeId, kind: EventName, phase: ListenerPhase, handler: impl FnMut(&mut DomEvent) + 'static, ) -> Option<ListenerId>",
+          "click": "pub fn click(&mut self, target: NodeId) -> Vec<NodeId>",
+          "dispatch": "pub fn dispatch( &mut self, target: NodeId, kind: impl Into<&'static str>, data: EventData, ) -> bool",
+          "dispatch_outcome": "pub fn dispatch_outcome( &mut self, target: NodeId, kind: EventName, data: EventData, ) -> Option<DispatchOutcome>",
+          "find_id": "pub fn find_id(&self, root: NodeId, name: &str) -> Option<NodeId>",
+          "flush": "pub fn flush(&mut self) -> Vec<NodeId>",
+          "is_checked": "pub fn is_checked(&self, id: NodeId) -> bool",
+          "is_selected": "pub fn is_selected(&self, id: NodeId) -> bool",
+          "listen": "pub fn listen( &mut self, target: NodeId, kind: impl Into<&'static str>, capture: bool, handler: impl FnMut(&mut DomEvent) + 'static, ) -> bool",
+          "mount": "pub fn mount(&mut self, view: View) -> NodeId",
+          "new": "pub fn new() -> Document",
+          "node": "pub fn node(&self, id: NodeId) -> Option<&Node>",
+          "remove_listener": "pub fn remove_listener(&mut self, id: ListenerId) -> bool",
+          "selected_option": "pub fn selected_option(&self, select: NodeId) -> Option<NodeId>",
+          "selected_value": "pub fn selected_value(&self, select: NodeId) -> Option<String>",
+          "subtree": "pub fn subtree(&self, root: NodeId) -> Vec<NodeId>",
+          "take_key_conflict": "pub fn take_key_conflict(&mut self) -> Option<KeyConflict>",
+          "take_key_conflicts": "pub fn take_key_conflicts( &mut self, ) -> impl Iterator<Item = KeyConflict> + use<>",
+          "try_click": "pub fn try_click(&mut self, target: NodeId) -> Result<Vec<NodeId>, KeyConflict>",
+          "try_flush": "pub fn try_flush(&mut self) -> Result<Vec<NodeId>, KeyConflict>",
+          "try_mount": "pub fn try_mount(&mut self, view: View) -> Result<NodeId, KeyConflict>",
+          "unmount": "pub fn unmount(&mut self, root: NodeId) -> bool"
+        },
+        "signature": "pub struct Document { /* private fields */ }"
+      }
+    },
+    "DomEvent": {
+      "set24": {
+        "members": {
+          "button": "pub fn button(&self) -> Option<MouseButton>",
+          "button_held": "pub fn button_held(&self, button: MouseButton) -> bool",
+          "canvas_hit": "pub fn canvas_hit(&self) -> Option<u64>",
+          "canvas_position": "pub fn canvas_position(&self) -> Option<[f32; 2]>",
+          "claim_pointer": "pub fn claim_pointer(&mut self, sampling: PointerSampling)",
+          "modifiers": "pub fn modifiers(&self) -> Modifiers",
+          "position": "pub fn position(&self) -> Option<[f32; 2]>",
+          "prevent_default": "pub fn prevent_default(&mut self)",
+          "release_pointer": "pub fn release_pointer(&mut self)",
+          "stop_propagation": "pub fn stop_propagation(&mut self)",
+          "value": "pub fn value(&self) -> Option<&str>",
+          "wheel_delta": "pub fn wheel_delta(&self) -> Option<[f32; 2]>"
+        },
+        "signature": "pub struct DomEvent { pub kind: &'static str, pub target: NodeId, pub current_target: NodeId, pub phase: Phase, pub data: EventData, /* private fields */ }"
+      }
+    },
+    "DomTemplate": {
+      "set24": {
+        "signature": "pub struct DomTemplate { pub strings: &'static [&'static str], pub nodes: &'static [TemplateNode], pub attributes: &'static [TemplateAttribute], pub inline_styles: &'static [InlineStyle], pub slots: &'static [TemplateSlot], }"
+      }
+    },
+    "DuplicateKey": {
+      "set24": {
+        "signature": "pub struct DuplicateKey<K> { pub key: K, pub first_index: usize, pub duplicate_index: usize, }"
+      }
+    },
+    "Easing": {
+      "set04": {
+        "signature": "pub enum Easing { Linear, Ease, EaseInOut, }",
+        "variants": [
+          "Linear",
+          "Ease",
+          "EaseInOut"
+        ]
+      }
+    },
+    "EdgeStyle": {
+      "set24": {
+        "signature": "pub enum EdgeStyle { Solid, Dashed, Dotted, Wavy, }",
+        "variants": [
+          "Solid",
+          "Dashed",
+          "Dotted",
+          "Wavy"
+        ]
+      }
+    },
+    "Editor": {
+      "set24": {
+        "members": {
+          "anchor": "pub fn anchor(&self) -> usize",
+          "apply": "pub fn apply( &mut self, edit: Edit<'_>, accept: impl FnOnce(&str) -> bool, ) -> bool",
+          "can_redo": "pub fn can_redo(&self) -> bool",
+          "can_undo": "pub fn can_undo(&self) -> bool",
+          "cancel_preedit": "pub fn cancel_preedit(&mut self)",
+          "caret": "pub fn caret(&self) -> usize",
+          "clear_history": "pub fn clear_history(&mut self)",
+          "composing": "pub fn composing(&self) -> bool",
+          "delete": "pub fn delete(&mut self, backwards: bool)",
+          "display_offset": "pub fn display_offset(&self, byte: usize) -> usize",
+          "display_value": "pub fn display_value(&self) -> Cow<'_, str>",
+          "end_typing": "pub fn end_typing(&mut self)",
+          "is_password": "pub fn is_password(&self) -> bool",
+          "move_to": "pub fn move_to(&mut self, motion: Motion, extend: bool)",
+          "new": "pub fn new(value: String) -> Editor",
+          "password": "pub fn password(value: String) -> Editor",
+          "preedit": "pub fn preedit(&mut self, text: String, cursor: Option<(usize, usize)>)",
+          "presentation": "pub fn presentation(&self) -> (String, Option<usize>, Option<Range<usize>>)",
+          "replace": "pub fn replace(&mut self, text: &str)",
+          "select": "pub fn select(&mut self, anchor: usize, caret: usize)",
+          "selected_text": "pub fn selected_text(&self) -> &str",
+          "selection": "pub fn selection(&self) -> Range<usize> \u24d8",
+          "source_offset": "pub fn source_offset(&self, byte: usize) -> usize",
+          "value": "pub fn value(&self) -> &str",
+          "visible_selection": "pub fn visible_selection(&self) -> Range<usize> \u24d8"
+        },
+        "signature": "pub struct Editor { /* private fields */ }"
+      }
+    },
+    "Error": {
+      "set24": {
+        "members": {
+          "application": "pub fn application(source: impl Into<Box<dyn Error + Send + Sync>>) -> Error",
+          "io": "pub fn io(path: impl Into<PathBuf>, source: Error) -> Error"
+        },
+        "signature": "#[non_exhaustive]pub enum Error { Setup(SetupError), Rejected(RequestError), Validation(ValidationError), Collection(CollectionError), KeyConflict(KeyConflict), Stylesheet(StylesheetError), Css(CssDiagnostic), Io { path: Option<PathBuf>, source: Error, }, Input(Box<dyn Error + Send + Sync>), Render(Box<dyn Error + Send + Sync>), Application(Box<dyn Error + Send + Sync>), Fatal(Box<dyn Error + Send + Sync>), }",
+        "variants": [
+          "Setup",
+          "Rejected",
+          "Validation",
+          "Collection",
+          "KeyConflict",
+          "Stylesheet",
+          "Css",
+          "Io",
+          "Input",
+          "Render",
+          "Application",
+          "Fatal"
+        ]
+      }
+    },
+    "EventData": {
+      "set24": {
+        "signature": "#[non_exhaustive]pub enum EventData { None, Pointer { pointer: Pointer, position: [f32; 2], }, Key { key: String, modifiers: Modifiers, repeat: bool, }, Value(String), }",
+        "variants": [
+          "None",
+          "Pointer",
+          "Key",
+          "Value"
+        ]
+      }
+    },
+    "EventName": {
+      "set24": {
+        "members": {
+          "AUX_CANCEL": "pub const AUX_CANCEL: EventName",
+          "AUX_DOWN": "pub const AUX_DOWN: EventName",
+          "AUX_MOVE": "pub const AUX_MOVE: EventName",
+          "AUX_UP": "pub const AUX_UP: EventName",
+          "BEFORE_INPUT": "pub const BEFORE_INPUT: EventName",
+          "BLUR": "pub const BLUR: EventName",
+          "BUILT_INS": "pub const BUILT_INS: &'static [EventName]",
+          "CANCEL": "pub const CANCEL: EventName",
+          "CHANGE": "pub const CHANGE: EventName",
+          "CLICK": "pub const CLICK: EventName",
+          "CLOSE": "pub const CLOSE: EventName",
+          "COMPOSITION_END": "pub const COMPOSITION_END: EventName",
+          "COMPOSITION_START": "pub const COMPOSITION_START: EventName",
+          "COMPOSITION_UPDATE": "pub const COMPOSITION_UPDATE: EventName",
+          "FOCUS": "pub const FOCUS: EventName",
+          "INPUT": "pub const INPUT: EventName",
+          "KEY_DOWN": "pub const KEY_DOWN: EventName",
+          "KEY_UP": "pub const KEY_UP: EventName",
+          "POINTER_CANCEL": "pub const POINTER_CANCEL: EventName",
+          "POINTER_DOWN": "pub const POINTER_DOWN: EventName",
+          "POINTER_MOVE": "pub const POINTER_MOVE: EventName",
+          "POINTER_UP": "pub const POINTER_UP: EventName",
+          "WHEEL": "pub const WHEEL: EventName",
+          "as_str": "pub const fn as_str(self) -> &'static str",
+          "custom": "pub fn custom(name: &'static str) -> Option<EventName>",
+          "is_supported": "pub fn is_supported(name: &str) -> bool"
+        },
+        "signature": "pub struct EventName(/* private fields */);"
+      }
+    },
+    "ExternalTextureId": {
+      "set24": {
+        "members": {
+          "new": "pub fn new() -> ExternalTextureId"
+        },
+        "signature": "pub struct ExternalTextureId(/* private fields */);"
+      }
+    },
+    "ExternalTextures": {
+      "set08": {
+        "members": {
+          "new": "pub fn new() -> ExternalTextures",
+          "register": "pub fn register( &mut self, alpha: TextureAlpha, make: impl Fn(&Device, &Queue) -> Result<TextureView, Box<dyn Error + Send + Sync>> + 'static, ) -> ExternalTextureId",
+          "register_resizable_surface": "pub fn register_resizable_surface<F>( &mut self, alpha: TextureAlpha, make: impl Fn(&Device, TextureFormat) -> Result<F, Box<dyn Error + Send + Sync>> + 'static, ) -> GpuSurfacewhere F: FnMut(&Queue, &mut CommandEncoder, &TextureView, [u32; 2]) + Send + Sync + 'static,",
+          "register_surface": "pub fn register_surface<F>( &mut self, size: [u32; 2], alpha: TextureAlpha, make: impl Fn(&Device, TextureFormat) -> Result<F, Box<dyn Error + Send + Sync>> + 'static, ) -> GpuSurfacewhere F: FnMut(&Queue, &mut CommandEncoder, &TextureView) + Send + Sync + 'static,",
+          "set_waker": "pub fn set_waker(&self, wake: &Arc<dyn Fn() + Send + Sync>)",
+          "unregister": "pub fn unregister(&self, id: ExternalTextureId) -> bool"
+        },
+        "signature": "pub struct ExternalTextures { /* private fields */ }"
+      }
+    },
+    "FaceId": {
+      "set24": {
+        "signature": "pub struct FaceId(pub u64);"
+      }
+    },
+    "FileDialog": {
+      "set12": {
+        "signature": "pub enum FileDialog { Open, Save, SaveAs, }",
+        "variants": [
+          "Open",
+          "Save",
+          "SaveAs"
+        ]
+      }
+    },
+    "FileSelection": {
+      "set12": {
+        "members": {
+          "from_window_event": "pub fn from_window_event(event: &WindowEvent) -> Option<FileSelection>",
+          "is_cancelled": "pub fn is_cancelled(&self) -> bool"
+        },
+        "signature": "pub struct FileSelection { pub dialog: FileDialog, pub path: Option<PathBuf>, }"
+      }
+    },
+    "FillRule": {
+      "set24": {
+        "signature": "pub enum FillRule { NonZero, EvenOdd, }",
+        "variants": [
+          "NonZero",
+          "EvenOdd"
+        ]
+      }
+    },
+    "Font": {
+      "set24": {
+        "members": {
+          "from_bytes": "pub fn from_bytes(bytes: Vec<u8>, face_index: u32) -> Result<Font, SetupError>",
+          "id": "pub fn id(&self) -> FaceId",
+          "shape": "pub fn shape(&mut self, text: &str, size: f32) -> Result<GlyphRun, String>",
+          "with_variations": "pub fn with_variations(&self, axes: &[([u8; 4], f32)]) -> Font"
+        },
+        "signature": "pub struct Font { /* private fields */ }"
+      }
+    },
+    "FontRegistry": {
+      "set23": {
+        "members": {
+          "new": "pub fn new(family: impl Into<String>, font: Font) -> FontRegistry",
+          "register": "pub fn register( &mut self, family: impl Into<String>, weight: u16, style: FontStyle, font: Font, ) -> FaceId",
+          "revision": "pub fn revision(&self) -> u64",
+          "underline_thickness": "pub fn underline_thickness(&self, face: FaceId, size: f32) -> Option<f32>",
+          "zero_advance": "pub fn zero_advance( &mut self, request: &FontRequest, numeric: NumericSpacing, ) -> f32"
+        },
+        "signature": "pub struct FontRegistry { /* private fields */ }"
+      },
+      "set30": {
+        "members": {
+          "discover_system_fonts": "pub fn discover_system_fonts(&mut self) -> usize",
+          "new": "pub fn new(family: impl Into<String>, font: Font) -> FontRegistry",
+          "register": "pub fn register( &mut self, family: impl Into<String>, weight: u16, style: FontStyle, font: Font, ) -> FaceId",
+          "revision": "pub fn revision(&self) -> u64",
+          "underline_thickness": "pub fn underline_thickness(&self, face: FaceId, size: f32) -> Option<f32>",
+          "zero_advance": "pub fn zero_advance( &mut self, request: &FontRequest, numeric: NumericSpacing, ) -> f32"
+        },
+        "signature": "pub struct FontRegistry { /* private fields */ }"
+      }
+    },
+    "FontRequest": {
+      "set24": {
+        "signature": "pub struct FontRequest { pub families: Vec<String>, pub weight: u16, pub style: FontStyle, }"
+      }
+    },
+    "FontStyle": {
+      "set24": {
+        "signature": "pub enum FontStyle { Normal, Italic, Oblique, }",
+        "variants": [
+          "Normal",
+          "Italic",
+          "Oblique"
+        ]
+      }
+    },
+    "FrameLatency": {
+      "set12": {
+        "signature": "#[repr(u32)]pub enum FrameLatency { One = 1, Two = 2, }",
+        "variants": [
+          "One",
+          "Two"
+        ]
+      }
+    },
+    "FrameProfile": {
+      "set17": {
+        "signature": "pub struct FrameProfile { pub draw_calls: u32, pub gpu_time: Option<Duration>, pub encode_time: Duration, }"
+      }
+    },
+    "GlyphBitmap": {
+      "set24": {
+        "members": {
+          "bounds": "pub fn bounds(&self) -> Rect",
+          "image": "pub fn image(&self) -> &Image",
+          "new": "pub fn new(image: Image, bounds: Rect) -> GlyphBitmap"
+        },
+        "signature": "pub struct GlyphBitmap(/* private fields */);"
+      }
+    },
+    "GlyphCacheStats": {
+      "set18": {
+        "signature": "pub struct GlyphCacheStats { pub upload_bytes: u64, pub raster_bytes: usize, pub slug_bytes: usize, pub raster_hits: u64, pub raster_uploads: u64, pub slug_hits: u64, pub slug_uploads: u64, pub atlas_evictions: u64, pub slug_evictions: u64, }"
+      }
+    },
+    "GlyphRun": {
+      "set24": {
+        "signature": "pub struct GlyphRun { pub face: FaceId, pub rtl: bool, pub glyphs: Vec<PositionedGlyph>, pub size: f32, pub advance: [f32; 2], pub ascent: f32, pub descent: f32, }"
+      }
+    },
+    "GpuSurface": {
+      "set08": {
+        "members": {
+          "fit_to_canvas": "pub fn fit_to_canvas(&self) -> bool",
+          "id": "pub fn id(&self) -> ExternalTextureId",
+          "invalidate": "pub fn invalidate(&self)",
+          "is_registered": "pub fn is_registered(&self) -> bool",
+          "resize": "pub fn resize(&self, size: [u32; 2]) -> Result<bool, Error>",
+          "try_invalidate": "pub fn try_invalidate(&self) -> Result<(), Error>"
+        },
+        "signature": "pub struct GpuSurface { /* private fields */ }"
+      }
+    },
+    "IconLayer": {
+      "set24": {
+        "signature": "pub struct IconLayer { pub outline: Outline, pub paint: Option<Paint>, }"
+      }
+    },
+    "Image": {
+      "set24": {
+        "members": {
+          "from_rgba8": "pub fn from_rgba8( width: u32, height: u32, pixels: Vec<u8>, ) -> Result<Image, &'static str>",
+          "pixels": "pub fn pixels(&self) -> &[u8] \u24d8",
+          "size": "pub fn size(&self) -> [u32; 2]"
+        },
+        "signature": "pub struct Image { /* private fields */ }"
+      }
+    },
+    "InlineStyle": {
+      "set24": {
+        "signature": "pub struct InlineStyle { pub node: usize, pub declarations: fn() -> &'static [Declaration], }"
+      }
+    },
+    "InputEvent": {
+      "set24": {
+        "signature": "#[non_exhaustive]pub enum InputEvent { Pointer { pointer: Pointer, phase: PointerPhase, position: [f32; 2], }, Leave, Scroll { position: [f32; 2], delta: [f32; 2], }, Key { key: String, pressed: bool, repeat: bool, modifiers: Modifiers, text: Option<String>, }, Commit(String), Preedit(String, Option<(usize, usize)>), CancelIme, WindowFocus, WindowBlur, Resize([f32; 2]), }",
+        "variants": [
+          "Pointer",
+          "Leave",
+          "Scroll",
+          "Key",
+          "Commit",
+          "Preedit",
+          "CancelIme",
+          "WindowFocus",
+          "WindowBlur",
+          "Resize"
+        ]
+      }
+    },
+    "InputView": {
+      "set00": {
+        "members": {
+          "accepts_ime": "pub fn accepts_ime(&self) -> bool",
+          "accessibility_action": "pub fn accessibility_action( &mut self, request: &ActionRequest, ) -> Result<bool, String>",
+          "accessibility_tree": "pub fn accessibility_tree(&self, scale: f64) -> TreeUpdate",
+          "active_popup": "pub fn active_popup(&self) -> Option<NodeId>",
+          "advance_animations": "pub fn advance_animations(&mut self) -> Result<bool, String>",
+          "bind_virtual_list": "pub fn bind_virtual_list( &mut self, id: NodeId, list: VirtualList, ) -> Result<(), String>",
+          "can_coalesce_mouse_moves": "pub fn can_coalesce_mouse_moves(&self) -> bool",
+          "captured": "pub fn captured(&self) -> Option<NodeId>",
+          "clear_history": "pub fn clear_history(&mut self, id: NodeId)",
+          "close_modal": "pub fn close_modal(&mut self) -> Result<bool, String>",
+          "close_popup": "pub fn close_popup(&mut self) -> Result<bool, String>",
+          "cursor_at": "pub fn cursor_at(&self, point: [f32; 2]) -> &str",
+          "editor": "pub fn editor(&self, id: NodeId) -> Option<&Editor>",
+          "end_typing": "pub fn end_typing(&mut self, id: NodeId)",
+          "finish_clipboard_write": "pub fn finish_clipboard_write(&mut self, written: bool) -> Result<(), String>",
+          "focus_node": "pub fn focus_node(&mut self, id: NodeId) -> Result<bool, String>",
+          "focused": "pub fn focused(&self) -> Option<NodeId>",
+          "handle": "pub fn handle(&mut self, event: InputEvent) -> Result<bool, String>",
+          "handle_mouse_button": "pub fn handle_mouse_button( &mut self, button: MouseButton, pressed: bool, position: [f32; 2], modifiers: Modifiers, ) -> Result<bool, String>",
+          "handle_outcome": "pub fn handle_outcome(&mut self, event: InputEvent) -> Result<Redraw, Error>",
+          "handle_pointer": "pub fn handle_pointer(&mut self, input: PointerInput) -> Result<bool, String>",
+          "handle_with_modifiers": "pub fn handle_with_modifiers( &mut self, event: InputEvent, modifiers: Modifiers, ) -> Result<bool, String>",
+          "ime_area": "pub fn ime_area(&self) -> Option<Rect>",
+          "modal": "pub fn modal(&self) -> Option<NodeId>",
+          "mouse_button_held": "pub fn mouse_button_held(&self, button: MouseButton) -> bool",
+          "new": "pub fn new( document: Document, root: NodeId, layout: LayoutTree<'a>, viewport: [f32; 2], mode: TextRenderMode, ) -> Result<InputView<'a>, String>",
+          "pending_clipboard_text": "pub fn pending_clipboard_text(&self) -> Option<&str>",
+          "redo": "pub fn redo(&mut self, id: NodeId) -> Result<bool, String>",
+          "refresh": "pub fn refresh(&mut self) -> Result<(), String>",
+          "scene": "pub fn scene(&self, clear: Color) -> DisplayList",
+          "scroll_table_to": "pub fn scroll_table_to(&mut self, body: NodeId, y: f32) -> Result<bool, String>",
+          "set_virtual_list_count": "pub fn set_virtual_list_count( &mut self, id: NodeId, count: usize, ) -> Result<(), Error>",
+          "show_modal": "pub fn show_modal(&mut self, id: NodeId) -> Result<bool, String>",
+          "show_popup": "pub fn show_popup( &mut self, anchor: NodeId, panel: NodeId, ) -> Result<bool, String>",
+          "table_wheel_target": "pub fn table_wheel_target(&self, position: [f32; 2]) -> Option<NodeId>",
+          "try_refresh": "pub fn try_refresh(&mut self) -> Result<(), Error>",
+          "undo": "pub fn undo(&mut self, id: NodeId) -> Result<bool, String>"
+        },
+        "signature": "pub struct InputView<'a> { pub document: Document, pub root: NodeId, pub layout: LayoutTree<'a>, /* private fields */ }"
+      },
+      "set03": {
+        "members": {
+          "accepts_ime": "pub fn accepts_ime(&self) -> bool",
+          "active_popup": "pub fn active_popup(&self) -> Option<NodeId>",
+          "advance_animations": "pub fn advance_animations(&mut self) -> Result<bool, String>",
+          "advance_animations_at": "pub fn advance_animations_at(&mut self, now: Duration) -> Result<bool, String>",
+          "bind_virtual_list": "pub fn bind_virtual_list( &mut self, id: NodeId, list: VirtualList, ) -> Result<(), String>",
+          "can_coalesce_mouse_moves": "pub fn can_coalesce_mouse_moves(&self) -> bool",
+          "captured": "pub fn captured(&self) -> Option<NodeId>",
+          "clear_history": "pub fn clear_history(&mut self, id: NodeId)",
+          "close_modal": "pub fn close_modal(&mut self) -> Result<bool, String>",
+          "close_popup": "pub fn close_popup(&mut self) -> Result<bool, String>",
+          "cursor_at": "pub fn cursor_at(&self, point: [f32; 2]) -> &str",
+          "editor": "pub fn editor(&self, id: NodeId) -> Option<&Editor>",
+          "end_typing": "pub fn end_typing(&mut self, id: NodeId)",
+          "finish_clipboard_write": "pub fn finish_clipboard_write(&mut self, written: bool) -> Result<(), String>",
+          "focus_node": "pub fn focus_node(&mut self, id: NodeId) -> Result<bool, String>",
+          "focused": "pub fn focused(&self) -> Option<NodeId>",
+          "handle": "pub fn handle(&mut self, event: InputEvent) -> Result<bool, String>",
+          "handle_mouse_button": "pub fn handle_mouse_button( &mut self, button: MouseButton, pressed: bool, position: [f32; 2], modifiers: Modifiers, ) -> Result<bool, String>",
+          "handle_outcome": "pub fn handle_outcome(&mut self, event: InputEvent) -> Result<Redraw, Error>",
+          "handle_pointer": "pub fn handle_pointer(&mut self, input: PointerInput) -> Result<bool, String>",
+          "handle_with_modifiers": "pub fn handle_with_modifiers( &mut self, event: InputEvent, modifiers: Modifiers, ) -> Result<bool, String>",
+          "ime_area": "pub fn ime_area(&self) -> Option<Rect>",
+          "modal": "pub fn modal(&self) -> Option<NodeId>",
+          "mouse_button_held": "pub fn mouse_button_held(&self, button: MouseButton) -> bool",
+          "new": "pub fn new( document: Document, root: NodeId, layout: LayoutTree<'a>, viewport: [f32; 2], mode: TextRenderMode, ) -> Result<InputView<'a>, String>",
+          "pending_clipboard_text": "pub fn pending_clipboard_text(&self) -> Option<&str>",
+          "redo": "pub fn redo(&mut self, id: NodeId) -> Result<bool, String>",
+          "refresh": "pub fn refresh(&mut self) -> Result<(), String>",
+          "scene": "pub fn scene(&self, clear: Color) -> DisplayList",
+          "scroll_table_to": "pub fn scroll_table_to(&mut self, body: NodeId, y: f32) -> Result<bool, String>",
+          "set_virtual_list_count": "pub fn set_virtual_list_count( &mut self, id: NodeId, count: usize, ) -> Result<(), Error>",
+          "show_modal": "pub fn show_modal(&mut self, id: NodeId) -> Result<bool, String>",
+          "show_popup": "pub fn show_popup( &mut self, anchor: NodeId, panel: NodeId, ) -> Result<bool, String>",
+          "table_wheel_target": "pub fn table_wheel_target(&self, position: [f32; 2]) -> Option<NodeId>",
+          "try_refresh": "pub fn try_refresh(&mut self) -> Result<(), Error>",
+          "undo": "pub fn undo(&mut self, id: NodeId) -> Result<bool, String>"
+        },
+        "signature": "pub struct InputView<'a> { pub document: Document, pub root: NodeId, pub layout: LayoutTree<'a>, /* private fields */ }"
+      },
+      "set05": {
+        "members": {
+          "accepts_ime": "pub fn accepts_ime(&self) -> bool",
+          "active_popup": "pub fn active_popup(&self) -> Option<NodeId>",
+          "advance_animations": "pub fn advance_animations(&mut self) -> Result<bool, String>",
+          "advance_animations_at": "pub fn advance_animations_at(&mut self, now: Duration) -> Result<bool, String>",
+          "bind_virtual_list": "pub fn bind_virtual_list( &mut self, id: NodeId, list: VirtualList, ) -> Result<(), String>",
+          "can_coalesce_mouse_moves": "pub fn can_coalesce_mouse_moves(&self) -> bool",
+          "canvas_hit": "pub fn canvas_hit(&self, id: NodeId, position: [f32; 2]) -> Option<u64>",
+          "captured": "pub fn captured(&self) -> Option<NodeId>",
+          "clear_history": "pub fn clear_history(&mut self, id: NodeId)",
+          "close_modal": "pub fn close_modal(&mut self) -> Result<bool, String>",
+          "close_popup": "pub fn close_popup(&mut self) -> Result<bool, String>",
+          "cursor_at": "pub fn cursor_at(&self, point: [f32; 2]) -> &str",
+          "editor": "pub fn editor(&self, id: NodeId) -> Option<&Editor>",
+          "end_typing": "pub fn end_typing(&mut self, id: NodeId)",
+          "finish_clipboard_write": "pub fn finish_clipboard_write(&mut self, written: bool) -> Result<(), String>",
+          "focus_node": "pub fn focus_node(&mut self, id: NodeId) -> Result<bool, String>",
+          "focused": "pub fn focused(&self) -> Option<NodeId>",
+          "handle": "pub fn handle(&mut self, event: InputEvent) -> Result<bool, String>",
+          "handle_mouse_button": "pub fn handle_mouse_button( &mut self, button: MouseButton, pressed: bool, position: [f32; 2], modifiers: Modifiers, ) -> Result<bool, String>",
+          "handle_outcome": "pub fn handle_outcome(&mut self, event: InputEvent) -> Result<Redraw, Error>",
+          "handle_pointer": "pub fn handle_pointer(&mut self, input: PointerInput) -> Result<bool, String>",
+          "handle_with_modifiers": "pub fn handle_with_modifiers( &mut self, event: InputEvent, modifiers: Modifiers, ) -> Result<bool, String>",
+          "ime_area": "pub fn ime_area(&self) -> Option<Rect>",
+          "modal": "pub fn modal(&self) -> Option<NodeId>",
+          "mouse_button_held": "pub fn mouse_button_held(&self, button: MouseButton) -> bool",
+          "new": "pub fn new( document: Document, root: NodeId, layout: LayoutTree<'a>, viewport: [f32; 2], mode: TextRenderMode, ) -> Result<InputView<'a>, String>",
+          "pending_clipboard_text": "pub fn pending_clipboard_text(&self) -> Option<&str>",
+          "redo": "pub fn redo(&mut self, id: NodeId) -> Result<bool, String>",
+          "refresh": "pub fn refresh(&mut self) -> Result<(), String>",
+          "scene": "pub fn scene(&self, clear: Color) -> DisplayList",
+          "scroll_table_to": "pub fn scroll_table_to(&mut self, body: NodeId, y: f32) -> Result<bool, String>",
+          "set_virtual_list_count": "pub fn set_virtual_list_count( &mut self, id: NodeId, count: usize, ) -> Result<(), Error>",
+          "show_modal": "pub fn show_modal(&mut self, id: NodeId) -> Result<bool, String>",
+          "show_popup": "pub fn show_popup( &mut self, anchor: NodeId, panel: NodeId, ) -> Result<bool, String>",
+          "table_wheel_target": "pub fn table_wheel_target(&self, position: [f32; 2]) -> Option<NodeId>",
+          "try_refresh": "pub fn try_refresh(&mut self) -> Result<(), Error>",
+          "undo": "pub fn undo(&mut self, id: NodeId) -> Result<bool, String>"
+        },
+        "signature": "pub struct InputView<'a> { pub document: Document, pub root: NodeId, pub layout: LayoutTree<'a>, /* private fields */ }"
+      },
+      "set07": {
+        "members": {
+          "accepts_ime": "pub fn accepts_ime(&self) -> bool",
+          "accessibility_action": "pub fn accessibility_action( &mut self, request: &ActionRequest, ) -> Result<bool, String>",
+          "accessibility_tree": "pub fn accessibility_tree(&self, scale: f64) -> TreeUpdate",
+          "active_popup": "pub fn active_popup(&self) -> Option<NodeId>",
+          "advance_animations": "pub fn advance_animations(&mut self) -> Result<bool, String>",
+          "advance_animations_at": "pub fn advance_animations_at(&mut self, now: Duration) -> Result<bool, String>",
+          "bind_virtual_list": "pub fn bind_virtual_list( &mut self, id: NodeId, list: VirtualList, ) -> Result<(), String>",
+          "can_coalesce_mouse_moves": "pub fn can_coalesce_mouse_moves(&self) -> bool",
+          "canvas_hit": "pub fn canvas_hit(&self, id: NodeId, position: [f32; 2]) -> Option<u64>",
+          "captured": "pub fn captured(&self) -> Option<NodeId>",
+          "clear_history": "pub fn clear_history(&mut self, id: NodeId)",
+          "close_modal": "pub fn close_modal(&mut self) -> Result<bool, String>",
+          "close_popup": "pub fn close_popup(&mut self) -> Result<bool, String>",
+          "cursor_at": "pub fn cursor_at(&self, point: [f32; 2]) -> &str",
+          "editor": "pub fn editor(&self, id: NodeId) -> Option<&Editor>",
+          "end_typing": "pub fn end_typing(&mut self, id: NodeId)",
+          "finish_clipboard_write": "pub fn finish_clipboard_write(&mut self, written: bool) -> Result<(), String>",
+          "focus_node": "pub fn focus_node(&mut self, id: NodeId) -> Result<bool, String>",
+          "focused": "pub fn focused(&self) -> Option<NodeId>",
+          "handle": "pub fn handle(&mut self, event: InputEvent) -> Result<bool, String>",
+          "handle_mouse_button": "pub fn handle_mouse_button( &mut self, button: MouseButton, pressed: bool, position: [f32; 2], modifiers: Modifiers, ) -> Result<bool, String>",
+          "handle_outcome": "pub fn handle_outcome(&mut self, event: InputEvent) -> Result<Redraw, Error>",
+          "handle_pointer": "pub fn handle_pointer(&mut self, input: PointerInput) -> Result<bool, String>",
+          "handle_with_modifiers": "pub fn handle_with_modifiers( &mut self, event: InputEvent, modifiers: Modifiers, ) -> Result<bool, String>",
+          "ime_area": "pub fn ime_area(&self) -> Option<Rect>",
+          "modal": "pub fn modal(&self) -> Option<NodeId>",
+          "mouse_button_held": "pub fn mouse_button_held(&self, button: MouseButton) -> bool",
+          "new": "pub fn new( document: Document, root: NodeId, layout: LayoutTree<'a>, viewport: [f32; 2], mode: TextRenderMode, ) -> Result<InputView<'a>, String>",
+          "pending_clipboard_text": "pub fn pending_clipboard_text(&self) -> Option<&str>",
+          "redo": "pub fn redo(&mut self, id: NodeId) -> Result<bool, String>",
+          "refresh": "pub fn refresh(&mut self) -> Result<(), String>",
+          "scene": "pub fn scene(&self, clear: Color) -> DisplayList",
+          "scroll_table_to": "pub fn scroll_table_to(&mut self, body: NodeId, y: f32) -> Result<bool, String>",
+          "set_virtual_list_count": "pub fn set_virtual_list_count( &mut self, id: NodeId, count: usize, ) -> Result<(), Error>",
+          "show_modal": "pub fn show_modal(&mut self, id: NodeId) -> Result<bool, String>",
+          "show_popup": "pub fn show_popup( &mut self, anchor: NodeId, panel: NodeId, ) -> Result<bool, String>",
+          "table_wheel_target": "pub fn table_wheel_target(&self, position: [f32; 2]) -> Option<NodeId>",
+          "try_refresh": "pub fn try_refresh(&mut self) -> Result<(), Error>",
+          "undo": "pub fn undo(&mut self, id: NodeId) -> Result<bool, String>"
+        },
+        "signature": "pub struct InputView<'a> { pub document: Document, pub root: NodeId, pub layout: LayoutTree<'a>, /* private fields */ }"
+      },
+      "set27": {
+        "members": {
+          "accepts_ime": "pub fn accepts_ime(&self) -> bool",
+          "active_popup": "pub fn active_popup(&self) -> Option<NodeId>",
+          "advance_animations": "pub fn advance_animations(&mut self) -> Result<bool, String>",
+          "bind_virtual_list": "pub fn bind_virtual_list( &mut self, id: NodeId, list: VirtualList, ) -> Result<(), String>",
+          "can_coalesce_mouse_moves": "pub fn can_coalesce_mouse_moves(&self) -> bool",
+          "captured": "pub fn captured(&self) -> Option<NodeId>",
+          "clear_history": "pub fn clear_history(&mut self, id: NodeId)",
+          "close_modal": "pub fn close_modal(&mut self) -> Result<bool, String>",
+          "close_popup": "pub fn close_popup(&mut self) -> Result<bool, String>",
+          "cursor_at": "pub fn cursor_at(&self, point: [f32; 2]) -> &str",
+          "editor": "pub fn editor(&self, id: NodeId) -> Option<&Editor>",
+          "end_typing": "pub fn end_typing(&mut self, id: NodeId)",
+          "finish_clipboard_write": "pub fn finish_clipboard_write(&mut self, written: bool) -> Result<(), String>",
+          "focus_node": "pub fn focus_node(&mut self, id: NodeId) -> Result<bool, String>",
+          "focused": "pub fn focused(&self) -> Option<NodeId>",
+          "handle": "pub fn handle(&mut self, event: InputEvent) -> Result<bool, String>",
+          "handle_mouse_button": "pub fn handle_mouse_button( &mut self, button: MouseButton, pressed: bool, position: [f32; 2], modifiers: Modifiers, ) -> Result<bool, String>",
+          "handle_outcome": "pub fn handle_outcome(&mut self, event: InputEvent) -> Result<Redraw, Error>",
+          "handle_pointer": "pub fn handle_pointer(&mut self, input: PointerInput) -> Result<bool, String>",
+          "handle_with_modifiers": "pub fn handle_with_modifiers( &mut self, event: InputEvent, modifiers: Modifiers, ) -> Result<bool, String>",
+          "ime_area": "pub fn ime_area(&self) -> Option<Rect>",
+          "modal": "pub fn modal(&self) -> Option<NodeId>",
+          "mouse_button_held": "pub fn mouse_button_held(&self, button: MouseButton) -> bool",
+          "new": "pub fn new( document: Document, root: NodeId, layout: LayoutTree<'a>, viewport: [f32; 2], mode: TextRenderMode, ) -> Result<InputView<'a>, String>",
+          "pending_clipboard_text": "pub fn pending_clipboard_text(&self) -> Option<&str>",
+          "redo": "pub fn redo(&mut self, id: NodeId) -> Result<bool, String>",
+          "refresh": "pub fn refresh(&mut self) -> Result<(), String>",
+          "scene": "pub fn scene(&self, clear: Color) -> DisplayList",
+          "scroll_table_to": "pub fn scroll_table_to(&mut self, body: NodeId, y: f32) -> Result<bool, String>",
+          "set_virtual_list_count": "pub fn set_virtual_list_count( &mut self, id: NodeId, count: usize, ) -> Result<(), Error>",
+          "show_modal": "pub fn show_modal(&mut self, id: NodeId) -> Result<bool, String>",
+          "show_popup": "pub fn show_popup( &mut self, anchor: NodeId, panel: NodeId, ) -> Result<bool, String>",
+          "table_wheel_target": "pub fn table_wheel_target(&self, position: [f32; 2]) -> Option<NodeId>",
+          "try_refresh": "pub fn try_refresh(&mut self) -> Result<(), Error>",
+          "undo": "pub fn undo(&mut self, id: NodeId) -> Result<bool, String>"
+        },
+        "signature": "pub struct InputView<'a> { pub document: Document, pub root: NodeId, pub layout: LayoutTree<'a>, /* private fields */ }"
+      }
+    },
+    "InputWindowEvent": {
+      "set12": {
+        "signature": "#[non_exhaustive]pub enum InputWindowEvent<M> { Opened, Message(M), UpdateRejected(KeyConflict), SurfaceRejected(SurfaceSizeError), File(FileSelection), FileRejected { dialog: FileDialog, reason: RequestError, }, ThemeChanged, Presented, StylesheetReloaded, StylesheetError(StylesheetError), }",
+        "variants": [
+          "Opened",
+          "Message",
+          "UpdateRejected",
+          "SurfaceRejected",
+          "File",
+          "FileRejected",
+          "ThemeChanged",
+          "Presented",
+          "StylesheetReloaded",
+          "StylesheetError"
+        ]
+      }
+    },
+    "InstanceUpload": {
+      "set17": {
+        "signature": "pub struct InstanceUpload { pub payload_bytes: u64, pub written_bytes: u64, pub write_calls: u64, pub changed_ranges: u64, pub cpu_time: Option<Duration>, }"
+      }
+    },
+    "Interaction": {
+      "set24": {
+        "signature": "pub struct Interaction { pub hovered: Option<NodeId>, pub active: Option<NodeId>, pub focused: Option<NodeId>, }"
+      }
+    },
+    "KeyConflict": {
+      "set24": {
+        "signature": "pub struct KeyConflict { pub fragment: NodeId, pub slot: usize, pub location: &'static Location<'static>, pub first_index: usize, pub duplicate_index: usize, }"
+      }
+    },
+    "LayoutTree": {
+      "set03": {
+        "members": {
+          "advance_animations": "pub fn advance_animations(&mut self) -> bool",
+          "advance_animations_at": "pub fn advance_animations_at(&mut self, now: Duration) -> bool",
+          "animations_active": "pub fn animations_active(&self) -> bool",
+          "bounds": "pub fn bounds(&self, id: NodeId) -> Option<Rect>",
+          "display_list": "pub fn display_list(&self, clear: Color, mode: TextRenderMode) -> DisplayList",
+          "hit_test": "pub fn hit_test(&self, point: [f32; 2]) -> Option<NodeId>",
+          "new": "pub fn new( cascade: Cascade<'a>, font: impl Into<FontRegistry>, ) -> LayoutTree<'a>",
+          "reduced_motion": "pub fn reduced_motion(&self) -> bool",
+          "scroll_at": "pub fn scroll_at(&mut self, point: [f32; 2], delta: [f32; 2]) -> bool",
+          "scroll_limit": "pub fn scroll_limit(&self, id: NodeId) -> Option<[f32; 2]>",
+          "scroll_offset": "pub fn scroll_offset(&self, id: NodeId) -> Option<[f32; 2]>",
+          "scroll_to": "pub fn scroll_to(&mut self, id: NodeId, offset: [f32; 2]) -> bool",
+          "set_icon": "pub fn set_icon(&mut self, src: &str, icon: Option<Outline>)",
+          "set_image": "pub fn set_image(&mut self, src: &str, image: Option<Arc<Image>>)",
+          "set_live_stylesheet": "pub fn set_live_stylesheet(&mut self, sheet: Arc<Stylesheet>)",
+          "set_reduced_motion": "pub fn set_reduced_motion(&mut self, reduce: bool) -> bool",
+          "set_scrollbar_metrics": "pub fn set_scrollbar_metrics(&mut self, width: f32, overlay: bool) -> bool",
+          "set_system_theme": "pub fn set_system_theme(&mut self, theme: Option<ColorScheme>) -> bool",
+          "set_theme_override": "pub fn set_theme_override(&mut self, theme: Option<ColorScheme>) -> bool",
+          "style": "pub fn style(&self, id: NodeId) -> Option<&ComputedStyle>",
+          "system_theme": "pub fn system_theme(&self) -> Option<ColorScheme>",
+          "theme": "pub fn theme(&self) -> ColorScheme",
+          "update": "pub fn update( &mut self, doc: &Document, root: NodeId, viewport: [f32; 2], interaction: Interaction, ) -> Result<bool, String>",
+          "update_at": "pub fn update_at( &mut self, doc: &Document, root: NodeId, viewport: [f32; 2], interaction: Interaction, now: Duration, ) -> Result<bool, String>",
+          "visible_bounds": "pub fn visible_bounds(&self, id: NodeId) -> Option<Rect>",
+          "with_shared_fonts": "pub fn with_shared_fonts( cascade: Cascade<'a>, fonts: Rc<RefCell<FontRegistry>>, ) -> LayoutTree<'a>"
+        },
+        "signature": "pub struct LayoutTree<'a> { /* private fields */ }"
+      },
+      "set06": {
+        "members": {
+          "advance_animations": "pub fn advance_animations(&mut self) -> bool",
+          "advance_animations_at": "pub fn advance_animations_at(&mut self, now: Duration) -> bool",
+          "animations_active": "pub fn animations_active(&self) -> bool",
+          "bounds": "pub fn bounds(&self, id: NodeId) -> Option<Rect>",
+          "canvas_point": "pub fn canvas_point(&self, id: NodeId, point: [f32; 2]) -> Option<[f32; 2]>",
+          "canvas_to_window": "pub fn canvas_to_window(&self, id: NodeId) -> Option<Affine>",
+          "display_list": "pub fn display_list(&self, clear: Color, mode: TextRenderMode) -> DisplayList",
+          "hit_test": "pub fn hit_test(&self, point: [f32; 2]) -> Option<NodeId>",
+          "new": "pub fn new( cascade: Cascade<'a>, font: impl Into<FontRegistry>, ) -> LayoutTree<'a>",
+          "reduced_motion": "pub fn reduced_motion(&self) -> bool",
+          "scroll_at": "pub fn scroll_at(&mut self, point: [f32; 2], delta: [f32; 2]) -> bool",
+          "scroll_limit": "pub fn scroll_limit(&self, id: NodeId) -> Option<[f32; 2]>",
+          "scroll_offset": "pub fn scroll_offset(&self, id: NodeId) -> Option<[f32; 2]>",
+          "scroll_to": "pub fn scroll_to(&mut self, id: NodeId, offset: [f32; 2]) -> bool",
+          "set_canvas": "pub fn set_canvas( &mut self, doc: &Document, id: NodeId, drawing: Arc<[PaintCommand]>, ) -> Result<(), &'static str>",
+          "set_icon": "pub fn set_icon(&mut self, src: &str, icon: Option<Outline>)",
+          "set_image": "pub fn set_image(&mut self, src: &str, image: Option<Arc<Image>>)",
+          "set_live_stylesheet": "pub fn set_live_stylesheet(&mut self, sheet: Arc<Stylesheet>)",
+          "set_reduced_motion": "pub fn set_reduced_motion(&mut self, reduce: bool) -> bool",
+          "set_scrollbar_metrics": "pub fn set_scrollbar_metrics(&mut self, width: f32, overlay: bool) -> bool",
+          "set_system_theme": "pub fn set_system_theme(&mut self, theme: Option<ColorScheme>) -> bool",
+          "set_theme_override": "pub fn set_theme_override(&mut self, theme: Option<ColorScheme>) -> bool",
+          "style": "pub fn style(&self, id: NodeId) -> Option<&ComputedStyle>",
+          "system_theme": "pub fn system_theme(&self) -> Option<ColorScheme>",
+          "theme": "pub fn theme(&self) -> ColorScheme",
+          "update": "pub fn update( &mut self, doc: &Document, root: NodeId, viewport: [f32; 2], interaction: Interaction, ) -> Result<bool, String>",
+          "update_at": "pub fn update_at( &mut self, doc: &Document, root: NodeId, viewport: [f32; 2], interaction: Interaction, now: Duration, ) -> Result<bool, String>",
+          "visible_bounds": "pub fn visible_bounds(&self, id: NodeId) -> Option<Rect>",
+          "with_shared_fonts": "pub fn with_shared_fonts( cascade: Cascade<'a>, fonts: Rc<RefCell<FontRegistry>>, ) -> LayoutTree<'a>"
+        },
+        "signature": "pub struct LayoutTree<'a> { /* private fields */ }"
+      },
+      "set26": {
+        "members": {
+          "advance_animations": "pub fn advance_animations(&mut self) -> bool",
+          "animations_active": "pub fn animations_active(&self) -> bool",
+          "bounds": "pub fn bounds(&self, id: NodeId) -> Option<Rect>",
+          "display_list": "pub fn display_list(&self, clear: Color, mode: TextRenderMode) -> DisplayList",
+          "hit_test": "pub fn hit_test(&self, point: [f32; 2]) -> Option<NodeId>",
+          "new": "pub fn new( cascade: Cascade<'a>, font: impl Into<FontRegistry>, ) -> LayoutTree<'a>",
+          "reduced_motion": "pub fn reduced_motion(&self) -> bool",
+          "scroll_at": "pub fn scroll_at(&mut self, point: [f32; 2], delta: [f32; 2]) -> bool",
+          "scroll_limit": "pub fn scroll_limit(&self, id: NodeId) -> Option<[f32; 2]>",
+          "scroll_offset": "pub fn scroll_offset(&self, id: NodeId) -> Option<[f32; 2]>",
+          "scroll_to": "pub fn scroll_to(&mut self, id: NodeId, offset: [f32; 2]) -> bool",
+          "set_icon": "pub fn set_icon(&mut self, src: &str, icon: Option<Outline>)",
+          "set_image": "pub fn set_image(&mut self, src: &str, image: Option<Arc<Image>>)",
+          "set_live_stylesheet": "pub fn set_live_stylesheet(&mut self, sheet: Arc<Stylesheet>)",
+          "set_reduced_motion": "pub fn set_reduced_motion(&mut self, reduce: bool) -> bool",
+          "set_scrollbar_metrics": "pub fn set_scrollbar_metrics(&mut self, width: f32, overlay: bool) -> bool",
+          "set_system_theme": "pub fn set_system_theme(&mut self, theme: Option<ColorScheme>) -> bool",
+          "set_theme_override": "pub fn set_theme_override(&mut self, theme: Option<ColorScheme>) -> bool",
+          "style": "pub fn style(&self, id: NodeId) -> Option<&ComputedStyle>",
+          "system_theme": "pub fn system_theme(&self) -> Option<ColorScheme>",
+          "theme": "pub fn theme(&self) -> ColorScheme",
+          "update": "pub fn update( &mut self, doc: &Document, root: NodeId, viewport: [f32; 2], interaction: Interaction, ) -> Result<bool, String>",
+          "visible_bounds": "pub fn visible_bounds(&self, id: NodeId) -> Option<Rect>",
+          "with_shared_fonts": "pub fn with_shared_fonts( cascade: Cascade<'a>, fonts: Rc<RefCell<FontRegistry>>, ) -> LayoutTree<'a>"
+        },
+        "signature": "pub struct LayoutTree<'a> { /* private fields */ }"
+      }
+    },
+    "LinearGradient": {
+      "set24": {
+        "members": {
+          "from_projection": "pub fn from_projection( projection: [f32; 3], stops: Vec<ColorStop>, ) -> Result<LinearGradient, &'static str>",
+          "new": "pub fn new( start: [f32; 2], end: [f32; 2], stops: Vec<ColorStop>, ) -> Result<LinearGradient, &'static str>",
+          "projection": "pub fn projection(&self) -> [f32; 3]",
+          "srgb_interpolation": "pub fn srgb_interpolation(&self) -> bool",
+          "stops": "pub fn stops(&self) -> &[ColorStop]",
+          "with_srgb_interpolation": "pub fn with_srgb_interpolation(self) -> LinearGradient"
+        },
+        "signature": "pub struct LinearGradient(/* private fields */);"
+      }
+    },
+    "ListenerId": {
+      "set24": {
+        "signature": "pub struct ListenerId(/* private fields */);"
+      }
+    },
+    "ListenerPhase": {
+      "set24": {
+        "signature": "pub enum ListenerPhase { Capture, Bubble, }",
+        "variants": [
+          "Capture",
+          "Bubble"
+        ]
+      }
+    },
+    "MathOp": {
+      "set24": {
+        "signature": "pub enum MathOp { Add, Subtract, Scale, Min, Max, Clamp, }",
+        "variants": [
+          "Add",
+          "Subtract",
+          "Scale",
+          "Min",
+          "Max",
+          "Clamp"
+        ]
+      }
+    },
+    "MeasureConstraints": {
+      "set24": {
+        "signature": "pub struct MeasureConstraints { pub known: [Option<f32>; 2], pub available: [MeasureSpace; 2], }"
+      }
+    },
+    "MeasureSpace": {
+      "set24": {
+        "signature": "pub enum MeasureSpace { MinContent, MaxContent, Definite(f32), }",
+        "variants": [
+          "MinContent",
+          "MaxContent",
+          "Definite"
+        ]
+      }
+    },
+    "Media": {
+      "set24": {
+        "signature": "pub enum Media { PrefersColorScheme(ColorScheme), PrefersReducedMotion(bool), MinWidth(f32), MaxWidth(f32), MinHeight(f32), MaxHeight(f32), }",
+        "variants": [
+          "PrefersColorScheme",
+          "PrefersReducedMotion",
+          "MinWidth",
+          "MaxWidth",
+          "MinHeight",
+          "MaxHeight"
+        ]
+      }
+    },
+    "Modifiers": {
+      "set24": {
+        "signature": "pub struct Modifiers { pub shift: bool, pub shortcut: bool, pub alt: bool, }"
+      }
+    },
+    "Motion": {
+      "set24": {
+        "signature": "pub enum Motion { Left, Right, Home, End, Up, Down, }",
+        "variants": [
+          "Left",
+          "Right",
+          "Home",
+          "End",
+          "Up",
+          "Down"
+        ]
+      }
+    },
+    "MouseButton": {
+      "set24": {
+        "signature": "#[non_exhaustive]pub enum MouseButton { Primary, Middle, Secondary, }",
+        "variants": [
+          "Primary",
+          "Middle",
+          "Secondary"
+        ]
+      }
+    },
+    "Node": {
+      "set24": {
+        "members": {
+          "attribute": "pub fn attribute(&self, name: &str) -> Option<&str>",
+          "children": "pub fn children(&self) -> &[NodeId]",
+          "is_fragment": "pub fn is_fragment(&self) -> bool",
+          "parent": "pub fn parent(&self) -> Option<NodeId>",
+          "tag": "pub fn tag(&self) -> Option<&'static str>",
+          "text": "pub fn text(&self) -> Option<&str>"
+        },
+        "signature": "pub struct Node { /* private fields */ }"
+      }
+    },
+    "NodeId": {
+      "set24": {
+        "signature": "pub struct NodeId { /* private fields */ }"
+      }
+    },
+    "NumericSpacing": {
+      "set24": {
+        "signature": "pub enum NumericSpacing { Normal, Tabular, Proportional, }",
+        "variants": [
+          "Normal",
+          "Tabular",
+          "Proportional"
+        ]
+      }
+    },
+    "OffscreenRenderer": {
+      "set16": {
+        "members": {
+          "adapter_info": "pub fn adapter_info(&self) -> &AdapterInfo",
+          "collect_retired_textures": "pub fn collect_retired_textures(&mut self)",
+          "last_instance_upload": "pub fn last_instance_upload(&self) -> InstanceUpload",
+          "last_readback": "pub fn last_readback(&self) -> Option<ReadbackProfile>",
+          "new": "pub fn new(scene: &DisplayList) -> Result<OffscreenRenderer, Error>",
+          "profiled": "pub fn profiled(scene: &DisplayList) -> Result<OffscreenRenderer, Error>",
+          "profiled_with_textures": "pub fn profiled_with_textures( scene: &DisplayList, textures: &ExternalTextures, ) -> Result<OffscreenRenderer, Error>",
+          "render": "pub fn render( &mut self, width: u32, height: u32, scale: f32, ) -> Result<Vec<u8>, Error>",
+          "set_scene": "pub fn set_scene(&mut self, scene: &DisplayList) -> Result<(), Error>",
+          "set_scene_at_scale": "pub fn set_scene_at_scale( &mut self, scene: &DisplayList, scale: f32, ) -> Result<(), Error>",
+          "with_textures": "pub fn with_textures( scene: &DisplayList, textures: &ExternalTextures, ) -> Result<OffscreenRenderer, Error>"
+        },
+        "signature": "pub struct OffscreenRenderer { pub last_frame: FrameProfile, /* private fields */ }"
+      },
+      "set18": {
+        "members": {
+          "adapter_info": "pub fn adapter_info(&self) -> &AdapterInfo",
+          "collect_retired_textures": "pub fn collect_retired_textures(&mut self)",
+          "glyph_cache_stats": "pub fn glyph_cache_stats(&self) -> GlyphCacheStats",
+          "last_instance_upload": "pub fn last_instance_upload(&self) -> InstanceUpload",
+          "last_readback": "pub fn last_readback(&self) -> Option<ReadbackProfile>",
+          "new": "pub fn new(scene: &DisplayList) -> Result<OffscreenRenderer, Error>",
+          "profiled": "pub fn profiled(scene: &DisplayList) -> Result<OffscreenRenderer, Error>",
+          "profiled_with_textures": "pub fn profiled_with_textures( scene: &DisplayList, textures: &ExternalTextures, ) -> Result<OffscreenRenderer, Error>",
+          "render": "pub fn render( &mut self, width: u32, height: u32, scale: f32, ) -> Result<Vec<u8>, Error>",
+          "set_scene": "pub fn set_scene(&mut self, scene: &DisplayList) -> Result<(), Error>",
+          "set_scene_at_scale": "pub fn set_scene_at_scale( &mut self, scene: &DisplayList, scale: f32, ) -> Result<(), Error>",
+          "with_textures": "pub fn with_textures( scene: &DisplayList, textures: &ExternalTextures, ) -> Result<OffscreenRenderer, Error>"
+        },
+        "signature": "pub struct OffscreenRenderer { pub last_frame: FrameProfile, /* private fields */ }"
+      }
+    },
+    "OpenRequest": {
+      "set12": {
+        "members": {
+          "cancel": "pub fn cancel(&self) -> bool"
+        },
+        "signature": "pub struct OpenRequest(/* private fields */);"
+      }
+    },
+    "OpenResult": {
+      "set12": {
+        "signature": "pub type OpenResult<M> = Result<Option<WindowHandle<M>>, Error>;"
+      }
+    },
+    "OuterShadow": {
+      "set24": {
+        "signature": "pub struct OuterShadow { pub offset: [f32; 2], pub blur: f32, pub color: Option<Color>, }"
+      }
+    },
+    "Outline": {
+      "set24": {
+        "members": {
+          "bounds": "pub fn bounds(&self) -> Rect",
+          "control_box": "pub fn control_box(&self) -> Rect",
+          "curves": "pub fn curves(&self) -> &BezPath",
+          "layers": "pub fn layers(&self) -> &[IconLayer]",
+          "new": "pub fn new( curves: BezPath, bounds: Rect, rule: FillRule, ) -> Result<Outline, &'static str>",
+          "rule": "pub fn rule(&self) -> FillRule",
+          "slug_bands": "pub fn slug_bands(&self) -> Option<&'static [[f32; 4]]>"
+        },
+        "signature": "pub struct Outline(/* private fields */);"
+      }
+    },
+    "Paint": {
+      "set24": {
+        "signature": "pub enum Paint { Solid(Color), Linear(LinearGradient), Radial(RadialGradient), }",
+        "variants": [
+          "Solid",
+          "Linear",
+          "Radial"
+        ]
+      }
+    },
+    "PaintCommand": {
+      "set24": {
+        "signature": "pub enum PaintCommand { DrawGlyphRun { run: Arc<GlyphRun>, baseline: [f32; 2], color: Color, mode: TextRenderMode, }, FillPath(Rect, Outline, Color), FillRect(Rect, Color), BoxEdges { rect: Rect, radii: [[f32; 2]; 4], widths: [f32; 4], colors: [Color; 4], styles: [EdgeStyle; 4], }, RoundedBorder { rect: Rect, radius: f32, width: f32, color: Color, }, BoxShadow { rect: Rect, radius: f32, offset: [f32; 2], blur: f32, color: Color, }, CornerShadow { rect: Rect, radii: [[f32; 2]; 4], offset: [f32; 2], blur: f32, color: Color, }, SpreadShadow { edge: Rect, edge_radii: [[f32; 2]; 4], shape: Rect, shape_radii: [[f32; 2]; 4], blur: f32, inset: bool, color: Color, }, GlyphShadow { run: Arc<GlyphRun>, baseline: [f32; 2], mode: TextRenderMode, color: Color, blur: f32, }, Hairline { from: [f32; 2], to: [f32; 2], color: Color, }, DrawImage(Rect, Arc<Image>), Background { area: Rect, tile: Rect, period: [f32; 2], source: BackgroundSource, }, PaintRect(Rect, Paint), PaintPath(Outline, Paint), DrawTexture(Rect, ExternalTextureId), Group(CanvasGroup, Arc<[PaintCommand]>), PushClip(Rect), PopClip, }",
+        "variants": [
+          "DrawGlyphRun",
+          "FillPath",
+          "FillRect",
+          "BoxEdges",
+          "RoundedBorder",
+          "BoxShadow",
+          "CornerShadow",
+          "SpreadShadow",
+          "GlyphShadow",
+          "Hairline",
+          "DrawImage",
+          "Background",
+          "PaintRect",
+          "PaintPath",
+          "DrawTexture",
+          "Group",
+          "PushClip",
+          "PopClip"
+        ]
+      }
+    },
+    "PathEl": {
+      "set24": {
+        "members": {
+          "end_point": "pub fn end_point(&self) -> Option<Point>",
+          "is_finite": "pub fn is_finite(&self) -> bool",
+          "is_nan": "pub fn is_nan(&self) -> bool"
+        },
+        "signature": "pub enum PathEl { MoveTo(Point), LineTo(Point), QuadTo(Point, Point), CurveTo(Point, Point, Point), ClosePath, }",
+        "variants": [
+          "MoveTo",
+          "LineTo",
+          "QuadTo",
+          "CurveTo",
+          "ClosePath"
+        ]
+      }
+    },
+    "Phase": {
+      "set24": {
+        "signature": "pub enum Phase { Capture, Target, Bubble, }",
+        "variants": [
+          "Capture",
+          "Target",
+          "Bubble"
+        ]
+      }
+    },
+    "Point": {
+      "set24": {
+        "members": {
+          "ORIGIN": "pub const ORIGIN: Point",
+          "ZERO": "pub const ZERO: Point",
+          "ceil": "pub fn ceil(self) -> Point",
+          "distance": "pub fn distance(self, other: Point) -> f64",
+          "distance_squared": "pub fn distance_squared(self, other: Point) -> f64",
+          "expand": "pub fn expand(self) -> Point",
+          "floor": "pub fn floor(self) -> Point",
+          "get_coord": "pub const fn get_coord(self, axis: Axis) -> f64",
+          "get_coord_mut": "pub const fn get_coord_mut(&mut self, axis: Axis) -> &mut f64",
+          "is_finite": "pub const fn is_finite(self) -> bool",
+          "is_nan": "pub const fn is_nan(self) -> bool",
+          "lerp": "pub fn lerp(self, other: Point, t: f64) -> Point",
+          "midpoint": "pub const fn midpoint(self, other: Point) -> Point",
+          "new": "pub const fn new(x: f64, y: f64) -> Point",
+          "round": "pub fn round(self) -> Point",
+          "set_coord": "pub const fn set_coord(&mut self, axis: Axis, value: f64)",
+          "to_vec2": "pub const fn to_vec2(self) -> Vec2",
+          "trunc": "pub fn trunc(self) -> Point"
+        },
+        "signature": "pub struct Point { pub x: f64, pub y: f64, }"
+      }
+    },
+    "Pointer": {
+      "set24": {
+        "signature": "pub enum Pointer { Mouse, Touch(u64), }",
+        "variants": [
+          "Mouse",
+          "Touch"
+        ]
+      }
+    },
+    "PointerAction": {
+      "set24": {
+        "signature": "pub enum PointerAction { Down(MouseButton), Move, Up(MouseButton), Wheel([f32; 2]), Cancel, }",
+        "variants": [
+          "Down",
+          "Move",
+          "Up",
+          "Wheel",
+          "Cancel"
+        ]
+      }
+    },
+    "PointerInput": {
+      "set24": {
+        "signature": "pub struct PointerInput { pub pointer: Pointer, pub position: [f32; 2], pub modifiers: Modifiers, pub action: PointerAction, }"
+      }
+    },
+    "PointerPhase": {
+      "set24": {
+        "signature": "pub enum PointerPhase { Down, Move, Up, Cancel, }",
+        "variants": [
+          "Down",
+          "Move",
+          "Up",
+          "Cancel"
+        ]
+      }
+    },
+    "PointerSampling": {
+      "set24": {
+        "signature": "pub enum PointerSampling { EveryMove, LatestPerFrame, }",
+        "variants": [
+          "EveryMove",
+          "LatestPerFrame"
+        ]
+      }
+    },
+    "PositionedGlyph": {
+      "set24": {
+        "signature": "pub struct PositionedGlyph { pub id: u32, pub cluster: u32, pub origin: [f32; 2], pub advance: [f32; 2], pub outline: Option<Outline>, pub bitmap: Option<GlyphBitmap>, }"
+      }
+    },
+    "Presentation": {
+      "set02": {
+        "signature": "pub struct Presentation { pub frames: u64, pub at: Instant, pub adapter: Arc<AdapterInfo>, pub scale: f64, pub physical_size: [u32; 2], }"
+      }
+    },
+    "Property": {
+      "set24": {
+        "members": {
+          "expand": "pub fn expand(&self, values: &[Value]) -> Option<Vec<(Property, Value)>>",
+          "longhands": "pub fn longhands(&self) -> Vec<Property>",
+          "named": "pub fn named(name: &str) -> Option<Property>",
+          "physical": "pub fn physical(&self, rtl: bool) -> Property"
+        },
+        "signature": "pub enum Property { ScrollbarGutter, OverscrollBehavior, OverscrollBehaviorX, OverscrollBehaviorY, PlaceItems, PlaceSelf, PlaceContent, GridArea, BorderInline, BorderInlineWidth, BorderInlineStyle, BorderInlineColor, BorderInlineStart, BorderInlineStartWidth, BorderInlineStartStyle, BorderInlineStartColor, BorderInlineEnd, BorderInlineEndWidth, BorderInlineEndStyle, BorderInlineEndColor, BorderBlock, BorderBlockWidth, BorderBlockStyle, BorderBlockColor, BorderBlockStart, BorderBlockStartWidth, BorderBlockStartStyle, BorderBlockStartColor, BorderBlockEnd, BorderBlockEndWidth, BorderBlockEndStyle, BorderBlockEndColor, BorderStartStartRadius, BorderStartEndRadius, BorderEndStartRadius, BorderEndEndRadius, GridAutoRows, GridAutoColumns, GridAutoFlow, AccentColor, ColorScheme, FontVariantNumeric, TabSize, Display, Position, Width, Height, MinWidth, MinHeight, MaxWidth, MaxHeight, Margin, MarginTop, MarginRight, MarginBottom, MarginLeft, Padding, PaddingTop, PaddingRight, PaddingBottom, PaddingLeft, ScrollPadding, ScrollPaddingTop, ScrollPaddingRight, ScrollPaddingBottom, ScrollPaddingLeft, ScrollPaddingInline, ScrollPaddingInlineStart, ScrollPaddingInlineEnd, ScrollPaddingBlock, ScrollPaddingBlockStart, ScrollPaddingBlockEnd, ScrollMargin, ScrollMarginTop, ScrollMarginRight, ScrollMarginBottom, ScrollMarginLeft, ScrollMarginInline, ScrollMarginInlineStart, ScrollMarginInlineEnd, ScrollMarginBlock, ScrollMarginBlockStart, ScrollMarginBlockEnd, Inset, Top, Right, Bottom, Left, BoxSizing, Gap, RowGap, ColumnGap, Flex, FlexDirection, FlexWrap, FlexGrow, FlexShrink, FlexBasis, JustifyContent, AlignItems, AlignSelf, GridTemplateColumns, GridTemplateRows, Overflow, OverflowX, OverflowY, Color, Background, BackgroundColor, BackgroundImage, BackgroundSize, BackgroundPosition, BackgroundRepeat, BackgroundOrigin, BackgroundClip, Transform, BorderRadius, BoxShadow, Opacity, Transition, FontSize, FontWeight, FontFamily, FontStyle, TextOverflow, LineHeight, TextAlign, WhiteSpace, Border, BorderWidth, BorderColor, BorderStyle, ZIndex, Outline, OutlineWidth, OutlineStyle, OutlineColor, OutlineOffset, BorderTop, BorderRight, BorderBottom, BorderLeft, BorderTopWidth, BorderRightWidth, BorderBottomWidth, BorderLeftWidth, BorderTopStyle, BorderRightStyle, BorderBottomStyle, BorderLeftStyle, BorderTopColor, BorderRightColor, BorderBottomColor, BorderLeftColor, BorderTopLeftRadius, BorderTopRightRadius, BorderBottomRightRadius, BorderBottomLeftRadius, Visibility, PointerEvents, Cursor, Font, OverflowWrap, LetterSpacing, WordSpacing, TextDecoration, TextDecorationLine, TextDecorationColor, TextDecorationStyle, TextDecorationThickness, AspectRatio, FlexFlow, Order, AlignContent, Direction, MarginInline, MarginInlineStart, MarginInlineEnd, MarginBlock, MarginBlockStart, MarginBlockEnd, PaddingInline, PaddingInlineStart, PaddingInlineEnd, PaddingBlock, PaddingBlockStart, PaddingBlockEnd, InsetInline, InsetInlineStart, InsetInlineEnd, InsetBlock, InsetBlockStart, InsetBlockEnd, InlineSize, BlockSize, MinInlineSize, MinBlockSize, MaxInlineSize, MaxBlockSize, ObjectFit, ObjectPosition, TransformOrigin, GridRow, GridColumn, GridRowStart, GridRowEnd, GridColumnStart, GridColumnEnd, JustifyItems, JustifySelf, TextShadow, TransitionProperty, TransitionDuration, TransitionDelay, TransitionTimingFunction, CaretColor, UserSelect, Custom(String), }",
+        "variants": [
+          "ScrollbarGutter",
+          "OverscrollBehavior",
+          "OverscrollBehaviorX",
+          "OverscrollBehaviorY",
+          "PlaceItems",
+          "PlaceSelf",
+          "PlaceContent",
+          "GridArea",
+          "BorderInline",
+          "BorderInlineWidth",
+          "BorderInlineStyle",
+          "BorderInlineColor",
+          "BorderInlineStart",
+          "BorderInlineStartWidth",
+          "BorderInlineStartStyle",
+          "BorderInlineStartColor",
+          "BorderInlineEnd",
+          "BorderInlineEndWidth",
+          "BorderInlineEndStyle",
+          "BorderInlineEndColor",
+          "BorderBlock",
+          "BorderBlockWidth",
+          "BorderBlockStyle",
+          "BorderBlockColor",
+          "BorderBlockStart",
+          "BorderBlockStartWidth",
+          "BorderBlockStartStyle",
+          "BorderBlockStartColor",
+          "BorderBlockEnd",
+          "BorderBlockEndWidth",
+          "BorderBlockEndStyle",
+          "BorderBlockEndColor",
+          "BorderStartStartRadius",
+          "BorderStartEndRadius",
+          "BorderEndStartRadius",
+          "BorderEndEndRadius",
+          "GridAutoRows",
+          "GridAutoColumns",
+          "GridAutoFlow",
+          "AccentColor",
+          "ColorScheme",
+          "FontVariantNumeric",
+          "TabSize",
+          "Display",
+          "Position",
+          "Width",
+          "Height",
+          "MinWidth",
+          "MinHeight",
+          "MaxWidth",
+          "MaxHeight",
+          "Margin",
+          "MarginTop",
+          "MarginRight",
+          "MarginBottom",
+          "MarginLeft",
+          "Padding",
+          "PaddingTop",
+          "PaddingRight",
+          "PaddingBottom",
+          "PaddingLeft",
+          "ScrollPadding",
+          "ScrollPaddingTop",
+          "ScrollPaddingRight",
+          "ScrollPaddingBottom",
+          "ScrollPaddingLeft",
+          "ScrollPaddingInline",
+          "ScrollPaddingInlineStart",
+          "ScrollPaddingInlineEnd",
+          "ScrollPaddingBlock",
+          "ScrollPaddingBlockStart",
+          "ScrollPaddingBlockEnd",
+          "ScrollMargin",
+          "ScrollMarginTop",
+          "ScrollMarginRight",
+          "ScrollMarginBottom",
+          "ScrollMarginLeft",
+          "ScrollMarginInline",
+          "ScrollMarginInlineStart",
+          "ScrollMarginInlineEnd",
+          "ScrollMarginBlock",
+          "ScrollMarginBlockStart",
+          "ScrollMarginBlockEnd",
+          "Inset",
+          "Top",
+          "Right",
+          "Bottom",
+          "Left",
+          "BoxSizing",
+          "Gap",
+          "RowGap",
+          "ColumnGap",
+          "Flex",
+          "FlexDirection",
+          "FlexWrap",
+          "FlexGrow",
+          "FlexShrink",
+          "FlexBasis",
+          "JustifyContent",
+          "AlignItems",
+          "AlignSelf",
+          "GridTemplateColumns",
+          "GridTemplateRows",
+          "Overflow",
+          "OverflowX",
+          "OverflowY",
+          "Color",
+          "Background",
+          "BackgroundColor",
+          "BackgroundImage",
+          "BackgroundSize",
+          "BackgroundPosition",
+          "BackgroundRepeat",
+          "BackgroundOrigin",
+          "BackgroundClip",
+          "Transform",
+          "BorderRadius",
+          "BoxShadow",
+          "Opacity",
+          "Transition",
+          "FontSize",
+          "FontWeight",
+          "FontFamily",
+          "FontStyle",
+          "TextOverflow",
+          "LineHeight",
+          "TextAlign",
+          "WhiteSpace",
+          "Border",
+          "BorderWidth",
+          "BorderColor",
+          "BorderStyle",
+          "ZIndex",
+          "Outline",
+          "OutlineWidth",
+          "OutlineStyle",
+          "OutlineColor",
+          "OutlineOffset",
+          "BorderTop",
+          "BorderRight",
+          "BorderBottom",
+          "BorderLeft",
+          "BorderTopWidth",
+          "BorderRightWidth",
+          "BorderBottomWidth",
+          "BorderLeftWidth",
+          "BorderTopStyle",
+          "BorderRightStyle",
+          "BorderBottomStyle",
+          "BorderLeftStyle",
+          "BorderTopColor",
+          "BorderRightColor",
+          "BorderBottomColor",
+          "BorderLeftColor",
+          "BorderTopLeftRadius",
+          "BorderTopRightRadius",
+          "BorderBottomRightRadius",
+          "BorderBottomLeftRadius",
+          "Visibility",
+          "PointerEvents",
+          "Cursor",
+          "Font",
+          "OverflowWrap",
+          "LetterSpacing",
+          "WordSpacing",
+          "TextDecoration",
+          "TextDecorationLine",
+          "TextDecorationColor",
+          "TextDecorationStyle",
+          "TextDecorationThickness",
+          "AspectRatio",
+          "FlexFlow",
+          "Order",
+          "AlignContent",
+          "Direction",
+          "MarginInline",
+          "MarginInlineStart",
+          "MarginInlineEnd",
+          "MarginBlock",
+          "MarginBlockStart",
+          "MarginBlockEnd",
+          "PaddingInline",
+          "PaddingInlineStart",
+          "PaddingInlineEnd",
+          "PaddingBlock",
+          "PaddingBlockStart",
+          "PaddingBlockEnd",
+          "InsetInline",
+          "InsetInlineStart",
+          "InsetInlineEnd",
+          "InsetBlock",
+          "InsetBlockStart",
+          "InsetBlockEnd",
+          "InlineSize",
+          "BlockSize",
+          "MinInlineSize",
+          "MinBlockSize",
+          "MaxInlineSize",
+          "MaxBlockSize",
+          "ObjectFit",
+          "ObjectPosition",
+          "TransformOrigin",
+          "GridRow",
+          "GridColumn",
+          "GridRowStart",
+          "GridRowEnd",
+          "GridColumnStart",
+          "GridColumnEnd",
+          "JustifyItems",
+          "JustifySelf",
+          "TextShadow",
+          "TransitionProperty",
+          "TransitionDuration",
+          "TransitionDelay",
+          "TransitionTimingFunction",
+          "CaretColor",
+          "UserSelect",
+          "Custom"
+        ]
+      }
+    },
+    "PseudoElement": {
+      "set24": {
+        "signature": "pub enum PseudoElement { Placeholder, Selection, }",
+        "variants": [
+          "Placeholder",
+          "Selection"
+        ]
+      }
+    },
+    "RadialGradient": {
+      "set24": {
+        "members": {
+          "center": "pub fn center(&self) -> [f32; 2]",
+          "new": "pub fn new( center: [f32; 2], radius: f32, stops: Vec<ColorStop>, ) -> Result<RadialGradient, &'static str>",
+          "radius": "pub fn radius(&self) -> f32",
+          "stops": "pub fn stops(&self) -> &[ColorStop]"
+        },
+        "signature": "pub struct RadialGradient { /* private fields */ }"
+      }
+    },
+    "ReadbackProfile": {
+      "set17": {
+        "signature": "pub struct ReadbackProfile { pub finish: Duration, pub submit: Duration, pub map_request: Duration, pub wait: Duration, pub map_finish: Duration, pub pixel_copy: Duration, pub unmap: Duration, pub gpu_copy: Option<Duration>, }"
+      }
+    },
+    "Rect": {
+      "set24": {
+        "members": {
+          "intersect": "pub fn intersect(self, other: Rect) -> Rect",
+          "is_empty": "pub fn is_empty(self) -> bool",
+          "new": "pub const fn new(x: f32, y: f32, width: f32, height: f32) -> Rect"
+        },
+        "signature": "pub struct Rect { pub x: f32, pub y: f32, pub width: f32, pub height: f32, }"
+      }
+    },
+    "Redraw": {
+      "set24": {
+        "signature": "pub enum Redraw { Unchanged, Requested, }",
+        "variants": [
+          "Unchanged",
+          "Requested"
+        ]
+      }
+    },
+    "RenderError": {
+      "set08": {
+        "signature": "pub type RenderError = Box<dyn Error + Send + Sync>;"
+      }
+    },
+    "RequestError": {
+      "set24": {
+        "signature": "#[non_exhaustive]pub enum RequestError { Closed, LoopExited, InvalidSize, ForeignWindow, PickerBusy, WindowUnavailable, }",
+        "variants": [
+          "Closed",
+          "LoopExited",
+          "InvalidSize",
+          "ForeignWindow",
+          "PickerBusy",
+          "WindowUnavailable"
+        ]
+      }
+    },
+    "Result": {
+      "set24": {
+        "signature": "pub type Result<T, E = Error> = Result<T, E>;"
+      }
+    },
+    "RowWindow": {
+      "set24": {
+        "signature": "pub struct RowWindow { pub rows: Range<usize>, pub intersecting: Range<usize>, pub fully_visible: Range<usize>, pub before: f32, pub after: f32, }"
+      }
+    },
+    "Rule": {
+      "set24": {
+        "signature": "pub struct Rule { pub selectors: Vec<Selector>, pub declarations: Vec<Declaration>, pub media: Vec<Media>, }"
+      }
+    },
+    "SceneEvent": {
+      "set12": {
+        "signature": "#[non_exhaustive]pub enum SceneEvent<'a> { Window(&'a WindowEvent), Presented, }",
+        "variants": [
+          "Window",
+          "Presented"
+        ]
+      }
+    },
+    "Selector": {
+      "set24": {
+        "signature": "pub struct Selector { pub pseudo: Option<PseudoElement>, pub specificity: u32, pub parts: Vec<Test>, }"
+      }
+    },
+    "SendError": {
+      "set12": {
+        "signature": "#[non_exhaustive]pub enum SendError<M> { Closed(M), LoopExited(M), }",
+        "variants": [
+          "Closed",
+          "LoopExited"
+        ]
+      }
+    },
+    "SetupError": {
+      "set24": {
+        "signature": "#[non_exhaustive]pub enum SetupError { InvalidSize, MissingFont, InvalidFont(&'static str), Layout(String), Host(Box<dyn Error + Send + Sync>), NoWindows, }",
+        "variants": [
+          "InvalidSize",
+          "MissingFont",
+          "InvalidFont",
+          "Layout",
+          "Host",
+          "NoWindows"
+        ]
+      }
+    },
+    "Signal": {
+      "set24": {
+        "members": {
+          "get": "pub fn get(&self) -> Twhere T: Clone,",
+          "set": "pub fn set(&self, value: T)",
+          "update": "pub fn update(&self, update: impl FnOnce(&mut T))"
+        },
+        "signature": "pub struct Signal<T>(/* private fields */);"
+      }
+    },
+    "SlotKind": {
+      "set24": {
+        "signature": "pub enum SlotKind { Text, Attribute(usize), Click, Event(usize), Conditional, Keyed, }",
+        "variants": [
+          "Text",
+          "Attribute",
+          "Click",
+          "Event",
+          "Conditional",
+          "Keyed"
+        ]
+      }
+    },
+    "SortDirection": {
+      "set24": {
+        "signature": "pub enum SortDirection { Ascending, Descending, }",
+        "variants": [
+          "Ascending",
+          "Descending"
+        ]
+      }
+    },
+    "State": {
+      "set24": {
+        "signature": "pub enum State { Hover, Active, Focus, FocusVisible, FocusWithin, Root, Disabled, Checked, }",
+        "variants": [
+          "Hover",
+          "Active",
+          "Focus",
+          "FocusVisible",
+          "FocusWithin",
+          "Root",
+          "Disabled",
+          "Checked"
+        ]
+      }
+    },
+    "Stylesheet": {
+      "set24": {
+        "signature": "pub struct Stylesheet { pub rules: Vec<Rule>, }"
+      }
+    },
+    "StylesheetError": {
+      "set24": {
+        "members": {
+          "path": "pub fn path(&self) -> &Path"
+        },
+        "signature": "#[non_exhaustive]pub enum StylesheetError { Read { path: PathBuf, source: Arc<Error>, }, Compile { path: PathBuf, source: CssDiagnostic, }, }",
+        "variants": [
+          "Read",
+          "Compile"
+        ]
+      }
+    },
+    "StylesheetFile": {
+      "set20": {
+        "members": {
+          "new": "pub fn new(path: impl Into<PathBuf>) -> Self",
+          "poll": "pub fn poll(&mut self) -> Option<Result<Arc<Stylesheet>, StylesheetError>>"
+        },
+        "signature": "pub struct StylesheetFile { /* private fields */ }"
+      }
+    },
+    "SurfaceSizeError": {
+      "set08": {
+        "signature": "pub struct SurfaceSizeError { pub id: ExternalTextureId, pub size: [u32; 2], pub limit: u32, }"
+      }
+    },
+    "TableColumn": {
+      "set21": {
+        "members": {
+          "new": "pub fn new(heading: impl Into<String>, width: f32) -> Self"
+        },
+        "signature": "pub struct TableColumn { pub heading: String, pub width: f32, }"
+      }
+    },
+    "TablePosition": {
+      "set24": {
+        "signature": "pub struct TablePosition { pub record: Option<u64>, pub column: usize, }"
+      }
+    },
+    "TableViewport": {
+      "set24": {
+        "signature": "pub struct TableViewport { pub body: Rect, pub offset: [f32; 2], pub rows: Range<usize>, pub keys: Vec<u64>, }"
+      }
+    },
+    "TemplateAttribute": {
+      "set24": {
+        "signature": "pub struct TemplateAttribute { pub name: usize, pub value: usize, }"
+      }
+    },
+    "TemplateKind": {
+      "set24": {
+        "signature": "pub enum TemplateKind { Element(usize), Literal(usize), BoundText, Fragment, }",
+        "variants": [
+          "Element",
+          "Literal",
+          "BoundText",
+          "Fragment"
+        ]
+      }
+    },
+    "TemplateNode": {
+      "set24": {
+        "signature": "pub struct TemplateNode { pub kind: TemplateKind, pub parent: Option<usize>, pub first_child: Option<usize>, pub next_sibling: Option<usize>, pub attributes: Range<usize>, }"
+      }
+    },
+    "TemplateSlot": {
+      "set24": {
+        "signature": "pub struct TemplateSlot { pub node: usize, pub kind: SlotKind, }"
+      }
+    },
+    "Test": {
+      "set24": {
+        "signature": "pub enum Test { Tag(String), Class(String), Id(String), Has(String), Equals(String, String), State(State), Child, Descendant, Adjacent, }",
+        "variants": [
+          "Tag",
+          "Class",
+          "Id",
+          "Has",
+          "Equals",
+          "State",
+          "Child",
+          "Descendant",
+          "Adjacent"
+        ]
+      }
+    },
+    "TextRenderMode": {
+      "set24": {
+        "signature": "pub enum TextRenderMode { Auto, Raster, Slug, }",
+        "variants": [
+          "Auto",
+          "Raster",
+          "Slug"
+        ]
+      }
+    },
+    "TextureAlpha": {
+      "set08": {
+        "signature": "pub enum TextureAlpha { Straight, Premultiplied, }",
+        "variants": [
+          "Straight",
+          "Premultiplied"
+        ]
+      }
+    },
+    "Transition": {
+      "set04": {
+        "members": {
+          "active_at": "pub fn active_at(&self, now: Duration) -> bool",
+          "new": "pub fn new(value: f32) -> Transition",
+          "retarget": "pub fn retarget( &mut self, to: f32, now: Duration, duration: Duration, easing: Easing, )",
+          "value_at": "pub fn value_at(&self, now: Duration) -> f32"
+        },
+        "signature": "pub struct Transition { /* private fields */ }"
+      }
+    },
+    "Tree": {
+      "set24": {
+        "members": {
+          "focused": "pub fn focused(&self) -> Option<u64>",
+          "is_branch": "pub fn is_branch(&self, key: u64) -> bool",
+          "is_expanded": "pub fn is_expanded(&self, key: u64) -> bool",
+          "is_visible": "pub fn is_visible(&self, key: u64) -> bool",
+          "keys": "pub fn keys(&self) -> Vec<u64>",
+          "label": "pub fn label(&self, key: u64) -> Option<String>",
+          "level": "pub fn level(&self, key: u64) -> Option<usize>",
+          "new": "pub fn new(items: Vec<TreeItem>) -> Result<Tree, CollectionError>",
+          "parent": "pub fn parent(&self, key: u64) -> Option<u64>",
+          "replace": "pub fn replace(&self, items: Vec<TreeItem>) -> Result<(), CollectionError>",
+          "reveal": "pub fn reveal(&self, key: u64) -> bool",
+          "select": "pub fn select(&self, key: Option<u64>) -> bool",
+          "selected": "pub fn selected(&self) -> Option<u64>",
+          "set_expanded": "pub fn set_expanded(&self, key: u64, expanded: bool) -> bool",
+          "set_filter": "pub fn set_filter(&self, query: impl Into<String>)",
+          "snapshot": "pub fn snapshot(&self) -> TreeSnapshot"
+        },
+        "signature": "pub struct Tree(/* private fields */);"
+      }
+    },
+    "TreeItem": {
+      "set24": {
+        "members": {
+          "new": "pub fn new(key: u64, label: impl Into<String>) -> TreeItem",
+          "with_children": "pub fn with_children(self, children: Vec<TreeItem>) -> TreeItem"
+        },
+        "signature": "pub struct TreeItem { pub key: u64, pub label: String, pub children: Vec<TreeItem>, }"
+      }
+    },
+    "TreeSnapshot": {
+      "set24": {
+        "signature": "pub struct TreeSnapshot { pub focused: Option<u64>, pub selected: Option<u64>, pub expanded: HashSet<u64>, pub visible_keys: Vec<u64>, pub filter: String, }"
+      }
+    },
+    "Unit": {
+      "set24": {
+        "signature": "pub enum Unit { Px, Percent, Em, Ch, Lh, Rem, Vw, Vh, Fr, }",
+        "variants": [
+          "Px",
+          "Percent",
+          "Em",
+          "Ch",
+          "Lh",
+          "Rem",
+          "Vw",
+          "Vh",
+          "Fr"
+        ]
+      }
+    },
+    "ValidatedInput": {
+      "set24": {
+        "members": {
+          "commit": "pub fn commit(&self) -> Result<String, ValidationError>",
+          "date": "pub fn date( value: &str, min: Option<&str>, max: Option<&str>, ) -> Result<ValidatedInput, ValidationError>",
+          "draft": "pub fn draft(&self) -> String",
+          "error": "pub fn error(&self) -> Option<String>",
+          "number": "pub fn number( value: f64, min: Option<f64>, max: Option<f64>, step: f64, ) -> Result<ValidatedInput, ValidationError>",
+          "number_value": "pub fn number_value(&self) -> Option<f64>",
+          "set_value": "pub fn set_value(&self, value: &str) -> Result<(), ValidationError>",
+          "value": "pub fn value(&self) -> String"
+        },
+        "signature": "pub struct ValidatedInput(/* private fields */);"
+      }
+    },
+    "ValidationError": {
+      "set24": {
+        "signature": "#[non_exhaustive]pub enum ValidationError { Configuration(String), Value(String), Attachment(&'static str), }",
+        "variants": [
+          "Configuration",
+          "Value",
+          "Attachment"
+        ]
+      }
+    },
+    "Value": {
+      "set24": {
+        "members": {
+          "color": "pub fn color(&self) -> Option<Color>",
+          "has_percentage": "pub fn has_percentage(&self) -> bool",
+          "is_color": "pub fn is_color(&self) -> bool",
+          "layer": "pub fn layer(&self, index: usize) -> Option<&Value>",
+          "layers": "pub fn layers(&self) -> &[Value]",
+          "number": "pub fn number(&self) -> Option<f32>",
+          "outer_shadow": "pub fn outer_shadow(&self) -> Option<OuterShadow>",
+          "resolve_length": "pub fn resolve_length(&self, basis: f32) -> f32",
+          "shadow": "pub fn shadow(&self, text: bool) -> Option<CssShadow>",
+          "used_color": "pub fn used_color(&self, current: Color) -> Option<Color>",
+          "word": "pub fn word(&self) -> Option<&str>"
+        },
+        "signature": "pub enum Value { Image(String), Gradient { radians: f32, stops: Vec<ColorStop>, }, GradientWithCurrentColor { radians: f32, stops: Vec<CssColorStop>, }, Layers(Vec<Value>), Function(String, Vec<Value>), Math(MathOp, Vec<Value>), Calc { percent: f32, px: f32, }, Translate(Box<[Value; 2]>), Scale([f32; 2]), Rotate(f32), Skew([f32; 2]), Matrix([f32; 6]), Angle(f32), Quoted(String), Comma, Slash, Tokens(String), Word(String), Number(f32), Time(Duration), NegativeTime(Duration), Length(f32, Unit), Color(Color), Var(String, Option<Vec<Value>>), List(Vec<Value>), }",
+        "variants": [
+          "Image",
+          "Gradient",
+          "GradientWithCurrentColor",
+          "Layers",
+          "Function",
+          "Math",
+          "Calc",
+          "Translate",
+          "Scale",
+          "Rotate",
+          "Skew",
+          "Matrix",
+          "Angle",
+          "Quoted",
+          "Comma",
+          "Slash",
+          "Tokens",
+          "Word",
+          "Number",
+          "Time",
+          "NegativeTime",
+          "Length",
+          "Color",
+          "Var",
+          "List"
+        ]
+      }
+    },
+    "View": {
+      "set24": {
+        "members": {
+          "template": "pub fn template(&self) -> &'static DomTemplate",
+          "with_custom_element": "pub fn with_custom_element( self, element: impl CustomElement, ) -> Result<View, ValidationError>",
+          "with_validation": "pub fn with_validation( self, field: &ValidatedInput, ) -> Result<View, ValidationError>"
+        },
+        "signature": "pub struct View { /* private fields */ }"
+      }
+    },
+    "VirtualList": {
+      "set24": {
+        "members": {
+          "new": "pub fn new( count: usize, row_height: f32, overscan: usize, ) -> Result<VirtualList, CollectionError>",
+          "row_count": "pub fn row_count(&self) -> usize",
+          "set_count": "pub fn set_count(&self, count: usize) -> Result<(), CollectionError>",
+          "window": "pub fn window(&self) -> RowWindow"
+        },
+        "signature": "pub struct VirtualList(/* private fields */);"
+      }
+    },
+    "VirtualTable": {
+      "set24": {
+        "members": {
+          "active": "pub fn active(&self) -> TablePosition",
+          "column_count": "pub fn column_count(&self) -> usize",
+          "first_column_pinned": "pub fn first_column_pinned(&self) -> bool",
+          "mounted_keys": "pub fn mounted_keys(&self) -> Vec<u64>",
+          "replace_keys": "pub fn replace_keys(&self, keys: Vec<u64>) -> Result<(), CollectionError>",
+          "row_count": "pub fn row_count(&self) -> usize",
+          "row_index": "pub fn row_index(&self, key: u64) -> Option<usize>",
+          "select": "pub fn select(&self, position: TablePosition) -> bool",
+          "selected": "pub fn selected(&self) -> Option<u64>",
+          "set_first_column_pinned": "pub fn set_first_column_pinned(&self, pinned: bool)",
+          "sort": "pub fn sort(&self) -> Option<(usize, SortDirection)>",
+          "sort_by_column": "pub fn sort_by_column(&self, column: usize) -> Result<(), CollectionError>",
+          "viewport": "pub fn viewport(&self) -> TableViewport",
+          "visible_keys": "pub fn visible_keys(&self) -> Vec<u64>",
+          "window": "pub fn window(&self) -> RowWindow"
+        },
+        "signature": "pub struct VirtualTable(/* private fields */);"
+      }
+    },
+    "WindowAction": {
+      "set12": {
+        "signature": "#[non_exhaustive]pub enum WindowAction { Keep, Refresh, Replace(DisplayList), Close, }",
+        "variants": [
+          "Keep",
+          "Refresh",
+          "Replace",
+          "Close"
+        ]
+      }
+    },
+    "WindowHandle": {
+      "set02": {
+        "members": {
+          "close": "pub fn close(&self) -> bool",
+          "complete_close": "pub fn complete_close(&self) -> Result<(), RequestError>",
+          "is_open": "pub fn is_open(&self) -> bool",
+          "last_presentation": "pub fn last_presentation(&self) -> Option<Presentation>",
+          "pick_file": "pub fn pick_file(&self, dialog: FileDialog, suggested: Option<PathBuf>) -> bool",
+          "recreate_device": "pub fn recreate_device(&self) -> bool",
+          "request_close": "pub fn request_close(&self) -> Result<(), RequestError>",
+          "request_file": "pub fn request_file( &self, dialog: FileDialog, suggested: Option<PathBuf>, ) -> Result<(), RequestError>",
+          "request_inner_size": "pub fn request_inner_size(&self, size: [u32; 2]) -> bool",
+          "request_resize": "pub fn request_resize(&self, size: [u32; 2]) -> Result<(), RequestError>",
+          "send": "pub fn send(&self, message: M) -> bool",
+          "send_stylesheet": "pub fn send_stylesheet( &self, sheet: Result<Arc<Stylesheet>, StylesheetError>, ) -> bool",
+          "set_theme_override": "pub fn set_theme_override(&self, theme: Option<ColorScheme>) -> bool",
+          "try_send": "pub fn try_send(&self, message: M) -> Result<(), SendError<M>>"
+        },
+        "signature": "pub struct WindowHandle<M>where M: Send + 'static,{ /* private fields */ }"
+      },
+      "set09": {
+        "members": {
+          "close": "pub fn close(&self) -> bool",
+          "complete_close": "pub fn complete_close(&self) -> Result<(), RequestError>",
+          "is_open": "pub fn is_open(&self) -> bool",
+          "pick_file": "pub fn pick_file(&self, dialog: FileDialog, suggested: Option<PathBuf>) -> bool",
+          "recreate_device": "pub fn recreate_device(&self) -> bool",
+          "request_close": "pub fn request_close(&self) -> Result<(), RequestError>",
+          "request_file": "pub fn request_file( &self, dialog: FileDialog, suggested: Option<PathBuf>, ) -> Result<(), RequestError>",
+          "request_inner_size": "pub fn request_inner_size(&self, size: [u32; 2]) -> bool",
+          "request_resize": "pub fn request_resize(&self, size: [u32; 2]) -> Result<(), RequestError>",
+          "send": "pub fn send(&self, message: M) -> bool",
+          "set_theme_override": "pub fn set_theme_override(&self, theme: Option<ColorScheme>) -> bool",
+          "try_send": "pub fn try_send(&self, message: M) -> Result<(), SendError<M>>"
+        },
+        "signature": "pub struct WindowHandle<M>where M: Send + 'static,{ /* private fields */ }"
+      },
+      "set13": {
+        "members": {
+          "close": "pub fn close(&self) -> bool",
+          "complete_close": "pub fn complete_close(&self) -> Result<(), RequestError>",
+          "is_open": "pub fn is_open(&self) -> bool",
+          "pick_file": "pub fn pick_file(&self, dialog: FileDialog, suggested: Option<PathBuf>) -> bool",
+          "recreate_device": "pub fn recreate_device(&self) -> bool",
+          "request_close": "pub fn request_close(&self) -> Result<(), RequestError>",
+          "request_file": "pub fn request_file( &self, dialog: FileDialog, suggested: Option<PathBuf>, ) -> Result<(), RequestError>",
+          "request_inner_size": "pub fn request_inner_size(&self, size: [u32; 2]) -> bool",
+          "request_resize": "pub fn request_resize(&self, size: [u32; 2]) -> Result<(), RequestError>",
+          "send": "pub fn send(&self, message: M) -> bool",
+          "send_stylesheet": "pub fn send_stylesheet( &self, sheet: Result<Arc<Stylesheet>, StylesheetError>, ) -> bool",
+          "set_theme_override": "pub fn set_theme_override(&self, theme: Option<ColorScheme>) -> bool",
+          "try_send": "pub fn try_send(&self, message: M) -> Result<(), SendError<M>>"
+        },
+        "signature": "pub struct WindowHandle<M>where M: Send + 'static,{ /* private fields */ }"
+      }
+    },
+    "WindowOpener": {
+      "set02": {
+        "members": {
+          "request_open": "pub fn request_open( &self, owner: &WindowHandle<M>, configure: impl FnOnce(App<'a>) -> App<'a> + 'a, root: impl FnOnce() -> View + 'a, handler: impl FnMut(InputWindowEvent<M>, &mut InputView<'a>, &WindowHandle<M>) -> Result<WindowAction> + 'a, reply: impl FnOnce(OpenResult<M>) -> M + 'a, ) -> Result<OpenRequest, RequestError>",
+          "resources": "pub fn resources(&self) -> WindowResources",
+          "stylesheet_subscriptions": "pub fn stylesheet_subscriptions(&self) -> usize",
+          "with_close_handler": "pub fn with_close_handler(self, message: impl Fn() -> M + 'a) -> Self"
+        },
+        "signature": "pub struct WindowOpener<'a, M: Send + 'static> { /* private fields */ }"
+      },
+      "set11": {
+        "members": {
+          "request_open": "pub fn request_open( &self, owner: &WindowHandle<M>, configure: impl FnOnce(App<'a>) -> App<'a> + 'a, root: impl FnOnce() -> View + 'a, handler: impl FnMut(InputWindowEvent<M>, &mut InputView<'a>, &WindowHandle<M>) -> Result<WindowAction> + 'a, reply: impl FnOnce(OpenResult<M>) -> M + 'a, ) -> Result<OpenRequest, RequestError>",
+          "with_close_handler": "pub fn with_close_handler(self, message: impl Fn() -> M + 'a) -> Self"
+        },
+        "signature": "pub struct WindowOpener<'a, M: Send + 'static> { /* private fields */ }"
+      }
+    },
+    "WindowResources": {
+      "set02": {
+        "signature": "pub struct WindowResources { pub documents: usize, pub native_windows: usize, pub render_targets: usize, pub accessibility_adapters: usize, pub captures: usize, pub pickers: usize, }"
+      }
+    },
+    "Windows": {
+      "set07": {
+        "members": {
+          "on_close_requested": "pub fn on_close_requested( &mut self, handle: &WindowHandle<M>, message: impl FnMut() -> M + 'a, ) -> Result<()>",
+          "open": "pub fn open( &mut self, configure: impl FnOnce(App<'a>) -> App<'a>, root: impl FnOnce() -> View, handler: impl FnMut(InputWindowEvent<M>, &mut InputView<'a>, &WindowHandle<M>) -> Result<WindowAction> + 'a, ) -> Result<WindowHandle<M>>",
+          "opener": "pub fn opener(&self) -> WindowOpener<'a, M>",
+          "run": "pub fn run(self) -> Result<()>",
+          "set_external_textures": "pub fn set_external_textures(&mut self, textures: ExternalTextures)"
+        },
+        "signature": "pub struct Windows<'a, M: Send + 'static> { /* private fields */ }"
+      },
+      "set10": {
+        "members": {
+          "on_close_requested": "pub fn on_close_requested( &mut self, handle: &WindowHandle<M>, message: impl FnMut() -> M + 'a, ) -> Result<()>",
+          "open": "pub fn open( &mut self, configure: impl FnOnce(App<'a>) -> App<'a>, root: impl FnOnce() -> View, handler: impl FnMut(InputWindowEvent<M>, &mut InputView<'a>, &WindowHandle<M>) -> Result<WindowAction> + 'a, ) -> Result<WindowHandle<M>>",
+          "opener": "pub fn opener(&self) -> WindowOpener<'a, M>",
+          "run": "pub fn run(self) -> Result<()>"
+        },
+        "signature": "pub struct Windows<'a, M: Send + 'static> { /* private fields */ }"
+      }
+    },
+    "accesskit": {
+      "set01": {
+        "signature": "pub use silvan_core::accesskit;"
+      }
+    },
+    "canvas": {
+      "set06": {
+        "signature": "canvas"
+      }
+    },
+    "canvas::Affine": {
+      "set06": {
+        "members": {
+          "FLIP_X": "pub const FLIP_X: Affine",
+          "FLIP_Y": "pub const FLIP_Y: Affine",
+          "IDENTITY": "pub const IDENTITY: Affine",
+          "as_coeffs": "pub const fn as_coeffs(self) -> [f64; 6]",
+          "determinant": "pub const fn determinant(self) -> f64",
+          "frobenius_norm_squared": "pub const fn frobenius_norm_squared(self) -> f64",
+          "inverse": "pub const fn inverse(self) -> Affine",
+          "is_finite": "pub const fn is_finite(&self) -> bool",
+          "is_nan": "pub const fn is_nan(&self) -> bool",
+          "map_unit_square": "pub const fn map_unit_square(rect: Rect) -> Affine",
+          "new": "pub const fn new(c: [f64; 6]) -> Affine",
+          "nuclear_norm_squared": "pub const fn nuclear_norm_squared(self) -> f64",
+          "pre_reflect": "pub fn pre_reflect( self, point: impl Into<Point>, direction: impl Into<Vec2>, ) -> Affine",
+          "pre_rotate": "pub fn pre_rotate(self, th: f64) -> Affine",
+          "pre_rotate_about": "pub fn pre_rotate_about(self, th: f64, center: impl Into<Point>) -> Affine",
+          "pre_scale": "pub fn pre_scale(self, scale: f64) -> Affine",
+          "pre_scale_non_uniform": "pub fn pre_scale_non_uniform(self, scale_x: f64, scale_y: f64) -> Affine",
+          "pre_skew": "pub fn pre_skew(self, skew_x: f64, skew_y: f64) -> Affine",
+          "pre_translate": "pub fn pre_translate(self, trans: Vec2) -> Affine",
+          "reflect": "pub fn reflect(point: impl Into<Point>, direction: impl Into<Vec2>) -> Affine",
+          "rotate": "pub fn rotate(th: f64) -> Affine",
+          "rotate_about": "pub fn rotate_about(th: f64, center: impl Into<Point>) -> Affine",
+          "scale": "pub const fn scale(s: f64) -> Affine",
+          "scale_about": "pub fn scale_about(s: f64, center: impl Into<Point>) -> Affine",
+          "scale_non_uniform": "pub const fn scale_non_uniform(s_x: f64, s_y: f64) -> Affine",
+          "skew": "pub const fn skew(skew_x: f64, skew_y: f64) -> Affine",
+          "spectral_norm": "pub fn spectral_norm(self) -> f64",
+          "then_reflect": "pub fn then_reflect( self, point: impl Into<Point>, direction: impl Into<Vec2>, ) -> Affine",
+          "then_rotate": "pub fn then_rotate(self, th: f64) -> Affine",
+          "then_rotate_about": "pub fn then_rotate_about(self, th: f64, center: impl Into<Point>) -> Affine",
+          "then_scale": "pub fn then_scale(self, scale: f64) -> Affine",
+          "then_scale_about": "pub fn then_scale_about(self, scale: f64, center: impl Into<Point>) -> Affine",
+          "then_scale_non_uniform": "pub fn then_scale_non_uniform(self, scale_x: f64, scale_y: f64) -> Affine",
+          "then_skew": "pub fn then_skew(self, skew_x: f64, skew_y: f64) -> Affine",
+          "then_translate": "pub const fn then_translate(self, trans: Vec2) -> Affine",
+          "transform_rect_bbox": "pub fn transform_rect_bbox(self, rect: Rect) -> Rect",
+          "translate": "pub fn translate<V>(p: V) -> Affinewhere V: Into<Vec2>,",
+          "translation": "pub const fn translation(self) -> Vec2",
+          "with_translation": "pub const fn with_translation(self, trans: Vec2) -> Affine"
+        },
+        "signature": "pub struct Affine(/* private fields */);"
+      }
+    },
+    "canvas::BezPath": {
+      "set06": {
+        "members": {
+          "apply_affine": "pub fn apply_affine(&mut self, affine: Affine)",
+          "close_path": "pub fn close_path(&mut self)",
+          "control_box": "pub fn control_box(&self) -> Rect",
+          "current_position": "pub fn current_position(&self) -> Option<Point>",
+          "curve_to": "pub fn curve_to<P>(&mut self, p1: P, p2: P, p3: P)where P: Into<Point>,",
+          "elements": "pub fn elements(&self) -> &[PathEl]",
+          "elements_mut": "pub fn elements_mut(&mut self) -> &mut [PathEl]",
+          "from_path_segments": "pub fn from_path_segments(segments: impl Iterator<Item = PathSeg>) -> BezPath",
+          "from_svg": "pub fn from_svg(data: &str) -> Result<BezPath, SvgParseError>",
+          "from_vec": "pub fn from_vec(v: Vec<PathEl>) -> BezPath",
+          "get_seg": "pub fn get_seg(&self, ix: usize) -> Option<PathSeg>",
+          "into_elements": "pub fn into_elements(self) -> Vec<PathEl>",
+          "is_empty": "pub fn is_empty(&self) -> bool",
+          "is_finite": "pub fn is_finite(&self) -> bool",
+          "is_nan": "pub fn is_nan(&self) -> bool",
+          "iter": "pub fn iter(&self) -> impl Iterator<Item = PathEl> + Clone",
+          "line_to": "pub fn line_to<P>(&mut self, p: P)where P: Into<Point>,",
+          "move_to": "pub fn move_to<P>(&mut self, p: P)where P: Into<Point>,",
+          "new": "pub fn new() -> BezPath",
+          "pop": "pub fn pop(&mut self) -> Option<PathEl>",
+          "push": "pub fn push(&mut self, el: PathEl)",
+          "quad_to": "pub fn quad_to<P>(&mut self, p1: P, p2: P)where P: Into<Point>,",
+          "reverse_subpaths": "pub fn reverse_subpaths(&self) -> BezPath",
+          "segments": "pub fn segments(&self) -> impl Iterator<Item = PathSeg> + Clone",
+          "subpaths": "pub fn subpaths(&self) -> impl Iterator<Item = &[PathEl]>",
+          "to_svg": "pub fn to_svg(&self) -> String",
+          "truncate": "pub fn truncate(&mut self, len: usize)",
+          "with_capacity": "pub fn with_capacity(capacity: usize) -> BezPath",
+          "write_to": "pub fn write_to<W>(&self, writer: W) -> Result<(), Error>where W: Write,"
+        },
+        "signature": "pub struct BezPath(/* private fields */);"
+      }
+    },
+    "canvas::Camera": {
+      "set06": {
+        "members": {
+          "drawing_to_model": "pub fn drawing_to_model(self, point: [f32; 2]) -> Option<[f32; 2]>",
+          "fit": "pub fn fit(&mut self, bounds: Rect, _: [f32; 2]) -> bool",
+          "from_transform": "pub fn from_transform(transform: Affine) -> Option<Camera>",
+          "model_to_drawing": "pub fn model_to_drawing(self, point: [f32; 2]) -> Option<[f32; 2]>",
+          "pan": "pub fn pan(&mut self, _: [f32; 2]) -> bool",
+          "reset": "pub fn reset(&mut self)",
+          "transform": "pub fn transform(self) -> Affine",
+          "zoom_at": "pub fn zoom_at(&mut self, _: [f32; 2], factor: f64) -> bool"
+        },
+        "signature": "pub struct Camera(/* private fields */);"
+      }
+    },
+    "canvas::Canvas": {
+      "set06": {
+        "members": {
+          "clipped": "pub fn clipped(&mut self, clip: ClipShape, record: impl FnOnce(&mut Canvas))",
+          "display_list": "pub fn display_list(self, clear: Color) -> DisplayList",
+          "draw": "pub fn draw(&mut self, transform: Affine, commands: Arc<[PaintCommand]>)",
+          "draw_layer": "pub fn draw_layer(&mut self, transform: Affine, layer: &CanvasLayer)",
+          "fill": "pub fn fill(&mut self, path: &Outline, paint: impl Into<Paint>)",
+          "fill_rect": "pub fn fill_rect(&mut self, rect: Rect, paint: impl Into<Paint>)",
+          "fill_rect_region": "pub fn fill_rect_region( &mut self, key: u64, rect: Rect, paint: impl Into<Paint>, )",
+          "fill_region": "pub fn fill_region(&mut self, key: u64, path: &Outline, paint: impl Into<Paint>)",
+          "finish": "pub fn finish(self) -> Arc<[PaintCommand]> \u24d8",
+          "finish_with_hits": "pub fn finish_with_hits(self) -> (Arc<[PaintCommand]>, HitRegions)",
+          "hairline": "pub fn hairline(&mut self, from: [f32; 2], to: [f32; 2], color: Color)",
+          "icon": "pub fn icon(&mut self, rect: Rect, icon: &Outline, color: Color)",
+          "image": "pub fn image(&mut self, rect: Rect, image: Arc<Image>)",
+          "image_pattern": "pub fn image_pattern(&mut self, area: Rect, tile: Rect, image: Arc<Image>)",
+          "image_region": "pub fn image_region( &mut self, dest: Rect, image: Arc<Image>, source: Rect, ) -> Result<(), ValidationError>",
+          "layer": "pub fn layer(&mut self, opacity: f32, record: impl FnOnce(&mut Canvas))",
+          "new": "pub fn new() -> Canvas",
+          "retain": "pub fn retain(self) -> CanvasLayer",
+          "screen_space": "pub fn screen_space( &mut self, anchor: [f32; 2], record: impl FnOnce(&mut Canvas), )",
+          "text": "pub fn text( &mut self, run: Arc<GlyphRun>, baseline: [f32; 2], color: Color, mode: TextRenderMode, )",
+          "texture": "pub fn texture(&mut self, rect: Rect, id: ExternalTextureId)",
+          "transformed": "pub fn transformed( &mut self, transform: Affine, record: impl FnOnce(&mut Canvas), )"
+        },
+        "signature": "pub struct Canvas { /* private fields */ }"
+      }
+    },
+    "canvas::CanvasGroup": {
+      "set06": {
+        "signature": "pub enum CanvasGroup { Transform(Affine), Instance { transform: Affine, bounds: Option<Rect>, }, Screen([f32; 2]), Clip(ClipShape), Layer { opacity: f32, }, }",
+        "variants": [
+          "Transform",
+          "Instance",
+          "Screen",
+          "Clip",
+          "Layer"
+        ]
+      }
+    },
+    "canvas::CanvasLayer": {
+      "set06": {
+        "members": {
+          "bounds": "pub fn bounds(&self) -> Option<Rect>",
+          "clipped_scene": "pub fn clipped_scene( &self, crop: Rect, clear: Color, ) -> Result<DisplayList, ValidationError>",
+          "commands": "pub fn commands(&self) -> &Arc<[PaintCommand]> \u24d8"
+        },
+        "signature": "pub struct CanvasLayer { /* private fields */ }"
+      }
+    },
+    "canvas::Cap": {
+      "set06": {
+        "signature": "pub enum Cap { Butt, Square, Round, }",
+        "variants": [
+          "Butt",
+          "Square",
+          "Round"
+        ]
+      }
+    },
+    "canvas::Circle": {
+      "set06": {
+        "members": {
+          "is_finite": "pub fn is_finite(&self) -> bool",
+          "is_nan": "pub fn is_nan(&self) -> bool",
+          "new": "pub fn new(center: impl Into<Point>, radius: f64) -> Circle",
+          "segment": "pub fn segment( self, inner_radius: f64, start_angle: f64, sweep_angle: f64, ) -> CircleSegment"
+        },
+        "signature": "pub struct Circle { pub center: Point, pub radius: f64, }"
+      }
+    },
+    "canvas::ClipShape": {
+      "set06": {
+        "signature": "pub enum ClipShape { Rect(Rect), Rounded(Rect, f32), Corners(Rect, [[f32; 2]; 4]), Path(Outline), }",
+        "variants": [
+          "Rect",
+          "Rounded",
+          "Corners",
+          "Path"
+        ]
+      }
+    },
+    "canvas::ColorStop": {
+      "set06": {
+        "signature": "pub struct ColorStop { pub offset: f32, pub color: Color, }"
+      }
+    },
+    "canvas::ExternalTextureId": {
+      "set06": {
+        "members": {
+          "new": "pub fn new() -> ExternalTextureId"
+        },
+        "signature": "pub struct ExternalTextureId(/* private fields */);"
+      }
+    },
+    "canvas::ExternalTextures": {
+      "set06": {
+        "members": {
+          "new": "pub fn new() -> ExternalTextures",
+          "register": "pub fn register( &mut self, alpha: TextureAlpha, make: impl Fn(&Device, &Queue) -> Result<TextureView, Box<dyn Error + Send + Sync>> + 'static, ) -> ExternalTextureId",
+          "register_resizable_surface": "pub fn register_resizable_surface<F>( &mut self, alpha: TextureAlpha, make: impl Fn(&Device, TextureFormat) -> Result<F, Box<dyn Error + Send + Sync>> + 'static, ) -> GpuSurfacewhere F: FnMut(&Queue, &mut CommandEncoder, &TextureView, [u32; 2]) + Send + Sync + 'static,",
+          "register_surface": "pub fn register_surface<F>( &mut self, size: [u32; 2], alpha: TextureAlpha, make: impl Fn(&Device, TextureFormat) -> Result<F, Box<dyn Error + Send + Sync>> + 'static, ) -> GpuSurfacewhere F: FnMut(&Queue, &mut CommandEncoder, &TextureView) + Send + Sync + 'static,",
+          "set_waker": "pub fn set_waker(&self, wake: &Arc<dyn Fn() + Send + Sync>)",
+          "unregister": "pub fn unregister(&self, id: ExternalTextureId) -> bool"
+        },
+        "signature": "pub struct ExternalTextures { /* private fields */ }"
+      }
+    },
+    "canvas::GpuSurface": {
+      "set06": {
+        "members": {
+          "fit_to_canvas": "pub fn fit_to_canvas(&self) -> bool",
+          "id": "pub fn id(&self) -> ExternalTextureId",
+          "invalidate": "pub fn invalidate(&self)",
+          "is_registered": "pub fn is_registered(&self) -> bool",
+          "resize": "pub fn resize(&self, size: [u32; 2]) -> Result<bool, Error>",
+          "try_invalidate": "pub fn try_invalidate(&self) -> Result<(), Error>"
+        },
+        "signature": "pub struct GpuSurface { /* private fields */ }"
+      }
+    },
+    "canvas::HitRegions": {
+      "set06": {
+        "members": {
+          "pick": "pub fn pick( &self, drawing_to_window: Affine, position: [f32; 2], tolerance: f32, ) -> Option<u64>"
+        },
+        "signature": "pub struct HitRegions { /* private fields */ }"
+      }
+    },
+    "canvas::Join": {
+      "set06": {
+        "signature": "pub enum Join { Bevel, Miter, Round, }",
+        "variants": [
+          "Bevel",
+          "Miter",
+          "Round"
+        ]
+      }
+    },
+    "canvas::LinearGradient": {
+      "set06": {
+        "members": {
+          "from_projection": "pub fn from_projection( projection: [f32; 3], stops: Vec<ColorStop>, ) -> Result<LinearGradient, &'static str>",
+          "new": "pub fn new( start: [f32; 2], end: [f32; 2], stops: Vec<ColorStop>, ) -> Result<LinearGradient, &'static str>",
+          "projection": "pub fn projection(&self) -> [f32; 3]",
+          "srgb_interpolation": "pub fn srgb_interpolation(&self) -> bool",
+          "stops": "pub fn stops(&self) -> &[ColorStop]",
+          "with_srgb_interpolation": "pub fn with_srgb_interpolation(self) -> LinearGradient"
+        },
+        "signature": "pub struct LinearGradient(/* private fields */);"
+      }
+    },
+    "canvas::Paint": {
+      "set06": {
+        "signature": "pub enum Paint { Solid(Color), Linear(LinearGradient), Radial(RadialGradient), }",
+        "variants": [
+          "Solid",
+          "Linear",
+          "Radial"
+        ]
+      }
+    },
+    "canvas::Point": {
+      "set06": {
+        "members": {
+          "ORIGIN": "pub const ORIGIN: Point",
+          "ZERO": "pub const ZERO: Point",
+          "ceil": "pub fn ceil(self) -> Point",
+          "distance": "pub fn distance(self, other: Point) -> f64",
+          "distance_squared": "pub fn distance_squared(self, other: Point) -> f64",
+          "expand": "pub fn expand(self) -> Point",
+          "floor": "pub fn floor(self) -> Point",
+          "get_coord": "pub const fn get_coord(self, axis: Axis) -> f64",
+          "get_coord_mut": "pub const fn get_coord_mut(&mut self, axis: Axis) -> &mut f64",
+          "is_finite": "pub const fn is_finite(self) -> bool",
+          "is_nan": "pub const fn is_nan(self) -> bool",
+          "lerp": "pub fn lerp(self, other: Point, t: f64) -> Point",
+          "midpoint": "pub const fn midpoint(self, other: Point) -> Point",
+          "new": "pub const fn new(x: f64, y: f64) -> Point",
+          "round": "pub fn round(self) -> Point",
+          "set_coord": "pub const fn set_coord(&mut self, axis: Axis, value: f64)",
+          "to_vec2": "pub const fn to_vec2(self) -> Vec2",
+          "trunc": "pub fn trunc(self) -> Point"
+        },
+        "signature": "pub struct Point { pub x: f64, pub y: f64, }"
+      }
+    },
+    "canvas::RadialGradient": {
+      "set06": {
+        "members": {
+          "center": "pub fn center(&self) -> [f32; 2]",
+          "new": "pub fn new( center: [f32; 2], radius: f32, stops: Vec<ColorStop>, ) -> Result<RadialGradient, &'static str>",
+          "radius": "pub fn radius(&self) -> f32",
+          "stops": "pub fn stops(&self) -> &[ColorStop]"
+        },
+        "signature": "pub struct RadialGradient { /* private fields */ }"
+      }
+    },
+    "canvas::Shape": {
+      "set06": {
+        "signature": "pub trait Shape { type PathElementsIter<'iter>: Iterator<Item = PathEl> + 'iter where Self: 'iter; // Required methods fn path_elements(&self, tolerance: f64) -> Self::PathElementsIter<'_>; fn area(&self) -> f64; fn perimeter(&self, accuracy: f64) -> f64; fn winding(&self, pt: Point) -> i32; fn bounding_box(&self) -> Rect; // Provided methods fn to_path(&self, tolerance: f64) -> BezPath { ... } fn into_path(self, tolerance: f64) -> BezPath where Self: Sized { ... } fn path_segments( &self, tolerance: f64, ) -> Segments<Self::PathElementsIter<'_>> \u24d8 { ... } fn contains(&self, pt: Point) -> bool { ... } fn as_line(&self) -> Option<Line> { ... } fn as_rect(&self) -> Option<Rect> { ... } fn as_rounded_rect(&self) -> Option<RoundedRect> { ... } fn as_circle(&self) -> Option<Circle> { ... } fn as_path_slice(&self) -> Option<&[PathEl]> { ... } }"
+      }
+    },
+    "canvas::Stroke": {
+      "set06": {
+        "members": {
+          "is_finite": "pub fn is_finite(&self) -> bool",
+          "is_nan": "pub fn is_nan(&self) -> bool",
+          "new": "pub const fn new(width: f64) -> Stroke",
+          "with_caps": "pub const fn with_caps(self, cap: Cap) -> Stroke",
+          "with_dashes": "pub fn with_dashes<P>(self, offset: f64, pattern: P) -> Strokewhere P: IntoIterator, <P as IntoIterator>::Item: Borrow<f64>,",
+          "with_end_cap": "pub const fn with_end_cap(self, cap: Cap) -> Stroke",
+          "with_join": "pub const fn with_join(self, join: Join) -> Stroke",
+          "with_miter_limit": "pub const fn with_miter_limit(self, limit: f64) -> Stroke",
+          "with_start_cap": "pub const fn with_start_cap(self, cap: Cap) -> Stroke"
+        },
+        "signature": "pub struct Stroke { pub width: f64, pub join: Join, pub miter_limit: f64, pub start_cap: Cap, pub end_cap: Cap, pub dash_pattern: SmallVec<[f64; 4]>, pub dash_offset: f64, }"
+      }
+    },
+    "canvas::SurfaceSizeError": {
+      "set06": {
+        "signature": "pub struct SurfaceSizeError { pub id: ExternalTextureId, pub size: [u32; 2], pub limit: u32, }"
+      }
+    },
+    "canvas::TextureAlpha": {
+      "set06": {
+        "signature": "pub enum TextureAlpha { Straight, Premultiplied, }",
+        "variants": [
+          "Straight",
+          "Premultiplied"
+        ]
+      }
+    },
+    "canvas::TwoContact": {
+      "set06": {
+        "members": {
+          "update": "pub fn update( &mut self, id: u64, phase: PointerPhase, position: [f32; 2], camera: &mut Camera, ) -> bool"
+        },
+        "signature": "pub struct TwoContact { /* private fields */ }"
+      }
+    },
+    "canvas::fill_path": {
+      "set06": {
+        "signature": "pub fn fill_path( source: &BezPath, rule: FillRule, ) -> Result<Outline, &'static str>"
+      }
+    },
+    "canvas::hit_test": {
+      "set06": {
+        "signature": "pub fn hit_test(path: &Outline, transform: Affine, point: Point) -> bool"
+      }
+    },
+    "canvas::hit_test_with_tolerance": {
+      "set06": {
+        "signature": "pub fn hit_test_with_tolerance( path: &Outline, transform: Affine, point: Point, tolerance: f64, ) -> bool"
+      }
+    },
+    "canvas::stroke_path": {
+      "set06": {
+        "signature": "pub fn stroke_path( source: &BezPath, style: &Stroke, tolerance: f64, ) -> Result<Outline, &'static str>"
+      }
+    },
+    "canvas::wgpu": {
+      "set06": {
+        "signature": "pub use wgpu;"
+      }
+    },
+    "compile_css": {
+      "set28": {
+        "signature": "pub fn compile_css(source: &str) -> Result<Stylesheet, CssDiagnostic>"
+      }
+    },
+    "component": {
+      "set21": {
+        "signature": "#[component]"
+      }
+    },
+    "control_stylesheet": {
+      "set21": {
+        "signature": "pub fn control_stylesheet() -> &'static Stylesheet"
+      }
+    },
+    "css": {
+      "set21": {
+        "signature": "macro_rules! css { ($source:literal) => { ... }; }"
+      }
+    },
+    "css_file": {
+      "set21": {
+        "signature": "macro_rules! css_file { ($path:literal) => { ... }; }"
+      }
+    },
+    "event": {
+      "set12": {
+        "signature": "event"
+      }
+    },
+    "graphics": {
+      "set08": {
+        "signature": "graphics"
+      }
+    },
+    "graphics::ExternalTextureId": {
+      "set08": {
+        "members": {
+          "new": "pub fn new() -> ExternalTextureId"
+        },
+        "signature": "pub struct ExternalTextureId(/* private fields */);"
+      }
+    },
+    "graphics::ExternalTextures": {
+      "set08": {
+        "members": {
+          "new": "pub fn new() -> ExternalTextures",
+          "register": "pub fn register( &mut self, alpha: TextureAlpha, make: impl Fn(&Device, &Queue) -> Result<TextureView, Box<dyn Error + Send + Sync>> + 'static, ) -> ExternalTextureId",
+          "register_resizable_surface": "pub fn register_resizable_surface<F>( &mut self, alpha: TextureAlpha, make: impl Fn(&Device, TextureFormat) -> Result<F, Box<dyn Error + Send + Sync>> + 'static, ) -> GpuSurfacewhere F: FnMut(&Queue, &mut CommandEncoder, &TextureView, [u32; 2]) + Send + Sync + 'static,",
+          "register_surface": "pub fn register_surface<F>( &mut self, size: [u32; 2], alpha: TextureAlpha, make: impl Fn(&Device, TextureFormat) -> Result<F, Box<dyn Error + Send + Sync>> + 'static, ) -> GpuSurfacewhere F: FnMut(&Queue, &mut CommandEncoder, &TextureView) + Send + Sync + 'static,",
+          "set_waker": "pub fn set_waker(&self, wake: &Arc<dyn Fn() + Send + Sync>)",
+          "unregister": "pub fn unregister(&self, id: ExternalTextureId) -> bool"
+        },
+        "signature": "pub struct ExternalTextures { /* private fields */ }"
+      }
+    },
+    "graphics::GpuSurface": {
+      "set08": {
+        "members": {
+          "fit_to_canvas": "pub fn fit_to_canvas(&self) -> bool",
+          "id": "pub fn id(&self) -> ExternalTextureId",
+          "invalidate": "pub fn invalidate(&self)",
+          "is_registered": "pub fn is_registered(&self) -> bool",
+          "resize": "pub fn resize(&self, size: [u32; 2]) -> Result<bool, Error>",
+          "try_invalidate": "pub fn try_invalidate(&self) -> Result<(), Error>"
+        },
+        "signature": "pub struct GpuSurface { /* private fields */ }"
+      }
+    },
+    "graphics::RenderError": {
+      "set08": {
+        "signature": "pub type RenderError = Box<dyn Error + Send + Sync>;"
+      }
+    },
+    "graphics::SurfaceSizeError": {
+      "set08": {
+        "signature": "pub struct SurfaceSizeError { pub id: ExternalTextureId, pub size: [u32; 2], pub limit: u32, }"
+      }
+    },
+    "graphics::TextureAlpha": {
+      "set08": {
+        "signature": "pub enum TextureAlpha { Straight, Premultiplied, }",
+        "variants": [
+          "Straight",
+          "Premultiplied"
+        ]
+      }
+    },
+    "graphics::wgpu": {
+      "set08": {
+        "signature": "pub use wgpu;"
+      }
+    },
+    "html": {
+      "set21": {
+        "signature": "macro_rules! html { ($($markup:tt)*) => { ... }; }"
+      }
+    },
+    "html_file": {
+      "set21": {
+        "signature": "macro_rules! html_file { ($path:literal $(, $name:ident = $binding:expr)* $(,)?) => { ... }; }"
+      }
+    },
+    "prelude": {
+      "set24": {
+        "signature": "prelude"
+      }
+    },
+    "prelude::App": {
+      "set24": {
+        "alias": "App"
+      }
+    },
+    "prelude::Color": {
+      "set24": {
+        "alias": "Color"
+      }
+    },
+    "prelude::ColorScheme": {
+      "set24": {
+        "alias": "ColorScheme"
+      }
+    },
+    "prelude::Document": {
+      "set24": {
+        "alias": "Document"
+      }
+    },
+    "prelude::FileDialog": {
+      "set12": {
+        "alias": "FileDialog"
+      }
+    },
+    "prelude::FileSelection": {
+      "set12": {
+        "alias": "FileSelection"
+      }
+    },
+    "prelude::Font": {
+      "set24": {
+        "alias": "Font"
+      }
+    },
+    "prelude::FontRegistry": {
+      "set24": {
+        "alias": "FontRegistry"
+      }
+    },
+    "prelude::FontStyle": {
+      "set24": {
+        "alias": "FontStyle"
+      }
+    },
+    "prelude::FrameLatency": {
+      "set12": {
+        "alias": "FrameLatency"
+      }
+    },
+    "prelude::InputWindowEvent": {
+      "set12": {
+        "alias": "InputWindowEvent"
+      }
+    },
+    "prelude::Signal": {
+      "set24": {
+        "alias": "Signal"
+      }
+    },
+    "prelude::TextRenderMode": {
+      "set24": {
+        "alias": "TextRenderMode"
+      }
+    },
+    "prelude::View": {
+      "set24": {
+        "alias": "View"
+      }
+    },
+    "prelude::WindowAction": {
+      "set12": {
+        "alias": "WindowAction"
+      }
+    },
+    "prelude::WindowHandle": {
+      "set12": {
+        "alias": "WindowHandle"
+      }
+    },
+    "prelude::component": {
+      "set21": {
+        "alias": "component"
+      }
+    },
+    "prelude::css": {
+      "set21": {
+        "alias": "css"
+      }
+    },
+    "prelude::css_file": {
+      "set21": {
+        "alias": "css_file"
+      }
+    },
+    "prelude::html": {
+      "set21": {
+        "alias": "html"
+      }
+    },
+    "prelude::html_file": {
+      "set21": {
+        "alias": "html_file"
+      }
+    },
+    "prelude::signal": {
+      "set24": {
+        "alias": "signal"
+      }
+    },
+    "prelude::svg": {
+      "set07": {
+        "alias": "svg"
+      }
+    },
+    "prelude::svg_file": {
+      "set07": {
+        "alias": "svg_file"
+      }
+    },
+    "run_input_window": {
+      "set12": {
+        "signature": "pub fn run_input_window( title: &str, size: [u32; 2], view: InputView<'_>, clear: Color, ) -> Result<(), Error>"
+      }
+    },
+    "run_input_window_with": {
+      "set12": {
+        "signature": "pub fn run_input_window_with<'a>( title: &str, size: [u32; 2], view: InputView<'a>, clear: Color, presented: impl FnMut(&mut InputView<'a>) -> Result<WindowAction, Error> + 'a, ) -> Result<(), Error>"
+      }
+    },
+    "run_input_window_with_textures": {
+      "set07": {
+        "signature": "pub fn run_input_window_with_textures<'a>( title: &str, size: [u32; 2], view: InputView<'a>, clear: Color, textures: ExternalTextures, presented: impl FnMut(&mut InputView<'a>) -> Result<WindowAction, Error> + 'a, ) -> Result<(), Error>"
+      }
+    },
+    "run_window": {
+      "set12": {
+        "signature": "pub fn run_window( title: &str, logical_size: [u32; 2], scene: DisplayList, update: impl FnMut(SceneEvent<'_>) -> WindowAction, ) -> Result<(), Error>"
+      }
+    },
+    "run_window_with_scale": {
+      "set12": {
+        "signature": "pub fn run_window_with_scale( title: &str, logical_size: [u32; 2], scene: DisplayList, update: impl FnMut(SceneEvent<'_>, f64) -> WindowAction, ) -> Result<(), Error>"
+      }
+    },
+    "run_window_with_textures": {
+      "set07": {
+        "signature": "pub fn run_window_with_textures( title: &str, logical_size: [u32; 2], scene: DisplayList, textures: ExternalTextures, update: impl FnMut(SceneEvent<'_>, f64) -> WindowAction, ) -> Result<(), Error>"
+      }
+    },
+    "signal": {
+      "set24": {
+        "signature": "pub fn signal<T>(value: T) -> Signal<T>"
+      }
+    },
+    "svg": {
+      "set07": {
+        "signature": "macro_rules! svg { ($source:literal) => { ... }; }"
+      }
+    },
+    "svg_file": {
+      "set07": {
+        "signature": "macro_rules! svg_file { ($path:literal) => { ... }; }"
+      }
+    },
+    "svg_icon": {
+      "set29": {
+        "signature": "pub fn svg_icon(xml: &str) -> Result<Outline, String>"
+      }
+    },
+    "tree": {
+      "set21": {
+        "signature": "pub fn tree(label: impl Into<String>, controller: &Tree) -> View"
+      }
+    },
+    "validate_keys": {
+      "set24": {
+        "signature": "pub fn validate_keys<K: Eq + Hash>( keys: impl IntoIterator<Item = K>, ) -> Result<(), DuplicateKey<K>>"
+      }
+    },
+    "virtual_list": {
+      "set21": {
+        "signature": "pub fn virtual_list( count: usize, row_height: f32, overscan: usize, row: impl Fn(usize) -> View + 'static, ) -> Result<(View, VirtualList), CollectionError>"
+      }
+    },
+    "virtual_table": {
+      "set21": {
+        "signature": "pub fn virtual_table( label: impl Into<String>, keys: Vec<u64>, columns: Vec<TableColumn>, row_height: f32, overscan: usize, compare: impl Fn(usize, u64, u64) -> Ordering + 'static, cell: impl Fn(u64, usize) -> View + 'static, ) -> Result<(View, VirtualTable), CollectionError>"
+      }
+    }
+  }
+}

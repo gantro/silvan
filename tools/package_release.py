@@ -24,7 +24,7 @@ SOURCE_FILES = (
     "benchmarks/results/v0.4.0-windows-dx12.json", "benchmarks/results/v0.4.1-windows-dx12.json",
     "docs/getting-started.md", "docs/installation.md", "docs/features.md", "docs/collections.md",
     "docs/input.md", "docs/css-support.md", "docs/web-standards-support.md", "docs/canvas.md",
-    "docs/v0.4.0.md", "docs/v0.4.1.md", "docs/v0.5.0.md",
+    "docs/release-0.5.0.md", "docs/v0.4.0.md", "docs/v0.4.1.md", "docs/v0.5.0.md",
     "benchmarks/results/v0.5.0-windows-dx12.json", "benchmarks/results/v0.5.0-runtime-windows.json",
 )
 BINARY = {".ttf", ".png", ".apng"}
