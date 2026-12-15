@@ -90,6 +90,14 @@ impl InputView<'_> {
         if self.popup.is_none() && self.popup_key(target, key, m.shift)? {
             return Ok(());
         }
+        if !m.shortcut
+            && !m.alt
+            && !m.shift
+            && let Some((root, key_id)) = self.tree_item(target)
+            && self.document.trees[&root].navigate(key_id, key)
+        {
+            return Ok(());
+        }
         if self.focused() == Some(target) && self.table_key(target, key, m, repeat)? {
             return Ok(());
         }

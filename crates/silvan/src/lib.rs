@@ -99,7 +99,12 @@ pub mod prelude {
 }
 
 #[cfg(feature = "macros")]
+mod tree;
+#[cfg(feature = "macros")]
 mod virtual_list;
+pub use silvan_core::{Tree, TreeItem, TreeSnapshot};
+#[cfg(feature = "macros")]
+pub use tree::tree;
 #[cfg(feature = "macros")]
 mod virtual_table;
 pub use silvan_core::{RowWindow, VirtualList};

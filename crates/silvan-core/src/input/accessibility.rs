@@ -194,7 +194,15 @@ impl InputView<'_> {
         let key = self.aid(id);
         let kind = self.widget(id);
         let validation = self.document.validation.get(&id);
+        let tree_item = self.tree_item(id);
+        if let Some((root, key)) = tree_item
+            && !self.document.trees[&root].is_visible(key)
+        {
+            return vec![];
+        }
         let role = match kind {
+            _ if self.document.trees.contains_key(&id) => Role::Tree,
+            _ if tree_item.is_some() => Role::TreeItem,
             Widget::Text if let Some(field) = validation => {
                 if field.numeric().is_some() {
                     Role::SpinButton
@@ -234,10 +242,29 @@ impl InputView<'_> {
             },
         };
         let mut n = Node::new(role);
+        // AccessKit uses zero-based levels for both tree items and headings.
+        if let Some((root, key)) = tree_item {
+            let tree = &self.document.trees[&root];
+            if let Some(level) = tree.level(key) {
+                n.set_level(level - 1);
+            }
+            n.set_selected(tree.selected() == Some(key));
+            if tree.is_branch(key) {
+                let expanded = tree.is_expanded(key);
+                n.set_expanded(expanded);
+                if !self.disabled(id) {
+                    n.add_action(if expanded {
+                        Action::Collapse
+                    } else {
+                        Action::Expand
+                    });
+                }
+            }
+        }
         if role == Role::Heading
-            && let Some(level) = dom.tag().and_then(|tag| tag[1..].parse().ok())
+            && let Some(level) = dom.tag().and_then(|tag| tag[1..].parse::<usize>().ok())
         {
-            n.set_level(level);
+            n.set_level(level - 1);
         }
         n.set_bounds(bounds(rect, scale));
         if let Some(model) = self.document.tables.get(&id) {
@@ -566,6 +593,41 @@ impl InputView<'_> {
                     n.add_action(Action::Click);
                 }
             }
+            Widget::Other if role == Role::Tree => {
+                // Layout uses flat keyed rows, while assistive navigation
+                // follows the nested outline. Positions are zero-based in AccessKit.
+                let tree = &self.document.trees[&id];
+                let mut rows = vec![];
+                self.document_children(id, &mut rows);
+                let mut indices: HashMap<u64, usize> = HashMap::new();
+                for row in rows {
+                    let Some((_, key)) = self.tree_item(row) else {
+                        continue;
+                    };
+                    if !tree.is_visible(key) {
+                        continue;
+                    }
+                    let ids = self.access_nodes(row, scale, out, labels);
+                    let Some(&aid) = ids.first() else {
+                        continue;
+                    };
+                    let index = out.len() - 1;
+                    let position =
+                        if let Some(parent) = tree.parent(key).and_then(|k| indices.get(&k)) {
+                            let node = &mut out[*parent].1;
+                            let pos = node.children().len();
+                            node.push_child(aid);
+                            node.set_size_of_set(pos + 1);
+                            pos
+                        } else {
+                            children.push(aid);
+                            children.len() - 1
+                        };
+                    out[index].1.set_position_in_set(position);
+                    indices.insert(key, index);
+                }
+                n.set_size_of_set(children.len());
+            }
             Widget::Other => {
                 let mut descendants = vec![];
                 self.document_children(id, &mut descendants);
@@ -635,6 +697,16 @@ impl InputView<'_> {
             return Ok(false);
         }
         match (request.action, &request.data) {
+            (Action::Expand | Action::Collapse, _)
+                if let Some((root, key)) = self.tree_item(id) =>
+            {
+                let tree = &self.document.trees[&root];
+                if !tree.is_visible(key)
+                    || !tree.set_expanded(key, request.action == Action::Expand)
+                {
+                    return Ok(false);
+                }
+            }
             (Action::Expand | Action::Collapse, _) if let Some(panel) = self.popup_target(id) => {
                 if request.action == Action::Expand {
                     return self.show_popup(id, panel);

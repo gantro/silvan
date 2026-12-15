@@ -14,6 +14,22 @@ python benchmarks/run.py --long-notes-only --output target/notes.json
 
 The runner records the machine and measurements as JSON. It checks structural and memory limits on all machines. Use `--reference` only on a matching reference system to apply the [timing and size thresholds](budgets.json). Driver and OS caches can stay warm between launches.
 
+## Accessible controls
+
+On 15 December 2026 the Windows 11 reference desktop (Ryzen 5 5600X,
+GeForce RTX 4060, 1.5× scale) ran the [part inspector](../examples/README.md#part-inspector)
+and a bounded February calendar prototype. Each dev build started a fresh
+process with OS and driver caches left in place. Windows UI Automation and
+the viewport smoke test ran with DX12. Both drawing and dragging settled
+with no new frames for 300 ms after release.
+
+After correcting the level conversion, Windows Narrator 10.0.26100.10075
+announced Assembly at level 1, Base and Cap at level 2, their sibling positions
+and the change from focused to selected on Space. Moving focus alone left the
+drawing unchanged. The width editor announced 100 and then 105. Narrator
+identified 29 February as a button without day-grid context. The graphical
+picker remains deferred.
+
 ## Runtime window lifetime
 
 Use the [editor replay](../examples/editor_preview/runtime.rs) on a visible desktop.

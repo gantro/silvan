@@ -35,6 +35,18 @@ cargo run --locked --release -p silvan --features headless --example dashboard -
 cargo run --locked -p silvan --example viewport
 ```
 
+Select **Base** or **Cap** in the [parts tree](../docs/collections.md#keyed-trees)
+and look for the gold handle on the matching part. **Assembly** selects both.
+Use the disclosure sign or Left and Right to collapse and expand. Up and Down
+move focus. Enter or Space selects. Picking in the drawing reveals the row
+and leaves keyboard focus in the drawing.
+
+Edit width or height in millimetres. Press Enter or leave the field to commit
+a multiple of five. Minimum width is 40 mm and minimum height is 30 mm. Both
+axes stop at 16,777,215 mm to keep every step exact in the drawing. Invalid
+drafts stay with their part. The drawing's accessible label describes the selected
+parts, positions and dimensions. The outlines and handles add no tab stops.
+
 Select a part or drag a marquee across both. Drag a part to move it or the
 gold handle to resize it. Edits snap to five model units. Escape cancels an
 edit. **Undo** restores the last committed geometry.

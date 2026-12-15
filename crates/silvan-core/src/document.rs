@@ -133,6 +133,7 @@ pub struct View {
     bindings: Vec<Binding>,
     custom: Option<Rc<dyn crate::CustomElement>>,
     table: Option<crate::VirtualTable>,
+    tree: Option<crate::Tree>,
     validation: Option<crate::ValidatedInput>,
 }
 
@@ -149,6 +150,7 @@ impl View {
             bindings,
             custom: None,
             table: None,
+            tree: None,
             validation: None,
         }
     }
@@ -162,6 +164,7 @@ impl View {
         if self.custom.is_some()
             || self.validation.is_some()
             || self.table.is_some()
+            || self.tree.is_some()
             || template.nodes.len() != 1
             || !matches!(template.nodes[0].kind, TemplateKind::Element(i)
                 if !matches!(template.strings[i], "input" | "select" | "textarea" | "option" | "img" | "canvas"))
@@ -179,6 +182,11 @@ impl View {
         self
     }
 
+    #[doc(hidden)]
+    pub fn with_tree(mut self, tree: crate::Tree) -> Self {
+        self.tree = Some(tree);
+        self
+    }
     pub fn template(&self) -> &'static DomTemplate {
         self.template
     }
@@ -194,6 +202,7 @@ impl View {
         if self.validation.is_some()
             || self.custom.is_some()
             || self.table.is_some()
+            || self.tree.is_some()
             || template.nodes.len() != 1
             || !matches!(template.nodes[0].kind, TemplateKind::Element(i) if template.strings[i] == "input")
         {
@@ -287,6 +296,7 @@ pub struct Document {
     next_listener: u64,
     pub(crate) gesture: Option<crate::events::Gesture>,
     pub(crate) custom: HashMap<NodeId, Rc<dyn crate::CustomElement>>,
+    pub(crate) trees: HashMap<NodeId, crate::Tree>,
     pub(crate) tables: HashMap<NodeId, crate::VirtualTable>,
     pub(crate) validation: HashMap<NodeId, crate::ValidatedInput>,
     pending: Rc<Queue>,
@@ -325,6 +335,7 @@ impl Default for Document {
             gesture: None,
             custom: HashMap::new(),
             tables: HashMap::new(),
+            trees: HashMap::new(),
             validation: HashMap::new(),
             pending: Rc::default(),
             conflicts: VecDeque::new(),
@@ -459,6 +470,9 @@ impl Document {
         let root = mount.root.take().unwrap();
         if let Some(element) = view.custom {
             mount.doc.custom.insert(root, element);
+        }
+        if let Some(tree) = view.tree {
+            mount.doc.trees.insert(root, tree);
         }
         if let Some(table) = view.table {
             mount.doc.tables.insert(root, table);
@@ -863,6 +877,7 @@ impl Document {
             self.listeners.remove(&id);
             self.custom.remove(&id);
             self.tables.remove(&id);
+            self.trees.remove(&id);
             self.validation.remove(&id);
             self.selections.remove(&id);
             self.pending_radios.remove(&id);

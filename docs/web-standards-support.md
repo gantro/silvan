@@ -21,7 +21,7 @@ Silvan sources include [input controls](../crates/silvan-core/src/input.rs), [la
 | [`<div>`](https://html.spec.whatwg.org/multipage/grouping-content.html#the-div-element) | Aligned | Groups children in a generic block box. Supports class, ID and styling. |
 | [`<span>`, `<b>`, `<strong>`](https://html.spec.whatwg.org/multipage/text-level-semantics.html) | Partial | Adjacent text and inline spans share a shaped paragraph. Bold text needs explicit styling. Strong importance has no dedicated accessibility role. |
 | [`<p>`](https://html.spec.whatwg.org/multipage/grouping-content.html#the-p-element) | Partial | Exposes a paragraph role. A paragraph wraps inline content using Unicode line breaks and bidirectional runs. Set paragraph margins in CSS. |
-| [`<h1>`, `<h2>`, `<h3>`](https://html.spec.whatwg.org/multipage/sections.html#the-h1,-h2,-h3,-h4,-h5,-and-h6-elements) | Partial | Each exposes a heading role. The accessibility tree reports the numeric heading level. Set size, weight and margins in CSS. |
+| [`<h1>`, `<h2>`, `<h3>`](https://html.spec.whatwg.org/multipage/sections.html#the-h1,-h2,-h3,-h4,-h5,-and-h6-elements) | Partial | Each exposes a heading role. AccessKit uses zero-based levels, so `h1` exports 0 and Windows reports level 1. Set size, weight and margins in CSS. |
 | `<h4>`, `<h5>`, `<h6>` | Partial | These headings also expose their numeric level. Use CSS for their appearance. |
 | [`<main>`](https://html.spec.whatwg.org/multipage/grouping-content.html#the-main-element) | Aligned | Exposes the main landmark role and groups its children. |
 | [`<article>`, `<aside>`, `<section>`, `<header>`, `<footer>`, `<nav>`](https://html.spec.whatwg.org/multipage/sections.html) | Generic only | Group children and match type selectors. Accessibility uses a generic container even where HTML supplies an article or landmark role. |
@@ -57,6 +57,7 @@ Silvan sources include [input controls](../crates/silvan-core/src/input.rs), [la
 | Every editable text fallback above | `TextInput` | `Focus`, `ScrollIntoView`, `SetTextSelection`, `SetValue`, `ReplaceSelectedText`. Read-only fields omit the last two. No increment, decrement or picker actions. |
 | `ValidatedInput::number` | `SpinButton` | Text actions plus `Increment` and `Decrement` when editable. Exposes draft text, committed numeric value, bounds, step and any commit error. |
 | `ValidatedInput::date` | `DateInput` | Text actions, draft text and any commit error. No picker actions. |
+| [Controller-backed tree](collections.md#keyed-trees) | `Tree`, nested `TreeItem` | Label, level, sibling position and set size, selection, branch expansion, `Focus`, `ScrollIntoView`, `Click` and the applicable `Expand` or `Collapse` action. |
 | `div` with `role="tree"` or `role="treeitem"` | `GenericContainer` | Adding `tabindex` enables `Focus` and `ScrollIntoView`. No built-in tree navigation, expansion or selection. |
 | Labelled, focusable `canvas` | `Canvas` | `Focus` and `ScrollIntoView`. Drawing commands create no accessible children or per-shape actions. |
 

@@ -93,6 +93,70 @@ For a mounted input view call `try_refresh` after changing data or use
 window receives `InputWindowEvent::UpdateRejected`. See the
 [hosted example](v0.5.0.md#recoverable-updates) for handling a rejected import.
 
+## Keyed trees
+
+Use `Tree` for an outline with one selected item and an independent keyboard
+cursor. The controller works without optional features. Enable `macros` for
+`tree(label, &controller)` and `accessibility` for AccessKit. Each item has
+a unique `u64` application key. Put the same key in the drawing and the
+inspector's model. Use one controller per independently navigable tree.
+
+```rust
+use silvan::{Document, Tree, TreeItem, tree};
+
+fn main() -> silvan::Result<()> {
+    let parts = Tree::new(vec![
+        TreeItem::new(10, "Assembly").with_children(vec![
+            TreeItem::new(1, "Base"),
+            TreeItem::new(2, "Cap"),
+        ]),
+    ])?;
+    let mut document = Document::new();
+    let root = document.try_mount(tree("Parts", &parts))?;
+    assert!(parts.select(Some(2)));
+    document.try_flush()?;
+    assert_eq!(parts.snapshot().visible_keys, [10, 1, 2]);
+    assert_eq!(parts.focused(), Some(10));
+    assert_eq!(parts.selected(), Some(2));
+    document.unmount(root);
+    Ok(())
+}
+```
+
+A binding reading `selected()` runs only on a selection change. Repeating
+`select(Some(key))` still reveals that item and returns `false` if selection
+was unchanged. Unknown keys leave the previous state intact. Use `select(None)`
+to clear selection or `reveal(key)` to expose a path without selecting it.
+Both reveal operations open ancestors, clear an excluding filter if needed and
+request scrolling on the next refresh. They leave the window's focus alone.
+
+| Input | Result |
+| --- | --- |
+| Tab or Shift+Tab | Enter at the remembered cursor or leave the tree in one step |
+| Up, Down, Home, End | Move to the previous, next, first or last visible row |
+| Right | Expand a branch, then move to its first visible child |
+| Left | Collapse a branch, otherwise move to its parent |
+| Enter, Space, row click, AccessKit Click | Select that key |
+| Click the disclosure sign (+ or −), AccessKit Expand or Collapse | Change expansion independently of selection |
+
+`snapshot()` returns an owned copy of the cursor, selection, expanded keys,
+visible preorder and filter. Use `set_filter` for case-insensitive label
+matches and their ancestors. Filtering and collapse retain hidden selections.
+Pass a new forest to `replace` to sort, rename, add, reparent or remove items.
+Duplicate keys reject the entire replacement with both preorder indices.
+Removing the selected key clears selection.
+
+When the cursor disappears, the nearest surviving visible ancestor wins,
+then the same visible position or the last row. An empty tree keeps a tab stop
+on its container. When results return, focus starts at the first visible row.
+Only a tree that held keyboard focus transfers it. The view retains a keyed
+row per item, including filtered and collapsed rows. Reordering and filtering
+preserve live `NodeId` values. Remounting the same controller restores the
+application keys and state with fresh DOM identities.
+
+The [part inspector](../examples/README.md#part-inspector) uses this
+controller for canvas picking, keyboard activation and accessible selection.
+
 ## Fixed-height lists
 
 `virtual_list` returns a scrolling view and its controller. Bind a separate controller to each mounted list. The controller follows normal wheel, touch, focus-reveal and resize updates. Scrolling preserves IDs in overlapping rows. Leaving the mounted range releases a row's handlers, effects and local editor state. Keep persistent row data in the application model. Rows are keyed by index and each row must occupy the declared height, including spacing.

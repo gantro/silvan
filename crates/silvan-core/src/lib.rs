@@ -12,6 +12,8 @@ mod cascade;
 mod custom;
 pub use custom::{CustomElement, MeasureConstraints, MeasureSpace};
 mod table;
+mod tree;
+pub use tree::{Tree, TreeItem, TreeSnapshot};
 mod validation;
 pub use table::{SortDirection, TablePosition, TableViewport, VirtualTable};
 pub use validation::ValidatedInput;

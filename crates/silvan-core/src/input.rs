@@ -14,6 +14,7 @@ mod pointer;
 mod popup;
 mod table;
 mod text_layout;
+mod tree;
 
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -105,6 +106,7 @@ pub struct InputView<'a> {
     editors: HashMap<NodeId, Editor>,
     focus_value: Option<String>,
     restore_focus: Option<NodeId>,
+    focused_tree: Option<NodeId>,
     clipboard: Option<ClipboardWrite>,
     #[cfg(feature = "accessibility")]
     semantics: accessibility::SemanticIds,
@@ -144,6 +146,7 @@ impl<'a> InputView<'a> {
             editors: HashMap::new(),
             focus_value: None,
             restore_focus: None,
+            focused_tree: None,
             clipboard: None,
             #[cfg(feature = "accessibility")]
             semantics: Default::default(),
@@ -415,6 +418,14 @@ impl<'a> InputView<'a> {
         }
         self.space_down = None;
         self.popup = None;
+        self.focused_tree = target.and_then(|id| {
+            if self.document.trees.contains_key(&id) {
+                return Some(id);
+            }
+            let (root, key) = self.tree_item(id)?;
+            self.document.trees[&root].focus(key);
+            Some(root)
+        });
         self.state.focused = target;
         self.focus_value = target
             .and_then(|id| self.editors.get(&id))
@@ -487,6 +498,7 @@ impl<'a> InputView<'a> {
                 true
             });
             rows_changed |= self.refresh_tables();
+            rows_changed |= self.reveal_tree_items();
             if rows_changed {
                 continue;
             }
@@ -508,6 +520,7 @@ impl<'a> InputView<'a> {
             if old_modal != self.modal() {
                 self.focus(restore);
             }
+            self.recover_tree_focus();
             if self.focused().is_some_and(|id| !self.focusable(id)) {
                 self.focus(None);
             }
@@ -795,6 +808,19 @@ impl<'a> InputView<'a> {
             return Ok(());
         }
         if !self.inside(id, source) && !self.document.dispatch(id, "click", EventData::None) {
+            return Ok(());
+        }
+        if let Some((root, key)) = self.tree_item(id) {
+            let tree = &self.document.trees[&root];
+            let disclosure =
+                std::iter::successors(Some(source), |&node| self.document.node(node)?.parent())
+                    .take_while(|&node| node != id)
+                    .any(|node| self.attr(node, "data-tree-toggle").is_some());
+            if disclosure && tree.is_branch(key) {
+                tree.set_expanded(key, !tree.is_expanded(key));
+            } else {
+                tree.select(Some(key));
+            }
             return Ok(());
         }
         if self.attr(id, "role") == Some("menuitem")

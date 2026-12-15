@@ -606,3 +606,137 @@ fn native_wheel_modifiers_auxiliary_and_lost_position_use_the_same_samples() -> 
     }
     Ok(())
 }
+
+#[test]
+fn tree_and_drawing_have_one_selection_and_one_inspector_update() -> silvan::Result<()> {
+    for route in ["pointer", "Enter", " ", "accessibility"] {
+        let (model, mut v, canvas) = setup()?;
+        let tree = &model.selection.0;
+        let base = v
+            .document
+            .subtree(v.root)
+            .into_iter()
+            .find(|&id| v.document.node(id).unwrap().attribute("data-tree-key") == Some("1"))
+            .unwrap();
+        let before = model.inspector_updates.get();
+        match route {
+            "pointer" => {
+                let rect = v.layout.bounds(base).unwrap();
+                for a in [Down(Primary), Up(Primary)] {
+                    v.handle_pointer(sample(
+                        a,
+                        [rect.x + rect.width / 2., rect.y + rect.height / 2.],
+                    ))?;
+                }
+            }
+            "accessibility" => {
+                #[cfg(not(feature = "accessibility"))]
+                continue;
+                #[cfg(feature = "accessibility")]
+                {
+                    use silvan::accesskit::{Action, ActionRequest, Role, TreeId};
+                    let nodes = v.accessibility_tree(1.5).nodes;
+                    let target_node = nodes
+                        .iter()
+                        .find(|(_, n)| n.role() == Role::TreeItem && n.label() == Some("Base"))
+                        .unwrap()
+                        .0;
+                    assert!(v.accessibility_action(&ActionRequest {
+                        target_tree: TreeId::ROOT,
+                        target_node,
+                        action: Action::Click,
+                        data: None
+                    })?);
+                }
+            }
+            name => {
+                v.focus_node(base)?;
+                assert_eq!(model.inspector_updates.get(), before);
+                key(&mut v, name, Modifiers::default());
+                if name == " " {
+                    v.handle(InputEvent::Key {
+                        key: " ".into(),
+                        pressed: false,
+                        repeat: false,
+                        modifiers: Modifiers::default(),
+                        text: None,
+                    })?;
+                }
+            }
+        }
+        assert_eq!(tree.selected(), Some(1), "{route}");
+        assert_eq!(v.focused(), Some(base));
+        assert_eq!(model.inspector_updates.get(), before + 1);
+        assert_eq!(v.canvas_hit(canvas, [200., 155.]), Some(101));
+        assert_eq!(v.canvas_hit(canvas, [399., 154.]), Some(2));
+        key(&mut v, "Enter", Modifiers::default());
+        assert_eq!(model.inspector_updates.get(), before + 1);
+        tree.set_expanded(0, false);
+        v.try_refresh()?;
+        assert_eq!(tree.focused(), Some(0));
+        for a in [Down(Primary), Up(Primary)] {
+            v.handle_pointer(sample(a, [345., 110.]))?;
+        }
+        assert_eq!(tree.selected(), Some(2));
+        assert!(tree.is_visible(2));
+        assert_eq!(v.focused(), Some(canvas));
+        assert_eq!(model.inspector_updates.get(), before + 2);
+        let width = v.document.find_id(v.root, "dimension-1-0").unwrap();
+        v.focus_node(width)?;
+        key(&mut v, "ArrowUp", Modifiers::default());
+        assert_eq!(model.parts.get()[1].width, 105.);
+        assert_eq!(model.history.get().len(), 1);
+        assert_eq!(v.canvas_hit(canvas, [405., 155.]), Some(102));
+        model.undo();
+        v.try_refresh()?;
+        assert_eq!(v.editor(width).unwrap().value(), "100");
+    }
+    Ok(())
+}
+
+#[cfg(feature = "accessibility")]
+#[test]
+fn selected_part_has_an_accessible_text_alternative_and_editable_dimensions() -> silvan::Result<()>
+{
+    use silvan::accesskit::{Action, ActionData, ActionRequest, Role, TreeId};
+    let (model, mut v, _) = setup()?;
+    let nodes = v.accessibility_tree(2.).nodes;
+    let drawings: Vec<_> = nodes
+        .iter()
+        .filter(|(_, n)| n.role() == Role::Canvas)
+        .collect();
+    assert_eq!(drawings.len(), 1);
+    assert!(drawings[0].1.children().is_empty());
+    assert_eq!(
+        drawings[0].1.label(),
+        Some("Parts drawing. Cap at 300, 65. 100 by 90 mm")
+    );
+    for (n, dimension) in ["width", "height"].into_iter().enumerate() {
+        let label = format!("Cap {dimension} (mm)");
+        let (target_node, field) = nodes
+            .iter()
+            .find(|(_, node)| {
+                node.label() == Some(label.as_str()) && node.role() == Role::SpinButton
+            })
+            .unwrap();
+        assert!(field.supports_action(Action::SetValue));
+        // The large multiple of five rounds off the grid in f32 geometry.
+        for value in [1., 16_777_225., 115.] {
+            assert!(v.accessibility_action(&ActionRequest {
+                target_tree: TreeId::ROOT,
+                target_node: *target_node,
+                action: Action::SetValue,
+                data: Some(ActionData::NumericValue(value))
+            })?);
+            assert_eq!(model.history.get().len(), n + usize::from(value == 115.));
+        }
+    }
+    assert_eq!(model.parts.get()[1], Rect::new(300., 65., 115., 115.));
+    assert!(
+        v.accessibility_tree(2.)
+            .nodes
+            .iter()
+            .any(|(_, n)| n.label() == Some("Parts drawing. Cap at 300, 65. 115 by 115 mm"))
+    );
+    Ok(())
+}

@@ -30,6 +30,88 @@ Use `python tools/baseline/api.py --output target/candidate-api.json` to record
 the new 21-profile matrix, including the graphics namespace. Comparing the
 new surface directly to the original snapshot intentionally reports differences.
 
+## Accessible controls
+
+Run these checks from the workspace root. The two PowerShell checks need an
+unlocked Windows desktop. The calendar uses a temporary consumer project
+and the workspace's locked dependencies.
+
+```sh
+cargo test --locked -p silvan --no-default-features --features macros,accessibility --test input tree::
+cargo test --locked -p silvan --test canvas interaction::
+cargo build --locked -p silvan --example viewport
+powershell -NoProfile -File tests/tree_uia.ps1 target/debug/examples/viewport.exe
+python tools/baseline/calendar.py --windows
+```
+
+### Tree and inspector
+
+On 15 December 2026 the [Windows UI Automation check](../../tests/tree_uia.ps1)
+found Parts as a tree and Assembly, Base and Cap as tree items. It selected
+Base through the selection pattern, collapsed Assembly and verified keyboard
+focus on the visible parent. Expansion retained selection. Setting the Base
+width to 115 mm through the range pattern updated the drawing's name.
+The [input replay](../../tests/canvas/interaction.rs) separately counted one
+inspector update for each of row click, Enter, Space and AccessKit Click.
+Reactivating the same item produced no extra update.
+
+### Calendar evaluation
+
+**Decision for 0.5.0 — defer the graphical picker.** The [February prototype](calendar.rs)
+uses one `ValidatedInput::date` bounded to 5–29 February 2024. The keyboard
+test opened at the current value, used arrows for a day or week, stopped at
+both bounds and returned focus to the opener. Escape preserved a rejected
+`2025-02-29` draft. AccessKit Click committed `2024-02-29` once. The
+[Windows probe](calendar_uia.ps1) verified the unavailable fourth day, leap
+day activation, updated value and focus return.
+
+The visible month uses seven columns and ordinary buttons. AccessKit reported
+zero grid cells and no selected property for the active day. Windows exposed
+Invoke and ScrollItem on the leap day. It offered no selection or grid-item
+pattern. A reader can request a named date but cannot query its position in
+a week or distinguish the selected date from the keyboard cursor through
+those patterns. This falls short of an accessible date grid. Existing date
+and number fields retain their text fallback and per-field validation.
+
+Carry the popup forward with explicit day-grid semantics, weekday headers,
+separate selected and focused states, adjacent-month navigation across year
+boundaries, inclusive limits and one confirmation through the existing field
+commit path. Repeat the cancellation, focus, IME and reader checks before
+exposing a public option. Date ordering remains in the Gantt application.
+
+### Physical screen reader
+
+**Windows Narrator, 15 December 2026.** On the Windows 11 desktop at 150%
+scale, we listened to short system audio samples from Narrator
+10.0.26100.10075 while operating the running examples. The first pass
+announced Assembly at level 2 and Base at level 3. The bridge now converts
+one-based tree and heading levels to AccessKit's zero-based values.
+
+| Interaction | Spoken feedback and observed result |
+| --- | --- |
+| Click Base, then Left after rebuilding | Narrator announced the Parts tree, Base as one of two at level 2 and Assembly as one of one at level 1, expanded. |
+| Right, Down, Space | Base was selected. Cap was two of two at level 2 and unselected. The drawing still described Base. Space announced selection and switched the drawing to Cap. |
+| Collapse and reopen Assembly | Narrator announced collapsed, then expanded. UI Automation separately confirmed focus on the collapsed parent. |
+| Tab to Base width, then Up | Narrator identified the spin button and read 100, then 105. The sample ended during a possible repeat of the number. The exact update count above measures the inspector binding. |
+| Open Choose date, Right, Enter | The dialog opened on 28 February. Narrator read 29 February 2024 as a button without grid position or selection. Focus returned to Choose date. The field committed the leap day. |
+
+These checks cover the two examples. They leave other readers and platforms
+open. The keyboard and AccessKit tests cover the remaining calendar cases.
+
+#### Steps to repeat and extend
+
+1. Run `cargo run --locked -p silvan --example viewport`. Tab into Parts.
+   Check that the reader announces Assembly, its level and expansion state.
+   Arrow to Base and press Space. Verify that focus and selection are distinct.
+2. Collapse and reopen Assembly. Check focus return and retained selection.
+   Tab to the width editor. Change it with Up and check the accessible drawing
+   name and the editor's updated value. Listen for duplicate control names or
+   announcements from decorative geometry.
+3. Run `python tools/baseline/calendar.py --open`. Enter an invalid date,
+   open Choose date and navigate by days and weeks. Check which bounds,
+   selected state and weekday positions the reader announces. Escape must keep
+   the invalid draft. Reopen, choose 29 February and verify focus return.
+
 ## Runtime windows
 
 On the 0.5 branch run the two native workloads separately on a visible desktop.
@@ -258,5 +340,5 @@ unset inside both headless compositors.
 | --- | --- |
 | Native macOS Metal | No Mac attached. Cross-target builds leave native rendering, both close orders, viewport and Gantt untested. |
 | Physical Linux Vulkan and OpenGL | WSL software rendering only. Repeat on native GPU hardware and check both editor orders, viewport and Gantt. |
-| Screen readers | Windows Narrator is installed. No live reader session was tested. Check error announcements, numeric stepping, sorted Gantt selection and canvas navigation. UI Automation alone cannot verify speech. |
+| Screen readers | The [Windows Narrator run](#physical-screen-reader) covered the tree, numeric stepping and calendar prototype. Check error announcements, sorted Gantt selection, extended canvas navigation and other platforms in milestone 8. |
 | Mixed-scale IME | The Windows host has 1680 × 1050 at 96 DPI and 3840 × 2160 at 144 DPI. Only US layout `00000409` was configured. The prior DPI and synthetic IME tests leave live composition, candidate placement, cancellation and commit across displays untested. |

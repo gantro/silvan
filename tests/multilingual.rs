@@ -248,7 +248,7 @@ fn headings_and_single_line_ellipsis_share_layout_and_semantics() -> silvan::Res
         .filter(|(_, n)| n.role() == Role::Heading)
         .map(|(_, n)| n.level().unwrap())
         .collect();
-    assert_eq!(levels, [1, 2, 3, 4, 5, 6]);
+    assert_eq!(levels, [0, 1, 2, 3, 4, 5]);
     let p = v.document.find_id(v.root, "cut").unwrap();
     let rect = v.layout.bounds(p).unwrap();
     let scene = v.scene(example::PAPER);

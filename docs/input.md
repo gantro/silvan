@@ -101,7 +101,7 @@ fn apply_booking(
 }
 ```
 
-For a parts list, a `div` with `role="tree"` or `role="treeitem"` remains a `GenericContainer`. A drawing is one `Canvas` node. On these elements `tabindex="0"` enables focus and scroll-into-view actions. Provide keyboard controls and expose selectable objects through labelled controls alongside the drawing. See the [role and action matrix](web-standards-support.md#fallbacks-and-accessibility).
+Use the [keyed tree](collections.md#keyed-trees) for keyboard navigation and accessible hierarchy, expansion and selection. A plain `div` with `role="tree"` or `role="treeitem"` remains a `GenericContainer`. A drawing is one `Canvas` node. On these elements `tabindex="0"` enables focus and scroll-into-view actions. Provide keyboard controls and expose selectable objects through labelled controls alongside the drawing. See the [role and action matrix](web-standards-support.md#fallbacks-and-accessibility).
 
 ### Boolean bindings and live state
 
