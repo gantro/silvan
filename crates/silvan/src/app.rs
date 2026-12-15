@@ -226,7 +226,8 @@ pub struct Windows<'a, M: Send + 'static> {
 impl<'a, M: Send + 'static> Windows<'a, M> {
     /// Mount an independent document and return its address for callbacks and background workers.
     ///
-    /// Configure windows before [Self::run]. Returning `Err` from a handler exits the
+    /// Use [Self::opener] for windows created after [Self::run] starts.
+    /// Returning `Err` from an established window's handler exits the
     /// shared event loop and makes [Self::run] return the error for the whole group.
     /// Use [crate::WindowAction::Close] to close just this window.
     ///
@@ -246,30 +247,23 @@ impl<'a, M: Send + 'static> Windows<'a, M> {
         + 'a,
     ) -> crate::Result<crate::WindowHandle<M>> {
         let settings = configure(self.defaults.clone());
-        let latency = settings.frame_latency;
-        let (title, size, clear) = (settings.title.clone(), settings.size, settings.clear);
-        #[cfg(feature = "hot-reload")]
-        let (watch, sheet) = settings
-            .watch
-            .as_deref()
-            .map(crate::StylesheetFile::open)
-            .transpose()?
-            .unzip();
-        #[cfg(not(feature = "hot-reload"))]
-        let sheet = None;
-        let handle = self.native.add(
-            &title,
-            size,
-            settings.mount_with_sheet(root, sheet)?,
-            clear,
+        let spec = settings.window_spec(
+            root,
             handler,
-        );
-        self.native.set_frame_latency(&handle, latency)?;
-        #[cfg(feature = "hot-reload")]
-        if let Some(file) = watch {
-            self.watches.subscribe(file, handle.clone());
+            #[cfg(feature = "hot-reload")]
+            self.watches.clone(),
+        )?;
+        Ok(self.native.add_document(spec))
+    }
+    /// Obtain a UI-thread factory before handing the event loop to run.
+    pub fn opener(&self) -> WindowOpener<'a, M> {
+        WindowOpener {
+            defaults: self.defaults.clone(),
+            queue: self.native.queue(),
+            close_request: None,
+            #[cfg(feature = "hot-reload")]
+            watches: self.watches.clone(),
         }
-        Ok(handle)
     }
     /// Opt one window into receiving native close requests as application messages.
     /// Return `WindowAction::Close` to accept, `Keep` to cancel or `Refresh` to
@@ -287,11 +281,126 @@ impl<'a, M: Send + 'static> Windows<'a, M> {
         self.native.set_external_textures(textures);
     }
     pub fn run(self) -> crate::Result<()> {
-        #[cfg(feature = "hot-reload")]
-        {
-            self.watches.run(|| self.native.run())
-        }
-        #[cfg(not(feature = "hot-reload"))]
         self.native.run()
+    }
+}
+
+#[cfg(feature = "desktop")]
+impl<'a> App<'a> {
+    fn window_spec<M: Send + 'static>(
+        self,
+        root: impl FnOnce() -> View,
+        handler: impl FnMut(
+            crate::InputWindowEvent<M>,
+            &mut InputView<'a>,
+            &crate::WindowHandle<M>,
+        ) -> crate::Result<crate::WindowAction>
+        + 'a,
+        #[cfg(feature = "hot-reload")] watches: crate::hot_reload::Watches<M>,
+    ) -> crate::Result<silvan_winit::WindowSpec<'a, M>> {
+        let latency = self.frame_latency;
+        let (title, size, clear) = (self.title.clone(), self.size, self.clear);
+        #[cfg(feature = "hot-reload")]
+        let (mut watch, sheet) = self
+            .watch
+            .as_deref()
+            .map(crate::StylesheetFile::open)
+            .transpose()?
+            .unzip();
+        #[cfg(not(feature = "hot-reload"))]
+        let sheet = None;
+        let view = self.mount_with_sheet(root, sheet)?;
+        #[cfg(feature = "hot-reload")]
+        let handler = {
+            let mut handler = handler;
+            let mut subscription = None;
+            move |event, view: &mut InputView<'a>, handle: &crate::WindowHandle<M>| {
+                if matches!(event, crate::InputWindowEvent::Opened)
+                    && let Some(file) = watch.take()
+                {
+                    subscription = Some(watches.subscribe(file, handle.clone()));
+                }
+                let _keep_alive = &subscription;
+                handler(event, view, handle)
+            }
+        };
+        Ok(silvan_winit::WindowSpec::new(title, size, view, clear, handler).frame_latency(latency))
+    }
+}
+
+/// A clonable UI-thread factory backed by the running window group's defaults.
+/// It does not own the event loop. Send workers a WindowHandle instead.
+#[cfg(feature = "desktop")]
+pub struct WindowOpener<'a, M: Send + 'static> {
+    defaults: App<'a>,
+    queue: silvan_winit::WindowQueue<'a, M>,
+    close_request: Option<Rc<dyn Fn() -> M + 'a>>,
+    #[cfg(feature = "hot-reload")]
+    watches: crate::hot_reload::Watches<M>,
+}
+#[cfg(feature = "desktop")]
+impl<M: Send + 'static> Clone for WindowOpener<'_, M> {
+    fn clone(&self) -> Self {
+        Self {
+            defaults: self.defaults.clone(),
+            queue: self.queue.clone(),
+            close_request: self.close_request.clone(),
+            #[cfg(feature = "hot-reload")]
+            watches: self.watches.clone(),
+        }
+    }
+}
+#[cfg(feature = "desktop")]
+impl<'a, M: Send + 'static> WindowOpener<'a, M> {
+    /// Route title-bar and programmatic close requests to each new window.
+    pub fn with_close_handler(mut self, message: impl Fn() -> M + 'a) -> Self {
+        self.close_request = Some(Rc::new(message));
+        self
+    }
+    /// Queue one document for a later UI turn. The owner receives the reply as
+    /// a message. Ok(Some(handle)) means opened, Ok(None) means cancelled, and
+    /// Err preserves the setup error. A retired owner suppresses creation.
+    pub fn request_open(
+        &self,
+        owner: &crate::WindowHandle<M>,
+        configure: impl FnOnce(App<'a>) -> App<'a> + 'a,
+        root: impl FnOnce() -> View + 'a,
+        handler: impl FnMut(
+            crate::InputWindowEvent<M>,
+            &mut InputView<'a>,
+            &crate::WindowHandle<M>,
+        ) -> crate::Result<crate::WindowAction>
+        + 'a,
+        reply: impl FnOnce(crate::OpenResult<M>) -> M + 'a,
+    ) -> Result<crate::OpenRequest, crate::RequestError> {
+        let settings = self.defaults.clone();
+        let close = self.close_request.clone();
+        #[cfg(feature = "hot-reload")]
+        let watches = self.watches.clone();
+        self.queue.request(
+            owner,
+            move || {
+                let mut spec = configure(settings).window_spec(
+                    root,
+                    handler,
+                    #[cfg(feature = "hot-reload")]
+                    watches,
+                )?;
+                if let Some(message) = close {
+                    spec = spec.on_close_requested(move || message());
+                }
+                Ok(spec)
+            },
+            reply,
+        )
+    }
+    /// Live resources at the previous event boundary, across this group.
+    #[cfg(feature = "devtools")]
+    pub fn resources(&self) -> crate::WindowResources {
+        self.queue.resources()
+    }
+    #[cfg(all(feature = "devtools", feature = "hot-reload"))]
+    pub fn stylesheet_subscriptions(&self) -> usize {
+        self.watches.len()
     }
 }

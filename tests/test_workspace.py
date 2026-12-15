@@ -61,6 +61,9 @@ class WorkspaceBoundaries(unittest.TestCase):
         guide = (ROOT / "docs/features.md").read_text(encoding="utf-8")
         handler, = (code for code in re.findall(r"```rust\n(.*?)```", guide, re.S)
                     if "fn open_status(" in code)
+        migration = (ROOT / "docs/v0.5.0.md").read_text(encoding="utf-8")
+        runtime, = (code for code in re.findall(r"```rust\n(.*?)```", migration, re.S)
+                    if "fn two_documents(" in code)
         target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
         target.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=target, prefix="window-consumer-") as tmp:
@@ -82,7 +85,7 @@ class WorkspaceBoundaries(unittest.TestCase):
                 f'path = "{(ROOT / "tests/downstream_windows/legacy.rs").as_posix()}"\n'
                 '[dependencies]\nwatcher = { path = "watcher", optional = true }\n'
                 f'silvan = {{ path = "{silvan}" }}\n', encoding="utf-8")
-            (app / "lib.rs").write_text(handler, encoding="utf-8")
+            (app / "lib.rs").write_text(handler + "\npub mod runtime {\n" + runtime + "\n}", encoding="utf-8")
             shutil.copyfile(ROOT / "Cargo.lock", app / "Cargo.lock")
             env = {**os.environ, "CARGO_TARGET_DIR": str(target)}
             for flags in ([], ["--features", "silvan/hot-reload"], ["--features", "watcher"]):

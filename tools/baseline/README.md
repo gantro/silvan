@@ -30,6 +30,45 @@ Use `python tools/baseline/api.py --output target/candidate-api.json` to record
 the new 21-profile matrix, including the graphics namespace. Comparing the
 new surface directly to the original snapshot intentionally reports differences.
 
+## Runtime windows
+
+On the 0.5 branch run the two native workloads separately on a visible desktop.
+
+```sh
+python tools/baseline/replay.py --desktop
+python tools/baseline/runtime.py --output benchmarks/results/v0.5.0-runtime-windows.json
+```
+
+The first command replays the frozen client with two preconfigured windows.
+The [live driver](runtime.py) builds the editor with default features plus
+`devtools` and `hot-reload`. It starts a new process per order. The first
+two runs exercise the existing editor and preview, stylesheet edits and
+successful shared device recreation. The [runtime runs](../../examples/editor_preview/runtime.rs)
+start an editor and an idle peer. After both present, use **File → New draft**
+once, then repeat the same command programmatically for 100 cycles in total
+per order. In the owner-first run the surviving child opens the next document.
+
+Each cycle compares the settled counts of documents, native windows, rendering
+surfaces, accessibility adapters, captures, picker requests and stylesheet
+subscriptions. Probes check listener and canvas binding release, pointer
+cancellation and messages queued before and after retirement. Counts exclude
+the group font registry, registered contour producer and device caches shared
+by surviving windows. The [GPU cache budgets](../../crates/silvan-wgpu/src/glyphs.rs)
+are 4 MiB for raster pages and 8 MiB for Slug geometry per device. The test
+measures live objects. Driver memory usage is outside its scope.
+
+For the idle check, allow 350 ms to settle before opening the first draft.
+Present four extra child refreshes, wait 250 ms and check the peer's frame
+count again after every retirement. Then edit the shared stylesheet and
+verify the surviving editor receives the change. Keep the windows unobscured
+and avoid other interaction during the run.
+
+The editor writes to a temporary directory with deterministic picker results.
+A final process requests device recreation after presenting once and fails
+the texture factory on its second invocation. The [Windows observations](../../benchmarks/results/v0.5.0-runtime-windows.json)
+include both close orders and the fatal error path. No physical GPU fault
+or system picker interaction is required.
+
 ## Repeat the checks on the baseline checkout
 
 Run from the repository root with Python 3.11 or newer and the Rust 1.100.1 toolchain

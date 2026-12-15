@@ -40,7 +40,7 @@ mod app;
 mod keys;
 pub use app::App;
 #[cfg(feature = "desktop")]
-pub use app::Windows;
+pub use app::{WindowOpener, Windows};
 pub use keys::validate_keys;
 pub use silvan_core::{DispatchOutcome, EventName, ListenerId, ListenerPhase, Redraw};
 pub use silvan_schema::error::{
@@ -50,7 +50,7 @@ pub use silvan_schema::error::{
 #[cfg(feature = "devtools")]
 pub use silvan_schema::profile::Counter;
 #[cfg(all(feature = "devtools", feature = "desktop"))]
-pub use silvan_winit::Presentation;
+pub use silvan_winit::{Presentation, WindowResources};
 #[cfg(feature = "hot-reload")]
 mod hot_reload;
 #[cfg(feature = "hot-reload")]
@@ -356,9 +356,9 @@ pub use silvan_wgpu::GlyphCacheStats;
 pub use silvan_wgpu::{FrameProfile, InstanceUpload, OffscreenRenderer, ReadbackProfile};
 #[cfg(feature = "desktop")]
 pub use silvan_winit::{
-    DesktopPointer, FileDialog, FileSelection, FrameLatency, InputWindowEvent, SceneEvent,
-    SendError, WindowAction, WindowHandle, event, run_input_window, run_input_window_with,
-    run_window, run_window_with_scale,
+    DesktopPointer, FileDialog, FileSelection, FrameLatency, InputWindowEvent, OpenRequest,
+    OpenResult, SceneEvent, SendError, WindowAction, WindowHandle, event, run_input_window,
+    run_input_window_with, run_window, run_window_with_scale,
 };
 #[cfg(all(feature = "canvas", feature = "desktop"))]
 pub use silvan_winit::{run_input_window_with_textures, run_window_with_textures};

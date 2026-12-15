@@ -20,6 +20,10 @@ impl Draft {
         self.saved.get().as_ref().unwrap_or(&self.initial) != &self.text.get()
     }
 
+    pub fn report(&self, status: String) {
+        self.status.set(status);
+    }
+
     pub fn status_label(&self) -> String {
         if self.dirty() {
             format!("Unsaved · {}", self.status.get())

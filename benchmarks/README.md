@@ -14,6 +14,32 @@ python benchmarks/run.py --long-notes-only --output target/notes.json
 
 The runner records the machine and measurements as JSON. It checks structural and memory limits on all machines. Use `--reference` only on a matching reference system to apply the [timing and size thresholds](budgets.json). Driver and OS caches can stay warm between launches.
 
+## Runtime window lifetime
+
+Use the [editor replay](../examples/editor_preview/runtime.rs) on a visible desktop.
+Each invocation starts a fresh process. Keep the windows unobscured.
+
+```sh
+cargo run --locked -p silvan --example editor_preview --features devtools,hot-reload -- --runtime-smoke child-first
+cargo run --locked -p silvan --example editor_preview --features devtools,hot-reload -- --runtime-smoke owner-first
+cargo run --locked -p silvan --example editor_preview --features devtools,hot-reload -- --runtime-smoke recovery-failure
+```
+
+The [15 December 2026 runs](results/v0.5.0-runtime-windows.json) used Windows 11,
+Ryzen 5 5600X, GeForce RTX 4060, DX12 and 1.5× scale. Each order opened 100 drafts.
+The idle peer submitted zero frames after settling, including during four extra
+child refreshes. Every retirement restored two documents, two native windows,
+two render targets, two accessibility adapters and two stylesheet subscriptions.
+There were no outstanding captures or pickers. A stylesheet edit reached the
+survivor after the last retirement. Closing the group released all tracked objects.
+
+The counts cover live window resources. Surviving windows share the device,
+font registry and contour texture. Device caches can retain up to 4 MiB of
+raster pages and 8 MiB of Slug geometry. The replay leaves OS and driver caches
+in place. It uses real file writes with scripted picker responses. The final
+invocation fails a texture producer during device recreation and checks that
+the group returns the error and retires its handles.
+
 ## Dashboard replay
 
 Run the [dashboard](../examples/README.md#wind-farm-dashboard) directly for tab-separated metrics. The second command disables the desktop host and accessibility adapter.

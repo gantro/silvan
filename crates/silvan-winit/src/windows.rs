@@ -8,6 +8,9 @@ use silvan_core::{
 };
 use silvan_wgpu::{DisplayList, ExternalTextures, FrameStatus, RenderError, SurfaceRenderer, wgpu};
 use std::{
+    cell::{Cell, RefCell},
+    collections::VecDeque,
+    rc::{Rc, Weak},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -68,6 +71,7 @@ enum Command<M> {
     Message(M),
     Pick(FileDialog, Option<std::path::PathBuf>),
     Picked(FileSelection),
+    RequestClose,
     Close,
     Resize([u32; 2]),
     Theme(Option<ColorScheme>),
@@ -87,6 +91,7 @@ pub struct Presentation {
     pub physical_size: [u32; 2],
 }
 enum Event<M> {
+    Open,
     Command(u64, Command<M>),
     Lost(u64),
     TexturesChanged(Arc<AtomicBool>),
@@ -105,6 +110,7 @@ impl<M> From<accesskit_winit::Event> for Event<M> {
 /// A thread-safe address for one logical window. Closing the window retires its address.
 pub struct WindowHandle<M: Send + 'static> {
     key: u64,
+    group: Arc<()>,
     open: Arc<AtomicBool>,
     proxy: EventLoopProxy<Event<M>>,
     #[cfg(feature = "devtools")]
@@ -114,6 +120,7 @@ impl<M: Send + 'static> Clone for WindowHandle<M> {
     fn clone(&self) -> Self {
         Self {
             key: self.key,
+            group: self.group.clone(),
             open: self.open.clone(),
             proxy: self.proxy.clone(),
             #[cfg(feature = "devtools")]
@@ -165,9 +172,18 @@ impl<M: Send + 'static> WindowHandle<M> {
     ) -> Result<(), RequestError> {
         self.enqueue(Command::Pick(dialog, suggested))
     }
-    /// Close directly, including after a deferred native close request.
+    /// Queue the same close request as the native title bar. The application
+    /// can defer or reject it. Without an interceptor the window closes.
+    pub fn request_close(&self) -> Result<(), RequestError> {
+        self.enqueue(Command::RequestClose)
+    }
+    /// Queue an approved close, bypassing the close-request handler.
+    pub fn complete_close(&self) -> Result<(), RequestError> {
+        self.enqueue(Command::Close)
+    }
+    /// Compatibility shortcut for a direct, already approved close.
     pub fn close(&self) -> bool {
-        self.command(Command::Close)
+        self.complete_close().is_ok()
     }
     /// Request a native content size in logical pixels. The compositor decides the actual size.
     pub fn request_inner_size(&self, size: [u32; 2]) -> bool {
@@ -208,6 +224,135 @@ type Handler<'a, M> = Box<
         ) -> Result<WindowAction, Error>
         + 'a,
 >;
+/// A mounted document awaiting its own native window.
+pub struct WindowSpec<'a, M: Send + 'static> {
+    title: String,
+    size: [u32; 2],
+    view: InputView<'a>,
+    clear: Option<Color>,
+    handler: Handler<'a, M>,
+    latency: FrameLatency,
+    close_request: Option<Box<dyn FnMut() -> M + 'a>>,
+}
+impl<'a, M: Send + 'static> WindowSpec<'a, M> {
+    pub fn new(
+        title: String,
+        size: [u32; 2],
+        view: InputView<'a>,
+        clear: Option<Color>,
+        handler: impl FnMut(
+            InputWindowEvent<M>,
+            &mut InputView<'a>,
+            &WindowHandle<M>,
+        ) -> Result<WindowAction, Error>
+        + 'a,
+    ) -> Self {
+        Self {
+            title,
+            size,
+            view,
+            clear,
+            handler: Box::new(handler),
+            latency: FrameLatency::default(),
+            close_request: None,
+        }
+    }
+    pub fn frame_latency(mut self, latency: FrameLatency) -> Self {
+        self.latency = latency;
+        self
+    }
+    pub fn on_close_requested(mut self, message: impl FnMut() -> M + 'a) -> Self {
+        self.close_request = Some(Box::new(message));
+        self
+    }
+}
+
+/// The native window was opened, the request was cancelled (Ok(None)), or
+/// setup failed. Successful creation precedes the first presentation.
+pub type OpenResult<M> = Result<Option<WindowHandle<M>>, Error>;
+
+/// A UI-thread ticket. Dropping it leaves the request in the queue.
+pub struct OpenRequest(Weak<Cell<bool>>);
+impl OpenRequest {
+    /// Withdraw a request before construction starts. Only the first call wins.
+    pub fn cancel(&self) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|pending| pending.replace(false))
+    }
+}
+struct PendingOpen<'a, M: Send + 'static> {
+    owner: WindowHandle<M>,
+    pending: Rc<Cell<bool>>,
+    make: Box<dyn FnOnce() -> Result<WindowSpec<'a, M>, Error> + 'a>,
+    reply: Box<dyn FnOnce(OpenResult<M>) -> M + 'a>,
+}
+type Pending<'a, M> = RefCell<VecDeque<PendingOpen<'a, M>>>;
+
+/// Only a wakeup crosses the native proxy. Factories can capture borrowed
+/// styles and single-threaded signals without making worker handles !Send.
+pub struct WindowQueue<'a, M: Send + 'static> {
+    pending: Weak<Pending<'a, M>>,
+    group: Arc<()>,
+    #[cfg(feature = "devtools")]
+    resources: Rc<Cell<WindowResources>>,
+}
+impl<M: Send + 'static> Clone for WindowQueue<'_, M> {
+    fn clone(&self) -> Self {
+        Self {
+            pending: self.pending.clone(),
+            group: self.group.clone(),
+            #[cfg(feature = "devtools")]
+            resources: self.resources.clone(),
+        }
+    }
+}
+impl<'a, M: Send + 'static> WindowQueue<'a, M> {
+    pub fn request(
+        &self,
+        owner: &WindowHandle<M>,
+        make: impl FnOnce() -> Result<WindowSpec<'a, M>, Error> + 'a,
+        reply: impl FnOnce(OpenResult<M>) -> M + 'a,
+    ) -> Result<OpenRequest, RequestError> {
+        if !Arc::ptr_eq(&self.group, &owner.group) {
+            return Err(RequestError::ForeignWindow);
+        }
+        if !owner.is_open() {
+            return Err(RequestError::Closed);
+        }
+        let queue = self.pending.upgrade().ok_or(RequestError::LoopExited)?;
+        let pending = Rc::new(Cell::new(true));
+        queue.borrow_mut().push_back(PendingOpen {
+            owner: owner.clone(),
+            pending: pending.clone(),
+            make: Box::new(make),
+            reply: Box::new(reply),
+        });
+        if owner.proxy.send_event(Event::Open).is_err() {
+            let _abandoned = queue.borrow_mut().pop_back();
+            return Err(RequestError::LoopExited);
+        }
+        Ok(OpenRequest(Rc::downgrade(&pending)))
+    }
+    #[cfg(feature = "devtools")]
+    pub fn resources(&self) -> WindowResources {
+        self.resources.get()
+    }
+}
+
+/// Per-group live objects at an event boundary. Shared device caches and
+/// application-owned registrations are outside these counts.
+#[cfg(feature = "devtools")]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct WindowResources {
+    pub documents: usize,
+    pub native_windows: usize,
+    pub render_targets: usize,
+    pub accessibility_adapters: usize,
+    pub captures: usize,
+    pub pickers: usize,
+}
+
 type SceneHandler<'a> = Box<dyn FnMut(SceneEvent<'_>, f64) -> WindowAction + 'a>;
 enum Content<'a, M: Send + 'static> {
     Input(Box<DesktopInput<'a>>, Handler<'a, M>),
@@ -255,6 +400,13 @@ struct Pane<'a, M: Send + 'static> {
 impl<M: Send + 'static> Drop for Pane<'_, M> {
     fn drop(&mut self) {
         self.handle.open.store(false, Ordering::Release);
+        // Deliver cancellation while the target and its listeners still exist.
+        if !std::thread::panicking()
+            && let Content::Input(input, _) = &mut self.content
+            && input.view.captured().is_some()
+        {
+            let _ = input.view.handle(silvan_core::InputEvent::WindowBlur);
+        }
         if self.picking
             && let Some(window) = &self.native
         {
@@ -263,6 +415,14 @@ impl<M: Send + 'static> Drop for Pane<'_, M> {
     }
 }
 impl<M: Send + 'static> Pane<'_, M> {
+    fn request_close(&mut self) -> Result<bool, RenderError> {
+        let Some(request) = &mut self.close_request else {
+            return Ok(false);
+        };
+        let message = request();
+        let action = self.notify(InputWindowEvent::Message(message))?;
+        self.apply(action)
+    }
     fn notify(&mut self, event: InputWindowEvent<M>) -> Result<WindowAction, RenderError> {
         match &mut self.content {
             Content::Input(input, handler) => Ok(handler(event, &mut input.view, &self.handle)?),
@@ -387,7 +547,6 @@ impl<M: Send + 'static> Pane<'_, M> {
         }
         self.occluded = false;
         self.frames.invalidate();
-        window.set_visible(true);
         Ok(true)
     }
     fn theme(
@@ -436,6 +595,13 @@ impl<'a, M: Send + 'static> InputWindows<'a, M> {
             events,
             app: Desktop {
                 desktop_theme: None,
+                group: Arc::new(()),
+                next_key: 0,
+                pending: Default::default(),
+                resumed: false,
+                deferred_opens: 0,
+                #[cfg(feature = "devtools")]
+                resources: Default::default(),
                 panes: vec![],
                 textures: Default::default(),
                 generation: 0,
@@ -443,13 +609,22 @@ impl<'a, M: Send + 'static> InputWindows<'a, M> {
             },
         })
     }
+    pub fn queue(&self) -> WindowQueue<'a, M> {
+        WindowQueue {
+            pending: Rc::downgrade(&self.app.pending),
+            group: self.app.group.clone(),
+            #[cfg(feature = "devtools")]
+            resources: self.app.resources.clone(),
+        }
+    }
     pub fn set_external_textures(&mut self, textures: ExternalTextures) {
         self.app.textures = textures
     }
     fn pane(&mut self, handle: &WindowHandle<M>) -> Result<&mut Pane<'a, M>, RequestError> {
         self.app
             .panes
-            .get_mut(handle.key as usize)
+            .iter_mut()
+            .find(|pane| pane.handle.key == handle.key)
             .filter(|pane| Arc::ptr_eq(&pane.handle.open, &handle.open))
             .ok_or(RequestError::ForeignWindow)
     }
@@ -485,14 +660,10 @@ impl<'a, M: Send + 'static> InputWindows<'a, M> {
         ) -> Result<WindowAction, Error>
         + 'a,
     ) -> WindowHandle<M> {
-        let input = DesktopInput::new(view, clear);
-        let scene = input.scene();
-        self.insert(
-            title,
-            size,
-            scene,
-            Content::Input(Box::new(input), Box::new(handler)),
-        )
+        self.add_document(WindowSpec::new(title.into(), size, view, clear, handler))
+    }
+    pub fn add_document(&mut self, spec: WindowSpec<'a, M>) -> WindowHandle<M> {
+        self.app.add_document(self.events.create_proxy(), spec)
     }
     pub(crate) fn add_scene(
         &mut self,
@@ -501,41 +672,13 @@ impl<'a, M: Send + 'static> InputWindows<'a, M> {
         scene: DisplayList,
         update: impl FnMut(SceneEvent<'_>, f64) -> WindowAction + 'a,
     ) {
-        self.insert(title, size, scene, Content::Scene(Box::new(update)));
-    }
-    fn insert(
-        &mut self,
-        title: &str,
-        size: [u32; 2],
-        scene: DisplayList,
-        content: Content<'a, M>,
-    ) -> WindowHandle<M> {
-        // All logical addresses are allocated before run(). Native IDs may change on resume.
-        let handle = WindowHandle {
-            key: self.app.panes.len() as u64,
-            open: Arc::new(AtomicBool::new(true)),
-            proxy: self.events.create_proxy(),
-            #[cfg(feature = "devtools")]
-            presentation: Default::default(),
-        };
-        self.app.panes.push(Pane {
-            handle: handle.clone(),
-            title: title.into(),
+        self.app.insert(
+            self.events.create_proxy(),
+            title,
             size,
             scene,
-            content,
-            surface: None,
-            native: None,
-            frames: Default::default(),
-            frame_latency: Default::default(),
-            occluded: false,
-            picking: false,
-            close_request: None,
-            update: SceneUpdate::Clean,
-            #[cfg(feature = "accessibility")]
-            adapter: None,
-        });
-        handle
+            Content::Scene(Box::new(update)),
+        );
     }
     pub fn run(mut self) -> Result<(), Error> {
         if self.app.panes.is_empty() {
@@ -568,20 +711,182 @@ impl<'a, M: Send + 'static> InputWindows<'a, M> {
             }
         });
         self.app.textures.set_waker(&wake);
-        self.events
-            .run_app(&mut self.app)
-            .map_err(|e| Error::Fatal(Box::new(e)))?;
+        let result = self.events.run_app(&mut self.app);
+        // The OS can terminate the loop with live panes, including on a
+        // failed device rebuild. Retire every handle before returning.
+        self.app.panes.clear();
+        #[cfg(feature = "devtools")]
+        self.app.observe_resources();
+        result.map_err(|e| Error::Fatal(Box::new(e)))?;
         self.app.error.map_or(Ok(()), |e| Err(Error::Fatal(e)))
     }
 }
 struct Desktop<'a, M: Send + 'static> {
     desktop_theme: Option<ColorScheme>,
+    group: Arc<()>,
+    next_key: u64,
+    pending: Rc<Pending<'a, M>>,
+    resumed: bool,
+    deferred_opens: usize,
+    #[cfg(feature = "devtools")]
+    resources: Rc<Cell<WindowResources>>,
     panes: Vec<Pane<'a, M>>,
     textures: ExternalTextures,
     generation: u64,
     error: Option<RenderError>,
 }
-impl<M: Send + 'static> Desktop<'_, M> {
+impl<'a, M: Send + 'static> Desktop<'a, M> {
+    fn add_document(
+        &mut self,
+        proxy: EventLoopProxy<Event<M>>,
+        spec: WindowSpec<'a, M>,
+    ) -> WindowHandle<M> {
+        let input = DesktopInput::new(spec.view, spec.clear);
+        let scene = input.scene();
+        let handle = self.insert(
+            proxy,
+            &spec.title,
+            spec.size,
+            scene,
+            Content::Input(Box::new(input), spec.handler),
+        );
+        let pane = self.panes.last_mut().unwrap();
+        pane.frame_latency = spec.latency;
+        pane.close_request = spec.close_request;
+        handle
+    }
+    fn insert(
+        &mut self,
+        proxy: EventLoopProxy<Event<M>>,
+        title: &str,
+        size: [u32; 2],
+        scene: DisplayList,
+        content: Content<'a, M>,
+    ) -> WindowHandle<M> {
+        // Logical addresses never alias, even when a removal shifts vector indices.
+        let key = self.next_key;
+        self.next_key = key
+            .checked_add(1)
+            .expect("logical window addresses exhausted");
+        let handle = WindowHandle {
+            key,
+            group: self.group.clone(),
+            open: Arc::new(AtomicBool::new(true)),
+            proxy,
+            #[cfg(feature = "devtools")]
+            presentation: Default::default(),
+        };
+        self.panes.push(Pane {
+            handle: handle.clone(),
+            title: title.into(),
+            size,
+            scene,
+            content,
+            surface: None,
+            native: None,
+            frames: Default::default(),
+            frame_latency: Default::default(),
+            occluded: false,
+            picking: false,
+            close_request: None,
+            update: SceneUpdate::Clean,
+            #[cfg(feature = "accessibility")]
+            adapter: None,
+        });
+        handle
+    }
+
+    // Factory, mount, native creation and reply all run at an event boundary.
+    // The owner can be gone by then. Never create an orphan document.
+    fn open_next(&mut self, events: &ActiveEventLoop) {
+        if !self.resumed || self.error.is_some() || events.exiting() {
+            return;
+        }
+        let request = self.pending.borrow_mut().pop_front();
+        let Some(PendingOpen {
+            owner,
+            pending,
+            make,
+            reply,
+        }) = request
+        else {
+            return;
+        };
+        let proceed = pending.replace(false);
+        let Some(i) = self.panes.iter().position(|p| p.handle.key == owner.key) else {
+            return;
+        };
+        let result = if proceed {
+            make().and_then(|spec| self.open_document(events, owner.proxy.clone(), spec))
+        } else {
+            Ok(None)
+        };
+        let pane = &mut self.panes[i];
+        let action = pane
+            .flush_input()
+            .and_then(|()| pane.notify(InputWindowEvent::Message(reply(result))))
+            .and_then(|action| pane.apply(action));
+        self.finish(events, i, action);
+    }
+
+    fn open_document(
+        &mut self,
+        events: &ActiveEventLoop,
+        proxy: EventLoopProxy<Event<M>>,
+        spec: WindowSpec<'a, M>,
+    ) -> OpenResult<M> {
+        let i = self.panes.len();
+        let handle = self.add_document(proxy, spec);
+        let setup = (|| -> Result<bool, RenderError> {
+            let pane = &mut self.panes[i];
+            if !pane.open(events, self.desktop_theme)? || !pane.report_rejections()? {
+                return Ok(false);
+            }
+            if pane.update == SceneUpdate::Repaint
+                && let Content::Input(input, _) = &pane.content
+            {
+                pane.scene = input.scene();
+            }
+            let mut surface = self.surface(i, events).map_err(Error::Render)?;
+            let pane = &mut self.panes[i];
+            surface.gpu.set_frame_latency(pane.frame_latency);
+            pane.surface = Some(surface);
+            pane.native.as_ref().unwrap().set_visible(true);
+            pane.update = SceneUpdate::Clean;
+            Ok(true)
+        })();
+        if matches!(setup, Ok(true)) {
+            return Ok(Some(handle));
+        }
+        // Retire the address and all partial state before delivering a failure.
+        self.panes.pop();
+        match setup {
+            Ok(_) => Ok(None),
+            Err(e) => Err(match e.downcast::<Error>() {
+                Ok(err) => *err,
+                Err(source) => SetupError::Host(source).into(),
+            }),
+        }
+    }
+
+    #[cfg(feature = "devtools")]
+    fn observe_resources(&self) {
+        let mut stats = WindowResources::default();
+        for p in &self.panes {
+            stats.native_windows += usize::from(p.native.is_some());
+            stats.render_targets += usize::from(p.surface.is_some());
+            stats.pickers += usize::from(p.picking);
+            #[cfg(feature = "accessibility")]
+            {
+                stats.accessibility_adapters += usize::from(p.adapter.is_some());
+            }
+            if let Content::Input(input, _) = &p.content {
+                stats.documents += 1;
+                stats.captures += usize::from(input.view.captured().is_some());
+            }
+        }
+        self.resources.set(stats);
+    }
     fn native_index(&self, id: WindowId) -> Option<usize> {
         self.panes
             .iter()
@@ -597,10 +902,14 @@ impl<M: Send + 'static> Desktop<'_, M> {
             Ok(true) => self.panes[i].report_rejections(),
             other => other,
         };
+        #[cfg(feature = "devtools")]
+        self.observe_resources();
         match result {
             Ok(true) => return true,
             Ok(false) => {
                 self.panes.remove(i);
+                #[cfg(feature = "devtools")]
+                self.observe_resources();
                 if self.panes.is_empty() {
                     events.exit();
                 }
@@ -818,12 +1127,8 @@ impl<M: Send + 'static> Desktop<'_, M> {
             p.flush_input()?;
         }
         let w = p.native.as_ref().unwrap();
-        if matches!(event, WindowEvent::CloseRequested)
-            && let Some(request) = &mut p.close_request
-        {
-            let message = request();
-            let action = p.notify(InputWindowEvent::Message(message))?;
-            return p.apply(action);
+        if matches!(event, WindowEvent::CloseRequested) && matches!(p.content, Content::Input(..)) {
+            return p.request_close();
         }
         let action = match &mut p.content {
             Content::Input(_, _) if let Some(file) = FileSelection::from_window_event(event) => {
@@ -905,6 +1210,7 @@ impl<M: Send + 'static> Desktop<'_, M> {
                 let action = p.notify(InputWindowEvent::Message(m))?;
                 p.apply(action)
             }
+            Command::RequestClose => p.request_close(),
             Command::Close => Ok(false),
             Command::Resize(size) => {
                 p.size = size;
@@ -960,16 +1266,27 @@ impl<M: Send + 'static> Desktop<'_, M> {
 }
 impl<M: Send + 'static> ApplicationHandler<Event<M>> for Desktop<'_, M> {
     fn resumed(&mut self, e: &ActiveEventLoop) {
+        self.resumed = true;
         let theme = self.desktop_theme;
         self.each_pane(e, |p| {
             if p.native.is_none() {
-                p.open(e, theme)
+                let keep = p.open(e, theme)?;
+                if keep {
+                    p.native.as_ref().unwrap().set_visible(true);
+                }
+                Ok(keep)
             } else {
                 Ok(true)
             }
         });
+        // Wakeups can arrive during suspension, when creating a native
+        // window is invalid. Resume the original queue in order.
+        for _ in 0..std::mem::take(&mut self.deferred_opens) {
+            self.open_next(e);
+        }
     }
     fn suspended(&mut self, events: &ActiveEventLoop) {
+        self.resumed = false;
         for p in &mut self.panes {
             if let Err(error) = p.flush_input() {
                 self.error = Some(error);
@@ -995,6 +1312,8 @@ impl<M: Send + 'static> ApplicationHandler<Event<M>> for Desktop<'_, M> {
     }
     fn user_event(&mut self, e: &ActiveEventLoop, event: Event<M>) {
         match event {
+            Event::Open if !self.resumed => self.deferred_opens += 1,
+            Event::Open => self.open_next(e),
             Event::Lost(g) => self.recover(g),
             Event::TexturesChanged(queued) => {
                 queued.store(false, Ordering::Release);

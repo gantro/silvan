@@ -232,13 +232,13 @@ The popup is positioned in logical pixels at the visible opener. It can open abo
 
 ### Deferring a window close
 
-By default a native close request closes that window immediately. To decide in the application, register a message factory after opening the window and before running the event loop.
+The title bar and `handle.request_close()?` take the same path. By default either closes that window immediately. For [runtime documents](v0.5.0.md#runtime-windows), use `windows.opener().with_close_handler(|| Message::CloseRequested)`. For a preconfigured window, register the handler before running the event loop.
 
 ```rust
 windows.on_close_requested(&editor, || Message::CloseRequested)?;
 ```
 
-Handle `InputWindowEvent::Message(Message::CloseRequested)` on the UI thread. Return `WindowAction::Close` to accept, `Keep` to cancel or `Refresh` after opening a confirmation dialog. While the window stays open, further requests can arrive. Reuse the active confirmation. A later handler can return `Close`, or a worker can call `handle.close()` to close directly. Other windows retain their own behavior. See the [editor and preview](../examples/editor_preview/main.rs).
+Handle `InputWindowEvent::Message(Message::CloseRequested)` on the UI thread. Return `WindowAction::Close` to accept, `Keep` to cancel or `Refresh` after opening a confirmation dialog. While the window stays open, further requests can arrive. Reuse the active confirmation. After approval, return `Close` or queue `handle.complete_close()?`. The existing boolean `handle.close()` shortcut also bypasses the handler. Each picker belongs to its window. A second request there produces `FileRejected` with `PickerBusy`. Retiring the owner discards late picker replies. Other windows retain their own behavior. See the [editor and preview](../examples/editor_preview/main.rs).
 
 ### Recovering from a failed save
 

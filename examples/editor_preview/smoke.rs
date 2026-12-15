@@ -47,13 +47,13 @@ pub fn notify(tx: &Option<Sender<Notice>>, notice: Notice) {
     }
 }
 
-fn node(view: &InputView<'_>, name: &str) -> Result<NodeId, String> {
+pub(super) fn node(view: &InputView<'_>, name: &str) -> Result<NodeId, String> {
     view.document
         .find_id(view.root, name)
         .ok_or_else(|| format!("missing {name}"))
 }
 
-fn click(view: &mut InputView<'_>, name: &str) -> Result<(), String> {
+pub(super) fn click(view: &mut InputView<'_>, name: &str) -> Result<(), String> {
     let r = view
         .layout
         .bounds(node(view, name)?)

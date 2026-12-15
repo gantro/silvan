@@ -1,6 +1,8 @@
 mod files;
 #[path = "../multilingual/passage.rs"]
 mod passage;
+#[cfg(all(feature = "devtools", feature = "hot-reload"))]
+mod runtime;
 mod smoke;
 #[path = "../canvas_gallery/texture.rs"]
 mod texture;
@@ -14,6 +16,10 @@ use smoke::{Check, Notice, Role};
 use std::{cell::Cell, rc::Rc, sync::mpsc::Sender};
 
 enum Message {
+    NewDraft,
+    Created(silvan::OpenResult<Message>),
+    #[cfg(all(feature = "devtools", feature = "hot-reload"))]
+    Trace(runtime::Step),
     CloseRequested,
     Decision(files::Choice),
     FileCommand(FileDialog),
@@ -34,7 +40,7 @@ fn editor(preview: WindowHandle<Message>, note: &files::Note) -> View {
     let current = draft.clone();
     let status = note.draft.clone();
     let edited = draft.clone();
-    let mut number = 0;
+    static REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     html_file!(
         "editor.html",
         initial = move || initial.get(),
@@ -43,8 +49,7 @@ fn editor(preview: WindowHandle<Message>, note: &files::Note) -> View {
         file_status = move || status.status_label(),
         edit = move |event| edited.set(event.value().unwrap_or_default().into()),
         publish = move |_| {
-            number += 1;
-            let number = number;
+            let number = REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let text = draft.get().to_string();
             let preview = preview.clone();
             std::thread::spawn(move || {
@@ -117,7 +122,9 @@ fn window_event(
         }
         InputWindowEvent::File(_) => {}
         InputWindowEvent::Message(
-            Message::FileCommand(_)
+            Message::NewDraft
+            | Message::Created(_)
+            | Message::FileCommand(_)
             | Message::FileFinished(_)
             | Message::CloseRequested
             | Message::Decision(_),
@@ -138,12 +145,174 @@ fn window_event(
     Ok(WindowAction::Keep)
 }
 
+struct Editor {
+    note: files::Note,
+    preview: WindowHandle<Message>,
+    opener: silvan::WindowOpener<'static, Message>,
+    print: Rc<Print>,
+    observer: Option<Sender<Notice>>,
+    save_probe: Option<smoke::SaveProbe>,
+    bound: bool,
+    #[cfg(all(feature = "devtools", feature = "hot-reload"))]
+    trace: Option<runtime::Trace>,
+}
+impl Editor {
+    fn root(&self) -> View {
+        editor(self.preview.clone(), &self.note)
+    }
+    fn open_child(&self, owner: &WindowHandle<Message>) -> silvan::Result<()> {
+        let mut child = Editor {
+            note: files::Note::new(""),
+            preview: self.preview.clone(),
+            opener: self.opener.clone(),
+            print: self.print.clone(),
+            observer: None,
+            save_probe: None,
+            bound: false,
+            #[cfg(all(feature = "devtools", feature = "hot-reload"))]
+            trace: self.trace.clone(),
+        };
+        let root = child.root();
+        self.opener.request_open(
+            owner,
+            |app| app.title("Silvan · New draft"),
+            || root,
+            move |event, view, handle| child.event(event, view, handle),
+            Message::Created,
+        )?;
+        Ok(())
+    }
+    fn event(
+        &mut self,
+        event: InputWindowEvent<Message>,
+        view: &mut InputView<'_>,
+        handle: &WindowHandle<Message>,
+    ) -> silvan::Result<WindowAction> {
+        #[cfg(all(feature = "devtools", feature = "hot-reload"))]
+        if let Some(trace) = &mut self.trace {
+            trace.observe(&event);
+        }
+        let task = match event {
+            #[cfg(all(feature = "devtools", feature = "hot-reload"))]
+            InputWindowEvent::Message(Message::Trace(step)) => {
+                return runtime::step(step, self, view, handle);
+            }
+            InputWindowEvent::Message(Message::NewDraft) => {
+                if view.modal().is_some() || self.note.pending.get().busy() {
+                    return Ok(WindowAction::Keep);
+                }
+                view.close_popup()?;
+                self.open_child(handle)?;
+                return Ok(WindowAction::Refresh);
+            }
+            InputWindowEvent::Message(Message::Created(result)) => {
+                if let Err(error) = result {
+                    self.note
+                        .draft
+                        .report(format!("Could not open a new draft — {error}"));
+                    return Ok(WindowAction::Refresh);
+                }
+                return Ok(WindowAction::Keep);
+            }
+            InputWindowEvent::Opened if !self.bound => {
+                let owner = handle.clone();
+                let new = view
+                    .document
+                    .find_id(view.root, "new")
+                    .ok_or("missing New draft command")?;
+                view.document.listen(new, "click", false, move |_| {
+                    owner.send(Message::NewDraft);
+                });
+                let owner = handle.clone();
+                files::bind_commands(view, move |command| {
+                    owner.send(Message::FileCommand(command));
+                });
+                let owner = handle.clone();
+                files::bind_confirmation(view, move |choice| {
+                    owner.send(Message::Decision(choice));
+                });
+                self.bound = true;
+                return window_event(
+                    event,
+                    Role::Editor,
+                    view,
+                    handle,
+                    &self.print,
+                    &self.observer,
+                );
+            }
+            InputWindowEvent::Message(Message::FileCommand(dialog)) if view.modal().is_none() => {
+                view.close_popup()?;
+                self.note.request(dialog)
+            }
+            InputWindowEvent::Message(Message::FileCommand(_)) => None,
+            InputWindowEvent::Message(Message::CloseRequested) => self.note.close(),
+            InputWindowEvent::Message(Message::Decision(choice)) => {
+                if view.modal() != view.document.find_id(view.root, "unsaved") {
+                    return Ok(WindowAction::Keep);
+                }
+                view.close_modal()?;
+                self.note.resolve(choice)
+            }
+            InputWindowEvent::FileRejected { dialog, reason } => {
+                eprintln!("Could not start {dialog:?}: {reason}");
+                self.note
+                    .selected(silvan::FileSelection { dialog, path: None })
+            }
+            InputWindowEvent::File(mut selection) => {
+                if view.modal().is_some() {
+                    selection.path = None;
+                }
+                self.note.selected(selection)
+            }
+            InputWindowEvent::Message(Message::FileFinished(result)) => self.note.finish(result),
+            _ => {
+                return window_event(
+                    event,
+                    Role::Editor,
+                    view,
+                    handle,
+                    &self.print,
+                    &self.observer,
+                );
+            }
+        };
+        let Some(mut task) = task else {
+            return Ok(WindowAction::Keep);
+        };
+        if let Some(probe) = &mut self.save_probe {
+            task = probe.observe(task, &mut self.note, view, &self.observer)?;
+        }
+        task.update_view(view)?;
+        match task {
+            files::FileTask::Close => return Ok(WindowAction::Close),
+            files::FileTask::Pick(dialog, suggested) => {
+                handle.pick_file(dialog, suggested);
+            }
+            files::FileTask::Work(job) => {
+                let owner = handle.clone();
+                std::thread::spawn(move || {
+                    owner.send(Message::FileFinished(job.run()));
+                });
+            }
+            _ => {}
+        }
+        Ok(WindowAction::Refresh)
+    }
+}
+
 fn main() -> silvan::Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let app = App::new()
         .size(420, 530)
         .font_registry(passage::fonts()?)
         .icon("leaf", svg_file!("../../assets/leaf.svg"));
+    #[cfg(all(feature = "devtools", feature = "hot-reload"))]
+    if let [flag, order] = args.as_slice()
+        && flag == "--runtime-smoke"
+    {
+        return runtime::run(app.stylesheet(css_file!("workspace.css")), order);
+    }
     let usage = "usage: editor_preview [--smoke editor-first|preview-first | --watch FILE (requires hot-reload)]";
     let (app, first) = match args.as_slice() {
         [] => (app.stylesheet(css_file!("workspace.css")), None),
@@ -208,11 +377,20 @@ fn main() -> silvan::Result<()> {
             )
         },
     )?;
-    let target = preview.clone();
-    let mut note = files::Note::new(passage::TEXT);
-    let editor_view = editor(target, &note);
-    let mut bound = false;
-    let mut save_probe = first.map(|_| smoke::SaveProbe::new()).transpose()?;
+    let mut document = Editor {
+        note: files::Note::new(passage::TEXT),
+        preview: preview.clone(),
+        print,
+        observer,
+        opener: windows
+            .opener()
+            .with_close_handler(|| Message::CloseRequested),
+        bound: false,
+        save_probe: first.map(|_| smoke::SaveProbe::new()).transpose()?,
+        #[cfg(all(feature = "devtools", feature = "hot-reload"))]
+        trace: None,
+    };
+    let editor_view = document.root();
     let editor = windows.open(
         |app| {
             let app = app.title("Silvan · Field notes");
@@ -223,70 +401,7 @@ fn main() -> silvan::Result<()> {
             app
         },
         || editor_view,
-        move |event, view, handle| {
-            let task = match event {
-                InputWindowEvent::Opened if !bound => {
-                    let owner = handle.clone();
-                    files::bind_commands(view, move |command| {
-                        owner.send(Message::FileCommand(command));
-                    });
-                    let owner = handle.clone();
-                    files::bind_confirmation(view, move |choice| {
-                        owner.send(Message::Decision(choice));
-                    });
-                    bound = true;
-                    return window_event(event, Role::Editor, view, handle, &print, &observer);
-                }
-                InputWindowEvent::Message(Message::FileCommand(dialog))
-                    if view.modal().is_none() =>
-                {
-                    view.close_popup()?;
-                    note.request(dialog)
-                }
-                InputWindowEvent::Message(Message::FileCommand(_)) => None,
-                InputWindowEvent::Message(Message::CloseRequested) => note.close(),
-                InputWindowEvent::Message(Message::Decision(choice)) => {
-                    if view.modal() != view.document.find_id(view.root, "unsaved") {
-                        return Ok(WindowAction::Keep);
-                    }
-                    view.close_modal()?;
-                    note.resolve(choice)
-                }
-                InputWindowEvent::FileRejected { dialog, reason } => {
-                    eprintln!("Could not start {dialog:?}: {reason}");
-                    note.selected(silvan::FileSelection { dialog, path: None })
-                }
-                InputWindowEvent::File(mut selection) => {
-                    if view.modal().is_some() {
-                        selection.path = None;
-                    }
-                    note.selected(selection)
-                }
-                InputWindowEvent::Message(Message::FileFinished(result)) => note.finish(result),
-                _ => return window_event(event, Role::Editor, view, handle, &print, &observer),
-            };
-            let Some(mut task) = task else {
-                return Ok(WindowAction::Keep);
-            };
-            if let Some(probe) = &mut save_probe {
-                task = probe.observe(task, &mut note, view, &observer)?;
-            }
-            task.update_view(view)?;
-            match task {
-                files::FileTask::Close => return Ok(WindowAction::Close),
-                files::FileTask::Pick(dialog, suggested) => {
-                    handle.pick_file(dialog, suggested);
-                }
-                files::FileTask::Work(job) => {
-                    let owner = handle.clone();
-                    std::thread::spawn(move || {
-                        owner.send(Message::FileFinished(job.run()));
-                    });
-                }
-                _ => {}
-            }
-            Ok(WindowAction::Refresh)
-        },
+        move |event, view, handle| document.event(event, view, handle),
     )?;
     windows.on_close_requested(&editor, || Message::CloseRequested)?;
     if let Some(first) = first {
