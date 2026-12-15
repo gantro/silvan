@@ -85,10 +85,11 @@ Invoke-UiaExample "$Examples/editor_preview.exe" {
     param($demo)
     $window = Start-Walkthrough $demo 'Field notes' 'File'
     Assert-FocusAfter '{TAB}' 'File'
-    Assert-FocusAfter '{ENTER}' 'Open'
+    Assert-FocusAfter '{ENTER}' 'New draft'
+    Assert-FocusAfter '{DOWN}' 'Open'
     Assert-FocusAfter '{DOWN}' 'Save'
     Assert-FocusAfter '{DOWN}' 'Save As'
-    Assert-FocusAfter '{HOME}' 'Open'
+    Assert-FocusAfter '{HOME}' 'New draft'
     Assert-FocusAfter '{ESC}' 'File'
     Assert-FocusAfter '{TAB}' 'Draft'
     Send-Shortcut 'x'

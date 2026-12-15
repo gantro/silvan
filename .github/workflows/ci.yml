@@ -82,7 +82,7 @@ jobs:
           python tests/test_compiled_assets.py --pixels --present --target i686-pc-windows-msvc
       - name: Install Mesa Vulkan and EGL drivers for Xvfb
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri xvfb xauth libxkbcommon-x11-0 openbox
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri xvfb xauth libxkbcommon-x11-0 openbox x11-utils
       - name: Verify headless text provider combinations
         run: |
           cargo test --locked -p silvan --no-default-features --features headless --test text_modes
@@ -144,8 +144,15 @@ jobs:
       - name: Verify runtime windows on Linux Vulkan
         if: runner.os == 'Linux'
         run: |
-          xvfb-run -a sh -ec '
-            openbox --sm-disable >"$RUNNER_TEMP/runtime-wm.log" 2>&1 &
+          # Keep the instrumented peer away from the initial X pointer.
+          # Openbox resolves relative config paths after changing directory.
+          xvfb-run -a -s "-screen 0 1920x1080x24" sh -ec '
+            openbox --sm-disable --config-file "$GITHUB_WORKSPACE/.github/workflows/runtime-openbox.xml" >"$RUNNER_TEMP/runtime-wm.log" 2>&1 &
+            for attempt in $(seq 1 50); do
+              xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id" && break
+              sleep 0.1
+            done
+            xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id" || { cat "$RUNNER_TEMP/runtime-wm.log"; exit 1; }
             exec python tools/baseline/runtime.py --output target/runtime-windows.json
           '
       - name: Verify retained editor edits and per-window frames

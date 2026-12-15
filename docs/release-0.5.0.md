@@ -55,7 +55,8 @@ The original canvas needed 32 draws. The dashboard recorded 64 warm frames,
 96 surface passes and zero restyles, new instance buffers or glyph and path uploads.
 Four stage medians rose by more than 5% in both optimization comparisons
 despite staying within budget. They were list encoder finalization, 0.5× Slug
-preparation, 2× raster preparation and 8× Slug GPU time. Two-window first
+preparation, 2× raster preparation and 8× Slug GPU time. Two more series of six pairs each on the release
+candidate did not reproduce any of those increases above 5%. Two-window first
 presentation was also slower than in 0.4.1. Most of that increase preceded
 the optimization work.
 
@@ -65,8 +66,8 @@ the optimization work.
 | --- | --- |
 | Windows 11, DX12 | The reference desktop covered two displays at 100% and 150%, idle windows, device recreation, editor close order, the inspector and Gantt. Windows Narrator read branch levels, collapse state, sibling positions and a width step. This covers a subset of controls. |
 | Linux X11 | WSLg with Mesa llvmpipe passed Vulkan and OpenGL surface, editor, viewport, Gantt and simulated recovery checks. This is software rendering. |
-| Linux Wayland | WSLg OpenGL passed those checks. A Vulkan editor-first close reproduced a display connection reset. A separate recovery trial lost the connection during setup. Use X11 or the tested OpenGL path on affected sessions. Native Linux GPU results are outstanding. |
-| macOS Metal | The hosted macOS job exercises the desktop path. Confirm physical adapter, reader and display behavior on a Mac before claiming hardware coverage. |
+| Linux Wayland | WSLg OpenGL passed those checks. A Vulkan editor-first close reproduced a display connection reset. A separate recovery trial lost the connection during setup. Both surface and close-order tests passed under labwc with both backends. Use X11 or the tested OpenGL path on affected WSLg sessions. The Xvfb runtime test requires a window manager to keep an idle peer away from the initial pointer. Native Linux GPU results are outstanding. |
+| macOS Metal | The hosted Apple Paravirtual device passed surface, inspector, Gantt and runtime recovery probes on Metal. Confirm physical adapter, reader and display behavior on a Mac before claiming hardware coverage. |
 | Keyboard and text composition | Automated tests cover keyboard focus, preedit, cancellation, commit and caret placement. Windows had only a US keyboard configured. Live IME candidate placement and composition across monitors remain unverified. |
 
 A renderer rebuild exercises the recovery path under controlled conditions.

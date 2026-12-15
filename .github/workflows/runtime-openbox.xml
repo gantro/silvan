@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <applications>
+    <!-- The idle peer must never be exposed by closing a draft, or receive
+         focus when the active editor retires. Keep it away from the Xvfb
+         pointer, which starts at the center of the screen. -->
+    <application title="Idle reading copy">
+      <position force="yes"><x>24</x><y>24</y></position>
+      <focus>no</focus>
+    </application>
+  </applications>
+</openbox_config>
