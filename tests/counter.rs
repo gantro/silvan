@@ -10,6 +10,41 @@ use std::{
     rc::Rc,
 };
 
+#[test]
+fn recycled_subscriptions_preserve_fifo_and_ignore_retired_queued_effects() {
+    let mut doc = Document::new();
+    let source = signal(0);
+    let branch = signal(true);
+    let calls = Rc::new(RefCell::new(vec![]));
+    let mount = |doc: &mut Document, id: usize| {
+        let (s, enabled, output) = (source.clone(), branch.clone(), calls.clone());
+        doc.mount(html! {<span>{move || {
+            output.borrow_mut().push(id);
+            if id == 1 && !enabled.get() { 0 } else { s.get() + s.get() }
+        }}</span>})
+    };
+    let ids = [0, 1, 2].map(|i| mount(&mut doc, i));
+    branch.set(false);
+    doc.flush();
+    branch.set(true);
+    doc.flush();
+    calls.borrow_mut().clear();
+    source.set(1);
+    source.set(2);
+    doc.flush();
+    assert_eq!(*calls.borrow(), [0, 2, 1]);
+    source.set(3);
+    assert!(doc.unmount(ids[2]));
+    let _new = mount(&mut doc, 3);
+    calls.borrow_mut().clear();
+    doc.flush();
+    assert_eq!(*calls.borrow(), [0, 1]);
+    calls.borrow_mut().clear();
+    source.set(4);
+    doc.flush();
+    assert_eq!(*calls.borrow(), [3, 0, 1]);
+}
+
 fn subtree(doc: &Document, root: NodeId) -> Vec<NodeId> {
     let mut result = vec![root];
     for &child in doc.node(root).unwrap().children() {

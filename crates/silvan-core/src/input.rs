@@ -3,6 +3,7 @@ use crate::{
     Document, EventData, Interaction, LayoutTree, Modifiers, MouseButton, NodeId, Pointer,
     PointerAction, PointerInput, PointerPhase, events::EventContext,
 };
+use silvan_schema::profile::Counter;
 use silvan_schema::{Color, DisplayList, PaintCommand, Rect, TextRenderMode};
 use silvan_text::editor::{Edit, Editor};
 use std::collections::HashMap;
@@ -104,6 +105,10 @@ pub struct InputView<'a> {
     popup: Option<NodeId>,
     highlight: Option<NodeId>,
     editors: HashMap<NodeId, Editor>,
+    controls: Vec<NodeId>,
+    membership: Option<(NodeId, u64)>,
+    #[cfg(feature = "devtools")]
+    force_full: bool,
     focus_value: Option<String>,
     restore_focus: Option<NodeId>,
     focused_tree: Option<NodeId>,
@@ -144,6 +149,10 @@ impl<'a> InputView<'a> {
             popup: None,
             highlight: None,
             editors: HashMap::new(),
+            controls: vec![],
+            membership: None,
+            #[cfg(feature = "devtools")]
+            force_full: false,
             focus_value: None,
             restore_focus: None,
             focused_tree: None,
@@ -465,9 +474,33 @@ impl<'a> InputView<'a> {
 
     /// Flush bindings, reconcile control state and rebuild the current scene geometry.
     pub fn refresh(&mut self) -> Result<(), String> {
+        self.refresh_input(true)
+    }
+
+    /// Compare retained updates with full cascade, projection and control discovery.
+    /// The logical document, input state and animation clock remain live.
+    #[cfg(feature = "devtools")]
+    pub fn force_full_refresh(&mut self, enabled: bool) {
+        self.force_full = enabled;
+    }
+
+    fn refresh_input(&mut self, drawing_only: bool) -> Result<(), String> {
+        Counter::InputRefreshNs.measure(self.root, || self.refresh_inner(drawing_only))
+    }
+
+    fn refresh_inner(&mut self, _drawing_only: bool) -> Result<(), String> {
         let mut checked_hover = false;
+        #[cfg(feature = "canvas")]
+        let mut first = true;
         loop {
             self.document.flush();
+            #[cfg(feature = "devtools")]
+            if self.force_full {
+                self.layout.invalidate_projection();
+                self.membership = None;
+                #[cfg(feature = "accessibility")]
+                self.semantics.reset_membership();
+            }
             let before = self.state;
             let restore = self.dialogs.last().and_then(|p| p.1);
             let old_modal = self.modal();
@@ -484,6 +517,63 @@ impl<'a> InputView<'a> {
                 active: self.state.active.or(self.space_down),
                 ..self.state
             };
+            #[cfg(feature = "canvas")]
+            if std::mem::take(&mut first)
+                && _drawing_only
+                && !self.reveal_caret
+                && self.popup.is_none()
+                && old_modal == self.modal()
+                && self.lists.is_empty()
+                && self.document.tables.is_empty()
+                && !self
+                    .document
+                    .trees
+                    .values()
+                    .any(crate::Tree::reveal_pending)
+            {
+                if self.layout.refresh_drawings(
+                    &self.document,
+                    self.root,
+                    self.viewport,
+                    interaction,
+                ) {
+                    return Ok(());
+                }
+                if let Some(id) = self.document.last_value_edit
+                    && self.editors.contains_key(&id)
+                    && self.tag(id) == Some("input")
+                    && !self.disabled(id)
+                    && self.layout.refresh_field(
+                        &self.document,
+                        id,
+                        self.root,
+                        self.viewport,
+                        interaction,
+                    )?
+                {
+                    self.sync_editor(id, self.widget(id));
+                    let r = self.layout.local_bounds(id).unwrap();
+                    let visual = self.editor_visual(id, r, false, self.layout.paint_color(id))?;
+                    self.layout.patch_field(id, &visual.commands);
+                    self.visuals.insert(id, visual);
+                    #[cfg(feature = "accessibility")]
+                    self.semantics.sync(
+                        &self.document,
+                        self.root,
+                        &[id],
+                        &self.editors,
+                        &self.visuals,
+                    );
+                    if self.layout.refresh_drawings(
+                        &self.document,
+                        self.root,
+                        self.viewport,
+                        interaction,
+                    ) {
+                        return Ok(());
+                    }
+                }
+            }
             let laid_out =
                 self.layout
                     .update(&self.document, self.root, self.viewport, interaction)?;
@@ -562,45 +652,31 @@ impl<'a> InputView<'a> {
                 self.highlight = None;
             }
         }
-        let mut previous = std::mem::take(&mut self.editors);
-        for id in self.document.subtree(self.root) {
+        let membership = (self.root, self.document.structure_revision);
+        if self.membership != Some(membership) {
+            self.controls = self
+                .document
+                .subtree(self.root)
+                .into_iter()
+                .filter(|&id| {
+                    matches!(
+                        self.tag(id),
+                        Some("input" | "textarea" | "select" | "button")
+                    )
+                })
+                .collect();
+            let controls: std::collections::HashSet<_> = self.controls.iter().copied().collect();
+            self.editors.retain(|id, _| controls.contains(id));
+            self.membership = Some(membership);
+        }
+        for index in 0..self.controls.len() {
+            let id = self.controls[index];
             let kind = self.widget(id);
-            if !matches!(kind, Widget::Text | Widget::Password | Widget::Multiline) {
-                continue;
+            if matches!(kind, Widget::Text | Widget::Password | Widget::Multiline) {
+                self.sync_editor(id, kind);
+            } else {
+                self.editors.remove(&id);
             }
-            let password = kind == Widget::Password;
-            // An editor edit already stored its normalized value. Skip copying
-            // and normalizing the entire document again on a matching refresh.
-            if let Some(e) = previous.get(&id)
-                && e.is_password() == password
-                && self.attr(id, "value") == Some(e.value())
-            {
-                self.editors.insert(id, previous.remove(&id).unwrap());
-                continue;
-            }
-            let value = self
-                .attr(id, "value")
-                .map(str::to_owned)
-                .unwrap_or_else(|| self.text_content(id));
-            let value = self.field_text(id, &value);
-            let previous = previous.remove(&id).filter(|e| e.value() == value);
-            let editor = match previous {
-                Some(e) if e.is_password() == password => e,
-                other => {
-                    // Carry only the selection across a change of protection.
-                    // Preedit and edit history belong to the old mode.
-                    let mut e = if password {
-                        Editor::password(value)
-                    } else {
-                        Editor::new(value)
-                    };
-                    if let Some(old) = other {
-                        e.select(old.anchor(), old.caret());
-                    }
-                    e
-                }
-            };
-            self.editors.insert(id, editor);
         }
         if self.clipboard.as_ref().is_some_and(|write| {
             self.document.node(write.source).is_none()
@@ -612,6 +688,41 @@ impl<'a> InputView<'a> {
             .retain(|id, _| self.editors.contains_key(id));
         self.refresh_visual_state()
     }
+    fn sync_editor(&mut self, id: NodeId, kind: Widget) {
+        Counter::EditorScans.at(id, 1);
+        let password = kind == Widget::Password;
+        // An editor edit already stored its normalized value. Skip copying
+        // and normalizing the entire document again on a matching refresh.
+        if let Some(e) = self.editors.get(&id)
+            && e.is_password() == password
+            && self.attr(id, "value") == Some(e.value())
+        {
+            return;
+        }
+        let value = self
+            .attr(id, "value")
+            .map(str::to_owned)
+            .unwrap_or_else(|| self.text_content(id));
+        let value = self.field_text(id, &value);
+        let previous = self.editors.remove(&id).filter(|e| e.value() == value);
+        let editor = match previous {
+            Some(e) if e.is_password() == password => e,
+            other => {
+                // Carry only the selection across a change of protection.
+                // Preedit and edit history belong to the old mode.
+                let mut e = if password {
+                    Editor::password(value)
+                } else {
+                    Editor::new(value)
+                };
+                if let Some(old) = other {
+                    e.select(old.anchor(), old.caret());
+                }
+                e
+            }
+        };
+        self.editors.insert(id, editor);
+    }
     fn refresh_visual_state(&mut self) -> Result<(), String> {
         self.rebuild_visuals()?;
         if std::mem::take(&mut self.reveal_caret)
@@ -622,8 +733,13 @@ impl<'a> InputView<'a> {
             self.rebuild_visuals()?;
         }
         #[cfg(feature = "accessibility")]
-        self.semantics
-            .sync(&self.document, self.root, &self.editors, &self.visuals);
+        self.semantics.sync(
+            &self.document,
+            self.root,
+            &self.controls,
+            &self.editors,
+            &self.visuals,
+        );
         Ok(())
     }
     /// Advance the retained scene and the geometry used for IME and AccessKit together.
@@ -648,7 +764,7 @@ impl<'a> InputView<'a> {
             .and_then(|root| self.active_cell(root, self.document.tables.get(&root)?.active()));
         let mut scene = self
             .layout
-            .paint_controls(clear, self.mode, |id, rect, out| {
+            .paint_controls(clear, self.mode, true, |id, rect, out| {
                 if active == Some(id) {
                     out.push(PaintCommand::FillRect(
                         Rect::new(rect.x, rect.y + rect.height - 2., rect.width, 2.),
@@ -1086,6 +1202,16 @@ impl<'a> InputView<'a> {
         modifiers: Modifiers,
     ) -> Result<bool, String> {
         self.modifiers = modifiers;
+        let drawing_only = matches!(
+            event,
+            InputEvent::Scroll { .. }
+                | InputEvent::Pointer {
+                    phase: PointerPhase::Move,
+                    ..
+                }
+        ) && self
+            .captured()
+            .is_none_or(|id| self.tag(id) == Some("canvas"));
         let editing = matches!(
             &event,
             InputEvent::Key { pressed: true, .. } | InputEvent::Commit(_) | InputEvent::Preedit(..)
@@ -1118,7 +1244,7 @@ impl<'a> InputView<'a> {
                         .any(|(_, rect, _)| contains(*rect, position))
                 {
                     self.scroll_options(select, delta[1].signum() as isize);
-                    self.rebuild_visuals()?;
+                    self.refresh_visual_state()?;
                     return Ok(true);
                 }
                 let Some(target) = self.hit(position) else {
@@ -1231,7 +1357,7 @@ impl<'a> InputView<'a> {
             }
         }
         self.reveal_caret |= editing;
-        self.refresh()?;
+        self.refresh_input(drawing_only)?;
         Ok(true)
     }
 }

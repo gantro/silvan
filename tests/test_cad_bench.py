@@ -10,6 +10,7 @@ sys.path.insert(0, str(ROOT / "benchmarks"))
 from cad import BUDGETS
 from collect import parse
 from validate import evaluate, exceeds, percentiles
+import update
 
 RESULTS = ROOT / "benchmarks/results/v0.6.0/9c0c4f1/windows-dx12"
 
@@ -123,6 +124,51 @@ class CadBench(unittest.TestCase):
         sample = "sample\tpan.0\t0\t0\t0\t[100,200,300,0,0,0,0,0]"
         with self.assertRaisesRegex(ValueError, "out of order"):
             parse(sample + "\n" + sample)
+
+
+class BoundedUpdates(unittest.TestCase):
+    def setUp(self):
+        evidence = RESULTS.parents[1] / "m1/windows-dx12/update.json"
+        self.raw = json.loads(evidence.read_text(encoding="utf-8"))
+        self.run = self.raw["runs"][0]
+
+    def test_report(self):
+        self.assertEqual(update.evaluate(self.raw), self.raw["summary"])
+
+    def test_excess_scans(self):
+        self.run["signals"]["10000.10000"]["work"][0] *= 2
+        with self.assertRaisesRegex(ValueError, "superlinear"):
+            update.evaluate(self.raw)
+
+    def test_retired_callbacks(self):
+        self.run["signals"]["1000.500"]["unmount"][3] += 1
+        with self.assertRaisesRegex(ValueError, "unmounted"):
+            update.evaluate(self.raw)
+
+    def test_damage(self):
+        for name in ("editors", "projected", "painted", "layouts", "semantic_visits",
+                     "shaped", "raster_bytes", "slug_bytes"):
+            with self.subTest(name=name):
+                slot = update.PAN.index(name)
+                self.run["pan"]["work"][slot] = 1
+                with self.assertRaisesRegex(ValueError, "unrelated pan"):
+                    update.evaluate(self.raw)
+                self.run["pan"]["work"][slot] = 0
+
+    def test_missing_reference(self):
+        self.run["pan"]["forced"] = self.run["pan"]["work"]
+        with self.assertRaisesRegex(ValueError, "full-refresh"):
+            update.evaluate(self.raw)
+
+    def test_mixed_damage(self):
+        self.run["pan"]["simultaneous_tree_work"] += 1
+        with self.assertRaisesRegex(ValueError, "simultaneous"):
+            update.evaluate(self.raw)
+
+    def test_missing_checkpoint(self):
+        self.run["replay"]["comparisons"] -= 1
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            update.evaluate(self.raw)
 
 
 if __name__ == "__main__":

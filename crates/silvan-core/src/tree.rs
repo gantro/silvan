@@ -311,6 +311,10 @@ impl Tree {
         self.0.selection.set(key);
         true
     }
+    #[cfg(feature = "canvas")]
+    pub(crate) fn reveal_pending(&self) -> bool {
+        self.0.reveal.get().is_some()
+    }
     pub(crate) fn take_reveal(&self) -> Option<u64> {
         self.0.reveal.take()
     }

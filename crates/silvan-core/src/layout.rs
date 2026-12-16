@@ -5,6 +5,8 @@ mod engine;
 pub(crate) mod geometry;
 mod inline;
 mod invalidation;
+#[cfg(feature = "canvas")]
+mod recording;
 mod scrolling;
 pub(crate) use scrolling::Bar;
 mod selection;
@@ -161,6 +163,10 @@ impl Leaf {
 pub struct LayoutTree<'a> {
     cascade: Cascade<'a>,
     style_inputs: Option<StyleInputs>,
+    text_revision: u64,
+    projection: Option<HashSet<NodeId>>,
+    #[cfg(feature = "canvas")]
+    recording: recording::Recording,
     fonts: Rc<RefCell<FontRegistry>>,
     reduced_motion: bool,
     system_theme: Option<ColorScheme>,
@@ -201,6 +207,10 @@ impl<'a> LayoutTree<'a> {
         Self {
             cascade,
             style_inputs: None,
+            text_revision: 0,
+            projection: None,
+            #[cfg(feature = "canvas")]
+            recording: Default::default(),
             fonts,
             reduced_motion: false,
             system_theme: None,
@@ -255,6 +265,18 @@ impl<'a> LayoutTree<'a> {
     pub fn set_live_stylesheet(&mut self, sheet: Arc<silvan_schema::css::Stylesheet>) {
         self.style_inputs = None;
         self.cascade.set_live_stylesheet(sheet)
+    }
+    #[cfg(feature = "devtools")]
+    pub(crate) fn invalidate_projection(&mut self) {
+        self.style_inputs = None;
+        for node in self.nodes.values() {
+            self.tree.mark_dirty(node.key).unwrap();
+            for &key in node.flows.iter().chain(&node.rows) {
+                self.tree.mark_dirty(key).unwrap();
+            }
+        }
+        #[cfg(feature = "canvas")]
+        self.recording.clear();
     }
     pub fn style(&self, id: NodeId) -> Option<&ComputedStyle> {
         Some(&self.nodes.get(&id)?.style)
@@ -478,6 +500,7 @@ impl<'a> LayoutTree<'a> {
         if doc.canvases.contains_key(&id) {
             return Err("replace a reactive canvas using Document::bind_canvas");
         }
+        self.recording.clear();
         self.drawings.insert(id, drawing);
         Ok(())
     }
@@ -622,18 +645,12 @@ impl<'a> LayoutTree<'a> {
             modal: self.modal,
             popup: self.popup,
         };
-        // A standalone canvas has no projected children or text. Its
-        // recording can change on every pan without changing its box.
+        // Layout-only clients can update a drawing without an InputView.
         #[cfg(feature = "canvas")]
-        if let Some(binding) = doc.canvases.get(&root)
-            && self.style_inputs.as_ref() == Some(&inputs)
-            && !self.timeline.active()
-        {
-            self.drawings.insert(root, binding.drawing.clone());
+        if self.refresh_drawings(doc, root, viewport, interaction) {
             return Ok(false);
         }
-        // Reuse the cascade for text and drawing edits. Always project the
-        // current paragraphs, reconcile scrollbars and advance transitions.
+        self.projection = None;
         let cacheable = self.update_styles(doc, &inputs)?;
         // A custom leaf can change its intrinsic size without a DOM edit.
         // Check measurement revisions even when the cascade was reused.
@@ -644,6 +661,7 @@ impl<'a> LayoutTree<'a> {
             let revision = element.revision();
             if !matches!(self.tree.get_node_context(node.key), Some(Leaf::Custom(_, old)) if *old == revision)
             {
+                self.projection = None;
                 self.tree
                     .set_node_context(
                         node.key,
@@ -660,7 +678,12 @@ impl<'a> LayoutTree<'a> {
         }
         #[cfg(any(feature = "animations", feature = "canvas"))]
         self.timeline.finish_update();
-        self.project(doc, root)?;
+        if self.text_revision != doc.text_revision {
+            self.projection = None;
+        }
+        Counter::ProjectionNs.measure(root, || self.project(doc, root))?;
+        self.projection = None;
+        self.text_revision = doc.text_revision;
         self.update_pinned_rows(doc);
         if cacheable {
             self.style_inputs = Some(inputs);
@@ -696,6 +719,8 @@ impl<'a> LayoutTree<'a> {
         }
         let dirty = self.layout_scrollbars(self.tree.dirty(self.canvas).unwrap());
         self.update_selection(doc, root);
+        #[cfg(feature = "canvas")]
+        self.recording.reset(doc, &inputs);
         Ok(dirty)
     }
 
@@ -792,8 +817,8 @@ impl<'a> LayoutTree<'a> {
             }
             node.inline.as_ref().map_or(&[][..], |(_, d)| d.as_slice())
         };
-        Counter::NodesVisited.add(1);
-        Counter::NodesRestyled.add(1);
+        Counter::NodesVisited.at(id, 1);
+        Counter::NodesRestyled.at(id, 1);
         let style = self.cascade.compute(
             doc,
             id,
@@ -1057,6 +1082,14 @@ impl<'a> LayoutTree<'a> {
         }
     }
     fn project(&mut self, doc: &Document, id: NodeId) -> Result<(), String> {
+        if self
+            .projection
+            .as_ref()
+            .is_some_and(|dirty| !dirty.contains(&id))
+        {
+            return Ok(());
+        }
+        Counter::ProjectedNodes.at(id, 1);
         self.project_children(doc, id)?;
         let node = &self.nodes[&id];
         if node.style.intrinsic_limits {
@@ -1265,6 +1298,8 @@ impl<'a> LayoutTree<'a> {
         self.order = stacking::Order::new(self, &self.placed);
     }
     fn position_boxes(&mut self) {
+        #[cfg(feature = "canvas")]
+        self.recording.clear();
         let mut placed = std::mem::take(&mut self.placed);
         placed.clear();
         if let Some(root) = self.root
@@ -1751,14 +1786,21 @@ impl<'a> LayoutTree<'a> {
         changed
     }
     pub fn display_list(&self, clear: Color, mode: TextRenderMode) -> DisplayList {
-        self.paint_controls(clear, mode, |_, _, _| {})
+        self.paint_controls(clear, mode, false, |_, _, _| {})
     }
     pub(crate) fn paint_controls(
         &self,
         clear: Color,
         mode: TextRenderMode,
+        _controls: bool,
         mut paint: impl FnMut(NodeId, Rect, &mut Vec<PaintCommand>),
     ) -> DisplayList {
+        #[cfg(feature = "canvas")]
+        let mut paths = recording::Paths::default();
+        #[cfg(feature = "canvas")]
+        if _controls && let Some(scene) = self.recording.scene(clear) {
+            return scene;
+        }
         let mut commands = vec![PaintCommand::PushClip(Rect::new(
             0.,
             0.,
@@ -1786,6 +1828,8 @@ impl<'a> LayoutTree<'a> {
                 }
                 stacking::Step::Close => {
                     let (start, group) = layers.pop().unwrap();
+                    #[cfg(feature = "canvas")]
+                    paths.wrap(start, &group);
                     wrap_group(start, group, &mut commands);
                     continue;
                 }
@@ -1821,6 +1865,7 @@ impl<'a> LayoutTree<'a> {
             let node = &self.nodes[&p.id];
             let rect = p.rect;
             let start = commands.len();
+            Counter::PaintedNodes.at(p.id, 1);
             self.paint_background(p, &mut commands);
             self.paint_shadows(p, true, &mut commands);
             self.paint_edges(p, &mut commands);
@@ -1872,6 +1917,7 @@ impl<'a> LayoutTree<'a> {
                         let area = content();
                         let transform = Self::canvas_transform(&node.style, area, *size);
                         commands.push(PaintCommand::PushClip(area));
+                        paths.record(p.id, commands.len());
                         commands.push(PaintCommand::Group(
                             CanvasGroup::Transform(transform),
                             drawing.clone(),
@@ -1912,12 +1958,24 @@ impl<'a> LayoutTree<'a> {
                     );
                 }
             }
+            #[cfg(feature = "canvas")]
+            let control_start = commands.len();
             paint(p.id, rect, &mut commands);
+            #[cfg(feature = "canvas")]
+            if _controls && control_start < commands.len() && self.recording.enabled() {
+                paths.controls.insert(p.id, control_start..commands.len());
+            }
             if p.region.radius > 0. && p.overflow != Some(p.region) {
+                #[cfg(feature = "canvas")]
+                paths.wrap(start, &CanvasGroup::Clip(p.region.clip()));
                 wrap_group(start, CanvasGroup::Clip(p.region.clip()), &mut commands);
             }
         }
         commands.push(PaintCommand::PopClip);
+        #[cfg(feature = "canvas")]
+        if _controls {
+            self.recording.store(&commands, paths);
+        }
         DisplayList { clear, commands }
     }
 }
@@ -1937,7 +1995,7 @@ fn flatten(doc: &Document, ids: &[NodeId], out: &mut Vec<NodeId>) {
     for &id in ids {
         let n = doc.node(id).unwrap();
         if n.is_fragment() {
-            Counter::NodesVisited.add(1);
+            Counter::NodesVisited.at(id, 1);
             flatten(doc, n.children(), out);
         } else {
             out.push(id);

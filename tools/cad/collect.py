@@ -101,16 +101,34 @@ def parse(output):
     return result
 
 
-def collect(cases, runs, backend, baseline, reference):
+def collect(cases, runs, backend, baseline, reference, paired=False):
     target = Path(json.loads(subprocess.check_output(
         ["cargo", "metadata", "--locked", "--offline", "--no-deps", "--format-version=1"], cwd=ROOT))["target_directory"])
-    binary = build(target, baseline)
+    with tempfile.TemporaryDirectory(dir=target, prefix="cad-runs-") as tmp:
+        jobs = []
+        for base in ([True, False] if paired else [baseline]):
+            binary = build(target, base)
+            exe = shutil.copyfile(binary, Path(tmp) / (("base-" if base else "current-") + binary.name))
+            jobs.append((exe, metadata(cases, backend, base, reference)))
+        for index in range(runs):
+            for exe, report in (reversed(jobs) if index % 2 else jobs):
+                trial = {}
+                for case in cases:
+                    print(f"Run {index+1}/{runs} {exe.name} {case}", flush=True)
+                    output = subprocess.check_output([exe, case], env={**os.environ, "WGPU_BACKEND": backend or ""},
+                                                     text=True, encoding="utf-8", timeout=300)
+                    trial[case] = parse(output)
+                report["runs"].append(trial)
+        return [report for _, report in jobs]
+
+
+def metadata(cases, backend, baseline, reference):
     power = "unreported"
     if os.name == "nt":
         power = subprocess.check_output(["powercfg", "/getactivescheme"]).decode(errors="replace").strip()
     machine = dict(cpu=cpu(), os=platform.platform(), architecture=platform.machine(), power=power,
                    rustc=subprocess.check_output(["rustc", "--version"], text=True).strip())
-    report = dict(utc=datetime.now(timezone.utc).isoformat(), revision=BASE if baseline else source_revision(),
+    return dict(utc=datetime.now(timezone.utc).isoformat(), revision=BASE if baseline else source_revision(),
                   clean_export=baseline, machine=machine, backend=backend, reference=reference,
                   profile="release", features=["default", "devtools", "headless"],
                   scale=1, display="CPU and offscreen only, no display refresh",
@@ -119,12 +137,3 @@ def collect(cases, runs, backend, baseline, reference):
                   fixture_sha256=check_fixture()["fixtures"], command=sys.argv,
                   columns={"samples": COLUMNS, "frames": FRAME, "edits": EDIT},
                   cases=cases, runs=[])
-    for index in range(runs):
-        trial = {}
-        for case in cases:
-            print(f"Run {index+1}/{runs} {case}", flush=True)
-            output = subprocess.check_output([binary, case], env={**os.environ, "WGPU_BACKEND": backend or ""},
-                                             text=True, encoding="utf-8", timeout=300)
-            trial[case] = parse(output)
-        report["runs"].append(trial)
-    return report

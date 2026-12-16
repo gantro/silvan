@@ -1,10 +1,10 @@
 # Silvan 0.6.0 development plan
 
-**M0 complete · 15 December 2026 · Baseline 0.5.0 at `9c0c4f1` · [CAD benchmark results](../benchmarks/cad-v0.6.0.md#m0-baseline-replay)**
+**M1 complete · 15 December 2026 · Baseline 0.5.0 at `9c0c4f1` · [M1 measurements](../benchmarks/cad-v0.6.0.md#m1-verification)**
 
 A designer should be able to pan a drawing beside a large assembly tree, edit several parts in one operation, detach a second view, and recover from a failed save without losing work. The primary deliverable is a runnable **CAD workbench** built through Silvan’s public Rust API. Every milestone adds a testable part of that workflow.
 
-**First decision.** Fix the cost of combining panels before adding more panels. With 10,000 hidden parts, the 0.5.0 probe measured 52.04 ms p95 to pan and 101.21 ms p95 to select a visible part. A 60 Hz frame lasts 16.67 ms. These CPU measurements ended before GPU work. The [baseline and its limits](../benchmarks/cad-v0.6.0.md#observed-on-050) explain why the standalone canvas and virtual list results cannot qualify the workbench.
+**Current decision.** M1 removed the full refresh from camera-only frames on the original 10,000-leaf assembly. The [focused-editor replay](../benchmarks/cad-v0.6.0.md#m1-verification) measured 0.0276 ms p95 for pan and 21.8519 ms p95 for selection. Selection still exceeds its 8 ms target. M2 should now bound the mounted rows while retaining the existing small-tree identity contract. The [initial assessment](../benchmarks/cad-v0.6.0.md#observed-on-050) and [M0 replay](../benchmarks/cad-v0.6.0.md#m0-baseline-replay) remain the historical controls.
 
 ## What earns an A−
 
@@ -35,12 +35,12 @@ Keep Rust 1.95 and current default features. Keep core and compiler independent 
 
 ## Delivery sequence
 
-Estimates are **engineering weeks of effort**, including tests and documentation. They assume familiarity with the codebase, existing desktop infrastructure and access to test hardware. They exclude waiting for equipment and the optional pilot. The original estimate was 42–65 weeks. M0 confirmed the planned bottlenecks, so M1–M10 retain their combined estimate of 40–62 engineering weeks. Re-estimate after M2. Calendar time depends on staffing and overlap.
+Estimates are **engineering weeks of effort**, including tests and documentation. They assume familiarity with the codebase, existing desktop infrastructure and access to test hardware. They exclude waiting for equipment and the optional pilot. The original estimate was 42–65 weeks. The remaining M2–M10 estimates sum to 37–57 engineering weeks. Re-estimate after M2. Calendar time depends on staffing and overlap.
 
 | Milestone | Depends on | Effort | Demonstrable result |
 | --- | --- | ---: | --- |
 | [M0](#m0-baseline-and-test-fixtures) | 0.5.0 | 2–3 | **Complete.** Reproducible baseline, frozen consumer and failing performance checks |
-| [M1](#m1-bounded-update-work) | M0 | 3–5 | Responsive canvas inside a multi-panel document |
+| [M1](#m1-bounded-update-work) | M0 | 3–5 | **Complete.** Responsive canvas inside a multi-panel document |
 | [M2](#m2-assembly-tree) | M1 | 5–8 | Virtualized, accessible, multi-select assembly explorer |
 | [M3](#m3-picking-and-coordinate-precision) | M0 | 4–6 | Dense vector picking, area queries and large-coordinate demonstration |
 | [M4](#m4-live-gpu-viewports) | M0 | 4–6 | Independent GPU views created and retired during a session |
@@ -51,7 +51,7 @@ Estimates are **engineering weeks of effort**, including tests and documentation
 | [M9](#m9-integrated-workbench) | M1–M8 | 4–6 | Complete two-document workbench, profiling and endurance report |
 | [M10](#m10-release-qualification) | M9 | 2–3 | Verified source kit, platform matrix and signed-off decision record |
 
-Core can start M1 → M2 → M7. Graphics starts M4 before M3 if one engineer owns both, so desktop can start docking sooner. Desktop starts M5, then M6 once M1 and M4 pass. Arrange access to the outstanding [test equipment](#desktop-baseline-and-m10-equipment) and test accessibility with each widget. M8 can begin with the explorer and canvas, then M9 verifies it in the completed docking layout.
+Core can start M2 → M7. Graphics starts M4 before M3 if one engineer owns both, so desktop can start docking sooner. Desktop starts M5, then M6 once M1 and M4 pass. Arrange access to the outstanding [test equipment](#desktop-baseline-and-m10-equipment) and test accessibility with each widget. M8 can begin with the explorer and canvas, then M9 verifies it in the completed docking layout.
 
 ### Delivery checkpoints
 
@@ -113,12 +113,42 @@ For the Windows controls, run the [B9 commands](../benchmarks/cad-v0.6.0.md#b9-r
 
 **Owners** · Core, schema instrumentation, Winit · **Artifact** · A pan and selection replay in a document containing a tree, live text field and independent sidebar.
 
-- [ ] Profile [effect cleanup](../crates/silvan-core/src/reactive.rs), [input refresh](../crates/silvan-core/src/input.rs) and [layout projection](../crates/silvan-core/src/layout.rs) separately. Instrument dependency edges visited, editor scans, projected rows, style changes and display-list rebuilds per subtree.
-- [ ] Replace repeated subscriber-vector scans with direct removal handles or an equivalent bounded scheme. Retain weak ownership, deduplication, dynamic dependencies, nested-effect recovery and deterministic batch order.
-- [ ] Track dirty canvases, editor membership and changed branches. Reuse placement inside a document when only recording or placement inside a fixed canvas changes. Invalidate on size, ancestor style, transform, scroll, clip, stacking, active transition or custom intrinsic-size change.
-- [ ] Compare the optimized output with forced full refresh after randomized edits. Include a stationary cursor, focus reveal, capture loss, overlapping popups, IME and a rejected nested loop.
+- [x] Profile [effect cleanup](../crates/silvan-core/src/reactive.rs), [input refresh](../crates/silvan-core/src/input.rs) and [layout projection](../crates/silvan-core/src/layout.rs) separately. Instrument dependency edges visited, editor scans, projected rows, style changes and display-list rebuilds per subtree.
+- [x] Replace repeated subscriber-vector scans with direct removal handles or an equivalent bounded scheme. Retain weak ownership, deduplication, dynamic dependencies, nested-effect recovery and deterministic batch order.
+- [x] Track dirty canvases, editor membership and changed branches. Reuse placement inside a document when only recording or placement inside a fixed canvas changes. Invalidate on size, ancestor style, transform, scroll, clip, stacking, active transition or custom intrinsic-size change.
+- [x] Compare the optimized output with forced full refresh after randomized edits. Include a stationary cursor, focus reveal, capture loss, overlapping popups, IME and a rejected nested loop.
 
 **Accept when** B1 passes, a camera-only pan performs no sidebar layout, editor scan or shaping, and full versus incremental runs produce the same IDs, hit targets, focus, caret, accessibility bounds and pixels. Report results with the original tree so M2’s row reduction cannot hide a remaining full traversal.
+
+**B1 passed on 15 December 2026** with build `cc6caf826e4b+79ab979d7fd54d22`. The suffix identifies the working source and benchmark inputs. See [commands, protocol and distributions](../benchmarks/cad-v0.6.0.md#m1-verification) and [raw B1 results](../benchmarks/results/v0.6.0/m1/windows-dx12/update.json). All five runs used the Windows 11 DX12 reference machine. The large-tree fixture keeps all 40,414 nodes mounted.
+
+| Acceptance check | Observed outcome |
+| --- | --- |
+| Bounded dependency work | Direct generational removal handles keep the live subscription order. Doubling the shared observers from 1k to 2k or 5k to 10k cost at most 2.0003× the work, under the 2.5× limit. Batched writes, repeated reads, changing dependencies, nested rejection recovery and queued unmounts preserved the expected callbacks. |
+| Camera isolation | The focused-editor fixture measured **0.0276 ms p95** from camera change through scene construction, including the accessibility change check. Across 1,440 pans, one drawing slot changed per frame. There were zero editor scans, restyles, projection visits, layout passes, paragraph shapes, semantic visits, unrelated paints or glyph/path upload bytes. |
+| Concurrent edit | A width edit during pan rebuilt the field and patched the drawing. The per-node trace showed zero restyles, projection, semantic or paint work in the tree. The mixed frame matched forced-refresh pixels. |
+| Correctness oracle | Five runs of 10,000 seeded actions matched on node identity, focus, capture, caret, scroll state, hit targets and picks. All 8,500 comparison points matched on AccessKit nodes, focus and exact DX12 pixels. Each process also compared the large tree against forced refresh. |
+| Existing release controls | The [unchanged DX12 suite](../benchmarks/results/v0.6.0/m1/windows-dx12/release.json) passed 199 metrics and 12 editor samples. It retained the 52-node list peak, 32 canvas draws, zero warm glyph/path upload bytes and zero idle submissions. |
+
+**Implementation.** `silvan-core` keeps a per-document drawing journal, a control membership index, changed projection branches and [retained paint commands](../crates/silvan-core/src/layout/recording.rs). Nested canvas updates copy only the enclosing command groups when older frames still share them. `silvan-schema` records per-node work with `Counter::trace` under `devtools`. `silvan-winit` skips unchanged semantic publications, preserves initial tree requests and republishes after scale changes. Scrolling an open option list also invalidates the semantic tree.
+
+**Limits.** A missing journal interval or uncertain geometry takes the normal reconciliation path. Custom painters may change independently of measurement and disable command reuse. Virtual collections still reconcile their viewport state. Complex simultaneous edits, including a field inside a transformed layer, can require broader painting. The 10,000-action oracle uses a compact scene to make frequent pixel comparisons practical. The separate assembly run verifies large-tree isolation. These are CPU and offscreen results. Desktop frame pacing stays open for B7.
+
+**Verification**
+
+- The workspace passed 274 tests. Both manual grid resize profiles passed separately in release mode. The focused `devtools,headless` run passed 148 tests. The no-default and headless builds, isolated feature tests, Rust formatting and workspace and downstream Clippy with warnings denied passed.
+- All 14 workspace checks, 25 CAD validator tests and 12 release tests passed. The offline packaging check verified bundled assets, the extracted source kit, nine crate archives and an archive-only consumer. All ten SHA-256 hashes matched. The local verification build kept the 0.5.0 manifests.
+- Windows UI Automation verified the [tree and viewport](../tests/tree_uia.ps1) and [input gallery](../tests/input_uia.ps1). Five [legacy CPU and two-window trials](../benchmarks/results/v0.6.0/m1/windows-dx12/legacy.json) passed. The viewport and desktop probe passed `cargo check` for Linux x86-64 and macOS arm64. Native tests on physical Linux and macOS machines remain open for M10.
+
+**Next step.** The [repeated paired comparison](../benchmarks/cad-v0.6.0.md#paired-m0-controls) passed all correctness checks and seven of ten timing limits. At 10k leaves, the original two-pane pan fell from 45.0673 to 0.0113 ms p95. The focused-editor replay measured 21.8519 ms p95 for selection. Keep the original control in M2 while adding the virtual explorer.
+
+| Open timing check | M1 p95 | Limit | Next work |
+| --- | ---: | ---: | --- |
+| Select at 10k leaves | 20.8924 ms | 8 ms | M2 · Bound the number of mounted rows |
+| Toggle 100 children at 10k leaves | 246.8925 ms | 16 ms | M2 · Update only the affected range |
+| Pick among 10k circles at 3 px | 3.7729 ms | 0.5 ms | M3 · Index positive-tolerance queries |
+
+Track the repeated increases in the zero-hidden-leaf flush (+4.4 µs) and exact circle query (+0.6 µs) for B9. The [comparison report](../benchmarks/results/v0.6.0/m1/windows-dx12/repeat.json) retains the original thresholds.
 
 ## M2. Assembly tree
 
@@ -235,6 +265,7 @@ Run from the workspace root. The API comparison and freeze check below establish
 python tools/baseline/api.py --against tools/baseline/api-0.5.0.json
 python tools/cad/freeze.py
 python tests/test_cad_bench.py
+python benchmarks/update.py --validate benchmarks/results/v0.6.0/m1/windows-dx12/update.json
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --locked --workspace

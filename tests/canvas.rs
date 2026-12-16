@@ -1,6 +1,9 @@
 use silvan::Rect;
 use silvan::{Color, Easing, FillRule, Transition, canvas::*};
 #[cfg(feature = "macros")]
+#[path = "canvas/damage.rs"]
+mod damage;
+#[cfg(feature = "macros")]
 #[path = "canvas/interaction.rs"]
 mod interaction;
 #[cfg(feature = "headless")]

@@ -70,6 +70,8 @@ impl LayoutTree<'_> {
         })
     }
     pub(crate) fn clear_selection(&mut self) {
+        #[cfg(feature = "canvas")]
+        self.recording.clear();
         self.selection = Selection::default();
     }
     pub(crate) fn select_point(
@@ -82,6 +84,8 @@ impl LayoutTree<'_> {
         if extend && !self.selection.dragging {
             return;
         }
+        #[cfg(feature = "canvas")]
+        self.recording.clear();
         let target = self.hit_test(point);
         if let Some(id) = target
             && self.nodes[&id].style.user_select == SelectionMode::None

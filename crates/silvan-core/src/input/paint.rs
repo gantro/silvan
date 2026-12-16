@@ -104,12 +104,15 @@ fn label(
 }
 impl InputView<'_> {
     pub(super) fn rebuild_visuals(&mut self) -> Result<(), String> {
+        #[cfg(feature = "canvas")]
+        self.layout.invalidate_controls();
         self.labels
             .0
             .retain(|(id, _), _| self.document.node(*id).is_some());
         self.visuals.clear();
         self.options.clear();
-        for id in self.document.subtree(self.root) {
+        for index in 0..self.controls.len() {
+            let id = self.controls[index];
             let kind = self.widget(id);
             if kind == Widget::Other {
                 continue;

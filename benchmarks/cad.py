@@ -17,6 +17,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--baseline", action="store_true", help="build an isolated git archive of 0.5.0")
+    source.add_argument("--paired", action="store_true", help="alternate baseline and working builds, saving both")
     source.add_argument("--validate", type=Path, help="recompute the report from saved samples")
     parser.add_argument("--reference", action="store_true", help="enforce Windows reference timings")
     parser.add_argument("--runs", type=int, default=BUDGETS["reference_runs"])
@@ -37,15 +38,23 @@ def main():
             parser.error("select a --backend exactly when running the producer")
         if args.reference and (args.backend != "dx12" or args.runs < BUDGETS["reference_runs"] or args.case):
             parser.error("reference requires --backend dx12, all groups and at least five runs")
-        report = collect(cases, args.runs, args.backend, args.baseline, args.reference)
-        raw = args.output.with_suffix(".samples.json")
+        reports = collect(cases, args.runs, args.backend, args.baseline, args.reference, args.paired)
+        if args.paired:
+            save(reports[0], args.output.with_suffix(".baseline.json"), args.reference)
+        return save(reports[-1], args.output, args.reference)
+    return save(report, args.output, args.reference, raw)
+
+
+def save(report, output, reference, raw=None):
+    if raw is None:
+        raw = output.with_suffix(".samples.json")
         raw.parent.mkdir(parents=True, exist_ok=True)
         raw.write_text(json.dumps(report, allow_nan=False) + "\n", encoding="utf-8")
-    result = evaluate(report, BUDGETS, args.reference)
+    result = evaluate(report, BUDGETS, reference)
     result["samples_file"] = raw.name
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    print(f"Saved {len(report['runs'])} runs in {raw} and comparison in {args.output}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    print(f"Saved {len(report['runs'])} runs in {raw} and comparison in {output}")
     for failure in result["failures"]:
         print(failure, file=sys.stderr)
     return int(bool(result["failures"]))

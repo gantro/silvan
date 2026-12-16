@@ -57,6 +57,20 @@ impl LayoutTree<'_> {
                 if !reproject {
                     if structural {
                         self.retain_nodes(|id| doc.node(id).is_some());
+                    } else if doc.tables.is_empty() && !self.project_fixed {
+                        // Rebuild changed descendants and the paragraph / item
+                        // lists that join them to the retained projection.
+                        let mut dirty = pass.visited.clone();
+                        for &id in &pass.visited {
+                            let mut parent = self.nodes[&id].parent;
+                            while let Some(p) = parent {
+                                if !dirty.insert(p) {
+                                    break;
+                                }
+                                parent = self.nodes[&p].parent;
+                            }
+                        }
+                        self.projection = Some(dirty);
                     }
                     return Ok(pass.visited.iter().all(|id| {
                         !self.nodes[id].style.depends_on_font_metrics

@@ -437,8 +437,11 @@ impl<M: Send + 'static> Pane<'_, M> {
         if let (Some(window), Content::Input(input, _)) = (&self.native, &mut self.content) {
             input.synchronize(window);
             #[cfg(feature = "accessibility")]
-            if let Some(adapter) = &mut self.adapter {
-                adapter.update_if_active(|| input.view.accessibility_tree(window.scale_factor()));
+            if let Some(adapter) = &mut self.adapter
+                && input.view.accessibility_dirty(window.scale_factor())
+            {
+                adapter
+                    .update_if_active(|| input.view.publish_accessibility(window.scale_factor()));
             }
         }
     }
@@ -1254,7 +1257,14 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
         };
         match event {
             accesskit_winit::WindowEvent::AccessibilityDeactivated => {}
-            accesskit_winit::WindowEvent::InitialTreeRequested => p.synchronize(),
+            accesskit_winit::WindowEvent::InitialTreeRequested => {
+                if let (Some(adapter), Some(window)) = (&mut p.adapter, &p.native) {
+                    input.synchronize(window);
+                    adapter.update_if_active(|| {
+                        input.view.publish_accessibility(window.scale_factor())
+                    });
+                }
+            }
             accesskit_winit::WindowEvent::ActionRequested(request) => {
                 if input.view.accessibility_action(&request)? {
                     p.invalidate(SceneUpdate::Repaint);

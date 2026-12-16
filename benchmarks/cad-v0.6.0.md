@@ -1,6 +1,6 @@
 # Silvan 0.6.0 CAD benchmark specification
 
-**Measured baseline and acceptance tests for the [development plan](../docs/roadmap-v0.6.0.md).** The initial assessment and the [M0 replay](#m0-baseline-replay) are separate measurements of 0.5.0. B1–B9 remain release targets. The existing [release budgets](budgets.json) remain in force.
+**Measured baseline and acceptance tests for the [development plan](../docs/roadmap-v0.6.0.md).** The initial assessment and the [M0 replay](#m0-baseline-replay) are separate measurements of 0.5.0. [B1 passed on the M1 build](#m1-verification). B2–B9 still require qualification on the release candidate. The existing [release budgets](budgets.json) remain in force.
 
 ## Observed on 0.5.0
 
@@ -108,6 +108,77 @@ A 60 Hz refresh interval is approximately 16.67 ms. The 4 ms pan target leaves t
 - **Shared signal.** Update one source observed by 1k, 2k, 5k and 10k effects. Alternate dependencies, update a source twice in one batch, then unmount half the observers. Count dependency slots inspected, added and removed, including scans. Each doubling from 1k to 2k and 5k to 10k costs ≤ 2.5× the work at the smaller size. An unchanged dependency set must not accumulate subscriptions. One evaluation per affected observer per batch, zero callbacks after unmount.
 - **Damage isolation.** Repeat the pan on the original tree with a focused editor in a sibling panel, caret blinking disabled. Compare the same inputs against a forced full refresh. For a camera-only frame require zero sidebar editor scans, tree row visits, restyles, layout passes, text shaping, glyph uploads and static path uploads attributable to unchanged panels. A simultaneous edit must invalidate exactly the affected content and required ancestors.
 - **Correctness.** Alternate pans with resizes, scrolls, hover changes, popup opens, focus changes and clip edits for 10,000 seeded operations. Check state on each step. At every 100th step and each discontinuity compare hit targets, accessibility bounds and same-backend offscreen output with the full refresh.
+
+### M1 verification
+
+Run from the repository root with the M0 dependencies cached. The [B1 runner](update.py) builds the [M1 probe](../tools/cad/update.rs) as a downstream release consumer. It adds one case to a temporary copy of the M0 client, reusing its model generator, font, canvas placement check and selection checks. The original fixture and limits stay frozen. Run the paired compatibility command separately so neither benchmark competes for CPU or GPU time.
+
+```sh
+python benchmarks/update.py --backend dx12 --output target/update.json
+python benchmarks/update.py --validate benchmarks/results/v0.6.0/m1/windows-dx12/update.json
+python benchmarks/cad.py --paired --reference --backend dx12 --output target/cad.json
+```
+
+The first command checks structural limits and correctness. Numeric latency is diagnostic for B1. The paired command alternates launch order across five pairs and writes both summaries and sample files. Its exit code reflects the working build’s assessment limits. Expect exit 1 until the outstanding selection, toggle and picking targets pass.
+
+**Shared signal.** Each process mounted independent effects, read the same source twice per effect, switched a second dependency between two sources and wrote the shared signal twice before each flush. It also tested writes to the inactive source, unchanged subscriptions, a write before retiring half the observers, then removal of the survivors. Every flush checked the exact callback order. All runs had one callback per affected observer, balanced subscriptions and no callback after unmount.
+
+| Initial observers | Work with all live | Work with half live | Batch p95, all live | Batch p95, half live |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 4,620,422 | 2,307,922 | 0.3576 ms | 0.2206 ms |
+| 2,000 | 9,241,422 | 4,616,422 | 0.8226 ms | 0.3747 ms |
+| 5,000 | 23,104,422 | 11,541,922 | 1.8764 ms | 1.0655 ms |
+| 10,000 | 46,209,422 | 23,084,422 | 5.1616 ms | 1.6951 ms |
+
+Work counts sum inspected, added and removed dependency slots during 32 warmups, 256 measured batches and the following queued removal. The separate stable-dependency check sits outside these counts. The largest doubling ratio was **2.0003×** against 2.5×. CPU intervals run from the first write through flush. Per-effect cleanup times are nested within them. For 10,000 observers, cleanup averaged 0.750 ms per batch at the median across processes. The structural gate uses work counts because timing noise can dominate a single batch.
+
+**Damage isolation.** Five fresh processes on the Windows DX12 reference machine used the original 40,414-node tree, the 800 × 720 drawing with 10,000 retained rectangles, and an extra 240 px panel with a focused width field and a static vector icon. The pointer stayed outside the drawing. The offscreen view had no blinking timer. The timed interval includes the signal write, refresh, native accessibility invalidation check and scene construction. Rendering and pixel readback were separate. The median run p95 was 0.0276 ms for pan and 21.8519 ms for selection.
+
+| Instrumented work | 288 pans in each process | One forced refresh of the same view |
+| --- | ---: | ---: |
+| Restyled nodes | 0 | 40,419 |
+| Projected layout nodes | 0 | 10,110 |
+| Editor scans | 0 | 1 |
+| Accessibility ID visits | 0 | 40,421 |
+| Layout passes | 0 | 1 |
+| Repainted nodes and fragments | 0 | 716 |
+| Patched drawing slots | 288 | 0 |
+
+Mean camera refresh time was 4.94 µs per frame at the median across processes. The forced control took 217.95 ms at the median, including 31.27 ms of projection. This deliberately invalidated control is distinct from ordinary 0.5.0 refresh. There were zero paragraph shapes or reflows, raster glyph bytes or Slug glyph/path bytes during pan. Explicit comparison with a forced refresh preserved the stationary hit, caret, semantic nodes and all RGBA pixels. A simultaneous width change and pan rebuilt the field, patched the drawing and touched zero tree nodes in the style, projection, semantic and paint trace. The mixed frame also matched forced-refresh pixels.
+
+**Differential replay.** Each run also used [two independent 360 × 200 fixtures](../tools/cad/replay.rs), one with retained updates and one with full cascade, Taffy invalidation, projection and control discovery. The smaller fixture makes per-step comparison practical. The large tree is measured separately above. Seed `0x0600` controls pan, scroll, hover and viewport values. Every 100 steps include 84 camera changes and 16 discontinuities. The latter cover resize, scroll, hover, overlapping popup open/close, focus reveal, IME preedit/cancel, clipping and transform changes, capture and blur, rejected nested keys, repair, unmount and text replacement.
+
+The replay compared stable node identities by first-seen ordinal within each document, current focus, capture, popup, editor state, IME area, scroll offsets, four hit points, canvas picks and cursors after every step. After each discontinuity and every 100th step it compared the AccessKit focus and complete node list at 1.5× and the exact output pixels from two independent DX12 renderers at 1×. All 50,000 steps and 8,500 checkpoints passed. See the [per-run counters, samples and environment](results/v0.6.0/m1/windows-dx12/update.json).
+
+### Paired M0 controls
+
+The paired assessment reuses the short M0 sampling schedule for compatibility. The B1 profile above uses the longer M1 sampling schedule. Both use nearest-rank within-run percentiles followed by the median across runs. The interactive CPU intervals omit GPU wait and presentation.
+
+Each series consists of five alternating pairs on the same Windows DX12 hardware, with the features, cache state and workload in [Fresh distributions](#fresh-distributions). The first M1 build was `cc6caf826e4b+93efb5fcaf342555`. After a fix to accessibility invalidation on option scrolling, the repeat used the final B1 build `cc6caf826e4b+79ab979d7fd54d22`. Both controls used clean exports of `9c0c4f1`. The table reports median run p95 in milliseconds. A dash marks a diagnostic series.
+
+| Operation | First 0.5.0 | First M1 | Repeat 0.5.0 | Repeat M1 | p95 limit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pan, 0 hidden | 0.6800 | 0.0103 | 0.6917 | 0.0080 | 2 |
+| Pan, 1k | 3.4085 | 0.0119 | 3.3108 | 0.0082 | 2 |
+| Pan, 10k | 45.0183 | 0.0083 | 45.0673 | 0.0113 | 4 |
+| Select, 1k | 4.7863 | 1.9561 | 4.2648 | 1.7862 | — |
+| Select, 10k | 104.7817 | 24.2163 | 102.5439 | 20.8924 | 8 |
+| Toggle 10 children, 1k | 17.6453 | 5.4342 | 17.2426 | 5.1574 | — |
+| Toggle 100 children, 10k | 1,238.7439 | 249.2085 | 1,124.7091 | 246.8925 | 16 |
+| Flush, 0 hidden | 0.0145 | 0.0313 | 0.0139 | 0.0183 | — |
+| Flush, 1k | 0.8162 | 0.2256 | 0.8111 | 0.2307 | — |
+| Flush, 10k | 57.6284 | 3.2210 | 57.7719 | 2.5824 | — |
+| Square, 0 px | 0.0018 | 0.0018 | 0.0020 | 0.0018 | — |
+| Square, 3 px | 0.6037 | 0.6223 | 0.5971 | 0.5984 | — |
+| Circle, 0 px | 0.0015 | 0.0018 | 0.0014 | 0.0020 | 0.05 |
+| Circle, 3 px | 3.7831 | 4.1497 | 3.7129 | 3.7729 | 0.5 |
+
+**Verdict.** All correctness checks passed with the original 40,414-node tree and 40,418-node two-pane view. M1 met seven of ten timing limits in both series, including all three pan p99 limits. No run met the remaining three p95 limits. Selection and disclosure belong to M2. The 3 px circle query remains open for M3. Its initial 9.69% slowdown dropped to 1.62% on repeat.
+
+**Regression follow-up.** Two small costs increased by more than 5% twice. In the repeat, flush with no hidden leaves rose 4.4 µs. Separate stage p95s rose from 0.6 to 1.0 µs for the write and 13.3 to 17.3 µs for flush. This case still updates 100 groups and includes dependency instrumentation. Check the cost without per-edge profiling during M2. Exact circle queries rose 0.6 µs, with overlapping run p95 ranges of 1.3–2.6 µs and 1.3–3.4 µs. The picker code was unchanged. Recheck that variance with longer samples during M3. Neither increase approaches a frame budget in isolation. Both need resolution before B9 sign-off.
+
+- First series · [0.5.0](results/v0.6.0/m1/windows-dx12/cad.baseline.json) · [raw 0.5.0](results/v0.6.0/m1/windows-dx12/cad.baseline.samples.json) · [M1](results/v0.6.0/m1/windows-dx12/cad.json) · [raw M1](results/v0.6.0/m1/windows-dx12/cad.samples.json)
+- Repeat · [0.5.0](results/v0.6.0/m1/windows-dx12/repeat.baseline.json) · [raw 0.5.0](results/v0.6.0/m1/windows-dx12/repeat.baseline.samples.json) · [M1](results/v0.6.0/m1/windows-dx12/repeat.json) · [raw M1](results/v0.6.0/m1/windows-dx12/repeat.samples.json)
 
 ## B2. Pan beside the tree
 
@@ -227,4 +298,4 @@ Any existing budget violation fails qualification. For an unaffected metric that
 | Milestone exit | Five paired reference runs where comparable, raw traces, timing distributions and a written decision on any missed target |
 | Final candidate | B1–B9, cold-start series, full endurance session, physical platform matrix and extracted source-kit walkthrough |
 
-The [M0 runner](#reproduce-or-audit) covers the assessment profile. Add the remaining workloads and limits with their owning milestones. Preserve the historical profile so that future results can still be compared with 0.5.0.
+The [M0 runner](#reproduce-or-audit) covers the original assessment and paired control runs. The [B1 runner](#m1-verification) covers bounded updates. Add the remaining workloads and limits with their owning milestones. Preserve the historical profile so that future results can still be compared with 0.5.0.

@@ -17,18 +17,32 @@ fn bounds(r: Rect, s: f64) -> accesskit::Rect {
 #[derive(Default)]
 pub(super) struct SemanticIds {
     scale: std::cell::Cell<Option<f64>>,
+    published_scale: std::cell::Cell<Option<f64>>,
+    membership: Option<(NodeId, u64)>,
+    dirty: std::cell::Cell<bool>,
     next: u64,
     nodes: HashMap<NodeId, (Aid, Vec<Aid>)>,
 }
 impl SemanticIds {
+    #[cfg(feature = "devtools")]
+    pub(super) fn reset_membership(&mut self) {
+        self.membership = None;
+    }
     pub(super) fn sync(
         &mut self,
         document: &Document,
         root: NodeId,
+        controls: &[NodeId],
         editors: &HashMap<NodeId, Editor>,
         visuals: &HashMap<NodeId, Visual>,
     ) {
-        self.nodes.retain(|id, _| document.node(*id).is_some());
+        self.dirty.set(true);
+        let stamp = (root, document.structure_revision);
+        let all = (self.membership != Some(stamp)).then(|| {
+            self.nodes.retain(|id, _| document.node(*id).is_some());
+            self.membership = Some(stamp);
+            document.subtree(root)
+        });
         let mut allocate = || {
             self.next = self
                 .next
@@ -36,7 +50,8 @@ impl SemanticIds {
                 .expect("accessibility IDs exhausted");
             Aid(self.next)
         };
-        for id in document.subtree(root) {
+        for &id in all.as_deref().unwrap_or(controls) {
+            Counter::SemanticVisits.at(id, 1);
             let (_, runs) = self.nodes.entry(id).or_insert_with(|| (allocate(), vec![]));
             let count = editors.get(&id).map_or(0, |e| {
                 if !e.composing()
@@ -120,6 +135,21 @@ impl InputView<'_> {
         }
         self.attr(id, "title").unwrap_or_default().into()
     }
+    /// Publish changes independently of explicit snapshot requests. A native
+    /// adapter must request a complete tree when activated or reactivated.
+    #[doc(hidden)]
+    pub fn accessibility_dirty(&self, scale: f64) -> bool {
+        self.semantics.dirty.get() || self.semantics.published_scale.get() != Some(scale)
+    }
+
+    #[doc(hidden)]
+    pub fn publish_accessibility(&self, scale: f64) -> TreeUpdate {
+        let tree = self.accessibility_tree(scale);
+        self.semantics.published_scale.set(Some(scale));
+        self.semantics.dirty.set(false);
+        tree
+    }
+
     /// A complete AccessKit update in physical window coordinates.
     pub fn accessibility_tree(&self, scale: f64) -> TreeUpdate {
         self.semantics.scale.set(Some(scale));
@@ -663,7 +693,7 @@ impl InputView<'_> {
             && request.action == Action::Click
         {
             self.select(select, id);
-            self.refresh()?;
+            self.refresh_input(false)?;
             return Ok(true);
         }
         if let (Action::SetScrollOffset, Some(ActionData::SetScrollOffset(point))) =
@@ -674,7 +704,7 @@ impl InputView<'_> {
                 .layout
                 .scroll_to(id, [(point.x / scale) as f32, (point.y / scale) as f32]);
             if changed {
-                self.refresh()?;
+                self.refresh_input(false)?;
             }
             return Ok(changed);
         }
@@ -834,7 +864,7 @@ impl InputView<'_> {
             }
             _ => return Ok(false),
         }
-        self.refresh()?;
+        self.refresh_input(false)?;
         Ok(true)
     }
 }

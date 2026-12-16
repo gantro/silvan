@@ -281,6 +281,13 @@ pub struct Document {
     // content is handled separately by paragraph projection and native selects.
     pub(crate) style_revision: u64,
     pub(crate) structure_revision: u64,
+    pub(crate) text_revision: u64,
+    #[cfg(feature = "canvas")]
+    pub(crate) canvas_revision: u64,
+    #[cfg(feature = "canvas")]
+    pub(crate) last_value_edit: Option<NodeId>,
+    #[cfg(feature = "canvas")]
+    canvas_edits: VecDeque<NodeId>,
     // A bounded suffix of attribute, child list and live state edits. Each layout has its own
     // cursor, so updating one view never consumes another view's changes.
     style_edits: VecDeque<NodeId>,
@@ -322,6 +329,13 @@ impl Default for Document {
             id,
             style_revision: 0,
             structure_revision: 0,
+            text_revision: 0,
+            #[cfg(feature = "canvas")]
+            canvas_revision: 0,
+            #[cfg(feature = "canvas")]
+            last_value_edit: None,
+            #[cfg(feature = "canvas")]
+            canvas_edits: VecDeque::new(),
             style_edits: VecDeque::new(),
             nodes: SlotMap::new(),
             pending_radios: HashSet::new(),
@@ -437,6 +451,7 @@ impl Document {
                         return Ok(false);
                     }
                     node.content = Content::Text(Cow::Owned(value));
+                    doc.text_revision = doc.text_revision.wrapping_add(1);
                     Ok(true)
                 }),
                 (SlotKind::Attribute(i), Binding::Value(read)) => {
@@ -494,6 +509,20 @@ impl Document {
         Ok(root)
     }
 
+    // Independent cursors also cover bindings flushed before InputView::refresh.
+    #[cfg(feature = "canvas")]
+    pub(crate) fn drawings_since(
+        &self,
+        revision: u64,
+    ) -> Option<impl Iterator<Item = NodeId> + '_> {
+        let count = usize::try_from(self.canvas_revision.wrapping_sub(revision)).ok()?;
+        Some(
+            self.canvas_edits
+                .range(self.canvas_edits.len().checked_sub(count)?..)
+                .copied(),
+        )
+    }
+
     /// Record a mounted canvas now and again when signals read by the callback change.
     /// Rebinding or unmounting drops the previous callback and its subscriptions.
     /// The next layout update picks up the recording without changing intrinsic size.
@@ -537,6 +566,11 @@ impl Document {
         let update: Update = Box::new(move |doc, id| {
             let binding = doc.canvases.get_mut(&id).unwrap();
             (binding.drawing, binding.hits) = record();
+            doc.canvas_revision = doc.canvas_revision.wrapping_add(1);
+            if doc.canvas_edits.len() == 64 {
+                doc.canvas_edits.pop_front();
+            }
+            doc.canvas_edits.push_back(id);
             // The same commands may now reference invalidated GPU surfaces.
             Ok(true)
         });
@@ -803,9 +837,17 @@ impl Document {
             node.attributes.remove(name);
         }
         self.invalidate_state(id);
+        #[cfg(feature = "canvas")]
+        if name == "value" {
+            self.last_value_edit = Some(id);
+        }
         true
     }
     fn invalidate_state(&mut self, id: NodeId) {
+        #[cfg(feature = "canvas")]
+        {
+            self.last_value_edit = None;
+        }
         self.style_revision = self.style_revision.wrapping_add(1);
         if self.style_edits.len() == 64 {
             self.style_edits.pop_front();
