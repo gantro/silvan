@@ -12,6 +12,7 @@ from collect import parse
 from validate import evaluate, exceeds, percentiles
 import update
 import assembly
+import geometry
 
 RESULTS = ROOT / "benchmarks/results/v0.6.0/9c0c4f1/windows-dx12"
 
@@ -218,6 +219,59 @@ class AssemblyChecks(unittest.TestCase):
         self.raw["machine"]["cpu"] = "unqualified"
         with self.assertRaisesRegex(ValueError, "wrong reference"):
             assembly.evaluate(self.raw)
+
+
+class GeometryChecks(unittest.TestCase):
+    def setUp(self):
+        evidence = RESULTS.parents[1] / "m3/windows-dx12/geometry.json"
+        self.data = json.loads(evidence.read_text(encoding="utf-8"))
+        self.first = self.data["runs"][0]
+
+    def test_reference(self):
+        self.assertTrue(self.data["reference"])
+        self.assertEqual(geometry.evaluate(self.data), self.data["summary"])
+        self.assertEqual(self.data["summary"]["failures"], [])
+
+    def test_missing_series(self):
+        for key in ("pick.10000.3.edge", "pick.100000.6.miss", "enclosed", "overlap.all"):
+            with self.subTest(key=key):
+                saved = self.first["series"].pop(key)
+                with self.assertRaisesRegex(ValueError, "missing series"):
+                    geometry.evaluate(self.data)
+                self.first["series"][key] = saved
+
+    def test_dropped_oracle_case(self):
+        self.first["check"]["point"][0] -= 1
+        with self.assertRaisesRegex(ValueError, "oracle coverage"):
+            geometry.evaluate(self.data)
+
+    def test_changed_area_hits(self):
+        self.first["check"]["area"][1] += 1
+        with self.assertRaisesRegex(ValueError, "result drift"):
+            geometry.evaluate(self.data)
+
+    def test_precision(self):
+        values = self.first["check"]["precision"]
+        for index, rejected in enumerate((62, 143, 0.01001, 0.25001, 2)):
+            old, values[index] = values[index], rejected
+            with self.assertRaisesRegex(ValueError, "precision"):
+                geometry.evaluate(self.data)
+            values[index] = old
+
+    def test_missing_index_memory(self):
+        self.first["build"]["100000"][1] = 0
+        with self.assertRaisesRegex(ValueError, "memory"):
+            geometry.evaluate(self.data)
+
+    def test_invalid_timing(self):
+        self.first["series"]["enclosed"][0] = math.inf
+        with self.assertRaisesRegex(ValueError, "timing"):
+            geometry.evaluate(self.data)
+
+    def test_two_slow_runs_fail(self):
+        for trial in self.data["runs"][:2]:
+            trial["series"]["crossing"][-13:] = [4_000_001] * 13
+        self.assertIn("crossing p95 exceeds 4 ms", geometry.evaluate(self.data)["failures"])
 
 
 if __name__ == "__main__":

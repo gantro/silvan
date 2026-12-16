@@ -134,6 +134,11 @@ path = "../../examples/assembly/main.rs"
 required-features = ["desktop", "macros", "raster-text"]
 
 [[example]]
+name = "picking"
+path = "../../examples/picking/main.rs"
+required-features = ["canvas", "desktop", "macros"]
+
+[[example]]
 name = "viewport"
 path = "../../examples/viewport/main.rs"
 required-features = ["canvas", "desktop", "macros"]

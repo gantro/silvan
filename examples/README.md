@@ -29,6 +29,17 @@ cargo run --locked --release -p silvan --features headless --example dashboard -
 
 [Dashboard](dashboard/main.rs) · [Input and data](dashboard/model.rs) · [Chart and markers](dashboard/chart.rs) · [WGPU passes](dashboard/surfaces.rs) · [Shaders](dashboard/wind.wgsl) · [Canvas API](../docs/canvas.md)
 
+## Geometry selection
+
+Run `cargo run --locked --release -p silvan --example picking` for a [flange drawing](picking/main.rs)
+recorded relative to a model origin at (+10⁹, −10⁹). Click the hub twice to cycle to
+the plate underneath. Drag right to enclose whole parts or left to select every
+part the box crosses. Use the wheel to zoom about the pointer.
+
+Tab to the drawing. Enter cycles parts, the arrow keys pan, + and − zoom and
+Home resets the view. Add `-- --smoke` to check both marquee directions and
+overlap cycling in a native window. See [canvas selection](../docs/canvas.md#cycling-and-directional-selection).
+
 ## Assembly explorer
 
 Run `cargo run --locked --release -p silvan --example assembly` to browse 100,000 loaded parts in 1,000 groups. Expand **Supplier library** to request a delayed child. Type `Part 999-99` in the filter to find the last part and its parent.

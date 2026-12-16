@@ -304,6 +304,186 @@ Compare against an exhaustive reverse-order query for at least 10,000 seeded cas
 
 Use model origins at 0 and ±10⁹ units with 0.001-unit local details. Test scales from 10⁻³ to 10³ logical px per model unit, 1×, 1.5× and 2× device scale, and 1,000 paired zoom-in/out operations. For points in the viewport require model → window → model reprojection error ≤ 0.01 logical px and ≤ 0.25 physical px anchor drift over the full sequence. Compare equivalent locally rebased renders within one physical pixel. Check the selected key where adjacent details are at least two physical pixels apart. Invalid inverses must leave the camera unchanged.
 
+### M3 verification
+
+**B4 passed on 15 December 2026** with build `d8eb4b750319+f6c2a834e081788a`. The
+[recorded inputs, samples and per-process statistics](results/v0.6.0/m3/windows-dx12/geometry.json)
+cover five fresh release processes on Windows 11 build 26300, AMD Ryzen 5 5600X,
+Balanced power, RTX 4060 DX12 driver 32.0.16.1088, Rust 1.100.1, defaults plus
+`devtools` and `headless`. OS and driver caches were retained. Timings cover CPU
+queries, with separate offscreen GPU comparisons for precision and recovery.
+
+```sh
+python benchmarks/geometry.py --reference --backend dx12 --output target/geometry.json
+python benchmarks/geometry.py --reference --validate benchmarks/results/v0.6.0/m3/windows-dx12/geometry.json
+```
+
+The [runner](geometry.py) builds an offline [facade consumer](../tools/cad/geometry.rs).
+Each of the 23 series used 32 warmups and 256 measured queries in each process.
+All 29,440 timed results were checked outside their intervals. Each of the 20
+budgeted series met its p95 limit in **all five runs**. Values in the next
+two tables are medians of per-process nearest-rank percentiles, in milliseconds.
+
+#### B4 point queries
+
+| Circles | Tolerance | Center p95 | Near edge p95 | Miss p95 | Limit per case |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 0 px | 0.0015 | 0.0013 | 0.0010 | 0.05 |
+| 10,000 | 3 px | 0.0012 | 0.0010 | 0.0010 | 0.50 |
+| 10,000 | 6 px | 0.0012 | 0.0027 | 0.0031 | 0.50 |
+| 100,000 | 0 px | 0.0090 | 0.0086 | 0.0133 | 1.50 |
+| 100,000 | 3 px | 0.0084 | 0.0079 | 0.0083 | 1.50 |
+| 100,000 | 6 px | 0.0082 | 0.0100 | 0.0188 | 1.50 |
+
+The grid uses 100 rows and 100 or 1,000 columns. Each cell is 16 × 16 logical
+pixels with a radius-4 circle at its center, recorded at 0.01 approximation
+tolerance. Visit key `(7919 × i + 23) mod count` starting with warmup zero.
+Edge offsets are (3.75, 0), (6.75, 0) and (6.8, 6.8) respectively. The diagonal
+avoids the adjacent circle at 6 px. Misses use (8, 8) for all tolerances.
+
+#### B4 area and overlap queries
+
+| Scene and query | p50 | p95 | p99 | p95 range | p95 limit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 100k crossing | 0.2345 | 0.3016 | 0.3852 | 0.2807–0.3877 | 4 |
+| 100k enclosed | 0.2395 | 0.3287 | 0.4026 | 0.3227–0.3923 | 4 |
+| 10k coincident, frontmost | 0.0003 | 0.0003 | 0.0003 | 0.0003–0.0005 | — |
+| 10k coincident, cycle all | 2.0686 | 2.3748 | 2.6938 | 2.3023–3.3616 | — |
+| 10k coincident, miss all | 4.0097 | 4.2865 | 4.6543 | 4.2517–5.0355 | — |
+
+Marquees visit 10 × 10 cells starting at column `73i mod 991` and row
+`43i mod 91`. Alternate a full 160 × 160 box with a 5 px inset on all sides.
+Crossing returns 100 keys in reverse order. Enclosure alternates 100 and 64.
+For the adversarial scene all 10,000 keys use the same circle. At 3 px the
+center returns key 9999 first and cycling returns every key back to zero.
+The (6.5, 6.5) miss survives every bounds check and forces 10,000 outline tests.
+Only correctness is mandatory for this separate scene. High overlap still
+costs linear work.
+
+#### B4 index and correctness
+
+| Circles | First index median | Maximum | Peak block allocation |
+| ---: | ---: | ---: | ---: |
+| 10,000 | 0.1202 ms | 0.1244 ms | 25,000 bytes |
+| 100,000 | 1.7494 ms | 2.0865 ms | 250,000 bytes |
+
+The index clock starts after recording and retention. The flat grid uses one
+boxed array of 16-entry block bounds with no auxiliary index tree. The byte
+count measures that allocation’s payload, excluding allocator metadata, paths,
+paint commands and result buffers. Each process instanced the same layer across
+1,000 pans per grid and checked the hit every time. The
+[core test](../crates/silvan-core/src/canvas/hits.rs) also checks that the
+index address stays fixed through 1,000 changes in the outer transform.
+
+The [oracle](../tools/cad/oracle.rs) replayed the same seed `0x0600` in each
+process. Each run checked the following cases with **zero disagreements**.
+
+- 10,000 point queries compared indexed first and all hits with an exhaustive
+  reverse paint traversal. The reference shares the vector path predicates
+  and computes transforms, rectangular tests, clip eligibility and ordering
+  independently. It recorded 12,547 ring, 8,528 expanded stroke, 3,679 rectangle
+  and 644 screen handle hits. Three retained instances included reflected and
+  sheared transforms, a 0.125-unit clip, a holed mask, transparent paint,
+  a zero-opacity group and a singular transform.
+- 10,000 marquee queries checked both policies against all 144 transformed
+  rectangles and triangles with independent convex polygon clipping. There were
+  70,094 crossing and 3,863 enclosed hits. Every point and area result appeared
+  in its candidate list in order, including multiplicity.
+- The [integration tests](../tests/canvas/picking.rs) cover repeated keys,
+  reordering, replacement, half-open rectangles, curved clips, edge contact,
+  thin intersections, disconnected islands and cancelled contours. The
+  [vector tests](../crates/silvan-vector/src/coverage.rs) also check a clipped
+  lens and a sheared ellipse.
+
+#### B4 precision and recovery
+
+The [precision replay](../tools/cad/precision.rs) used 63 combinations per
+process. Model origins were (0, 0), (+10⁹, −10⁹) and (−10⁹, +10⁹), with seven
+decade scales from 0.001 to 1,000 logical px per unit and device scales 1×,
+1.5× and 2×. Each 128 × 96 logical scene included 0.001-unit details. Only
+relative coordinates were converted to single precision.
+
+| Check | Worst observed across all runs | Required |
+| --- | ---: | ---: |
+| Round trip, including reprojection | 0.000122071 logical px | ≤ 0.01 |
+| Anchor displacement after either half of 1,000 zoom pairs per combination | 0.000976563 physical px | ≤ 0.25 |
+| Difference from origin-centered rendering | 0 physical px | ≤ 1 |
+| Wrong key at eligible detail spacing | 0 of 144 checks per process | 0 |
+| Invalid matrix accepted or camera changed | 0 | 0 |
+
+Zoom factors alternated 1.1 and its reciprocal about the small feature.
+All comparisons gave identical RGBA buffers. A separate recovery test dropped
+the first renderer, created a second device from the retained scene and
+verified identical pixels and the frontmost key on both sides of a clip.
+This covers offscreen recreation. Live application surface recovery remains
+part of B5.
+
+#### M3 compatibility checks
+
+Five alternating pairs of the frozen client passed every correctness check.
+The 0.5.0 build came from `9c0c4f1`. Compare its
+[report](results/v0.6.0/m3/windows-dx12/cad.baseline.json) and
+[raw samples](results/v0.6.0/m3/windows-dx12/cad.baseline.samples.json)
+with the [M3 report](results/v0.6.0/m3/windows-dx12/cad.json) and
+[raw samples](results/v0.6.0/m3/windows-dx12/cad.samples.json).
+The four warmups and original short series are unchanged. This provides a
+direct comparison with the old picker independently of the longer B4 traces.
+
+| Frozen query | 0.5.0 p95 | M3 p95 | Decision |
+| --- | ---: | ---: | --- |
+| Circle, exact | 0.0019 ms | 0.0014 ms | No increase |
+| Circle, 3 px | 3.8354 ms | 0.0012 ms | Passed 0.5 ms |
+| Square, exact | 0.0021 ms | 0.0014 ms | No increase |
+| Square, 3 px | 0.6569 ms | 0.0012 ms | Diagnostic |
+| Pan beside 10k leaves | 45.5995 ms | 0.0088 ms | Passed 4 ms |
+| Select at 10k | 104.3147 ms | 21.5285 ms | Missed 8 ms on the persistent tree |
+| Toggle at 10k | 1,279.6408 ms | 302.2927 ms | Missed 16 ms on the persistent tree |
+| Flush with zero hidden leaves | 0.0147 ms | 0.0194 ms | Repeat with profiling disabled |
+
+The comparison command exited with a timing failure on the persistent
+tree. Eight of ten limits now pass. The two remaining misses belong to the
+original widget whose row IDs must outlive scrolling and disclosure. Use the
+[M2 explorer](../docs/collections.md#virtual-assembly-explorer) for large models.
+The 3 px circle query that remained open after M2 now passes in the unchanged
+client and in all three B4 input distributions.
+
+The [B1 replay](results/v0.6.0/m3/windows-dx12/update.json) passed 50,000 steps,
+8,500 checkpoints and the 2.5× work ceiling. The highest measured work ratio
+was 2.0003×. The large persistent tree beside a focused editor measured
+0.0274 ms p95 for pan and 22.9490 ms for selection. The
+[B2 and B3 replay](results/v0.6.0/m3/windows-dx12/assembly.json) passed all
+limits with a peak of 37 rows and 41 nodes. At 100k hidden leaves the virtual
+explorer recorded 0.0032 ms p95 for pan, 0.3058 ms for selection, 1.5441 ms for
+expansion and 1.5015 ms for collapse.
+
+The [DX12 reference suite](results/v0.6.0/m3/windows-dx12/release.json) passed
+with 199 metrics and 12 editor samples. The original list used 52 nodes and
+566,737 retained heap bytes. Canvas draws stayed at 32 and idle submissions at
+zero. Static first paint took 678.7052 ms. The gallery binary occupied
+13,474,816 bytes. The [legacy replay](results/v0.6.0/m3/windows-dx12/legacy.json)
+passed five CPU trials and five two-window trials with 250 presentations.
+Clean build and incremental template timings remain part of release qualification.
+
+#### M3 short-operation repeat
+
+The [independent paired repeat](results/v0.6.0/m3/windows-dx12/controls.json)
+used `python tools/cad/controls.py --output target/controls.json` after the
+other verification jobs finished on 16 December. It extended each series
+to 32 warmups and 256 samples across five alternating pairs. Values are
+median p95 in µs.
+
+| Operation | Profiled 0.5.0 | Profiled M3 | Normal 0.5.0 | Normal M3 |
+| --- | ---: | ---: | ---: | ---: |
+| Select and flush with zero hidden leaves | 23.3 | 22.6 | 14.1 | 10.6 |
+| Exact square pick | 1.6 | 1.2 | 1.2 | 1.3 |
+| Exact circle pick | 1.6 | 1.4 | 1.4 | 1.4 |
+
+The 4.7 µs increase in the short profiled flush did not repeat. Exact circle
+picking matched the baseline without profiling. The normal square measurement
+rose 0.1 µs with overlapping run ranges of 1.1–1.4 µs and 1.1–1.9 µs. The
+profiled measurements went in the other direction in both series. Track the
+small variation with B9. No historical limits changed.
+
 ## B5. Live views
 
 Start with one visible view, then register a second producer after presentation. Exercise sizes from 320 × 240 to 1,920 × 1,080 physical px. Run 100 create, detach, resize, re-dock and retire cycles per process. Include a second offscreen device and a window that never samples the surface.
@@ -379,4 +559,4 @@ Any existing budget violation fails qualification. For an unaffected metric that
 | Milestone exit | Five paired reference runs where comparable, raw traces, timing distributions and a written decision on any missed target |
 | Final candidate | B1–B9, cold-start series, full endurance session, physical platform matrix and extracted source-kit walkthrough |
 
-The [M0 runner](#reproduce-or-audit) covers the original assessment and paired control runs. The [B1 runner](#m1-verification) covers bounded updates. The [explorer runner](#m2-verification) covers B2 and B3. Add the remaining workloads and limits with their owning milestones. Preserve the historical profile so that future results can still be compared with 0.5.0.
+The [M0 runner](#reproduce-or-audit) covers the original assessment and paired control runs. The [B1 runner](#m1-verification) covers bounded updates. The [explorer runner](#m2-verification) covers B2 and B3. The [geometry runner](#m3-verification) covers B4. Add the remaining workloads and limits with their owning milestones. Preserve the historical profile so that future results can still be compared with 0.5.0.

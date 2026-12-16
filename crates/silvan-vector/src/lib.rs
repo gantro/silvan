@@ -2,6 +2,8 @@
 //!
 //! Glyph outlines, prepared SVG assets and canvas paths share this geometry.
 
+#[doc(hidden)]
+pub mod coverage;
 pub mod path;
 mod slug;
 pub use slug::encode_slug;

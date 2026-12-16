@@ -522,6 +522,14 @@ impl<'a> LayoutTree<'a> {
             point,
         )
     }
+    /// As canvas_point, retaining double precision through the inverse mapping.
+    #[cfg(feature = "canvas")]
+    pub fn canvas_point_f64(&self, id: NodeId, point: [f64; 2]) -> Option<[f64; 2]> {
+        crate::canvas::project_f64(
+            silvan_vector::path::checked_inverse(self.canvas_to_window(id)?)?,
+            point,
+        )
+    }
     /// Intrinsic drawing to logical window, including object fit, nested CSS
     /// transforms and ancestor scroll. Captured points need no containment test.
     #[cfg(feature = "canvas")]

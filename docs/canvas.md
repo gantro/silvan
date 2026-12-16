@@ -94,6 +94,23 @@ centers the bounds in the intrinsic drawing with uniform scale and clears
 rotation. `reset` restores identity. Invalid pan, fit and zoom requests return
 `false` and leave the previous transform intact.
 
+### Large model coordinates
+
+Keep both the model and the origin in `f64`. Choose an origin near the
+viewport, subtract it from model points before creating any single-precision
+geometry, then use `camera.rebased_transform(origin)?` for both painting and
+picking that local layer. For example, a model point at `1e9 + 0.001` and
+an origin of `1e9` leave a local displacement close to `0.001`. Converting
+the two absolute coordinates to `f32` first loses the displacement.
+
+Use `model_to_drawing_f64` and `drawing_to_model_f64` with **absolute** model
+coordinates. At the host boundary use `layout.canvas_point_f64(id, position)`.
+The existing `f32` calls remain available. `set_transform`, `pan_f64` and
+`zoom_at_f64` return false on failure and preserve the previous camera.
+Nonfinite and noninvertible transforms are rejected. These checks cannot
+restore precision lost in source data or guarantee stability for ill-conditioned
+matrices. Rebase again when panning far from the current local origin.
+
 ### Keyed hit regions
 
 Use the same recording for paint and input. Give interactive fills stable
@@ -141,12 +158,42 @@ recorded groups. The view also checks the host's masks, visibility, stacking and
 modal state. `finish()` and `draw()` carry paint only. For a single path use
 `hit_test` or `hit_test_with_tolerance`.
 
-For dense scenes, retain the interactive layer across pans. The first
-zero-tolerance pick builds a bounds index for large recordings. Reusing the
-layer shares that index, even across multiple transformed instances. Nearby
-shapes recorded consecutively make it easier to skip whole ranges. Fully
-overlapping regions and positive tolerances can still require a linear scan.
-The frontmost eligible key always wins.
+For dense scenes, retain the interactive layer across pans. The first point
+or rectangle query builds a bounds index for recordings with at least 128
+entries. To warm a retained layer explicitly, call `layer.hits().prepare_index()`.
+The returned byte count covers the local block array. Each instance shares its
+source layer’s index. Indexing consecutive paint ranges preserves order.
+Keep spatial neighbors together when paint order permits. A block with mixed
+groups falls back to traversal, and a stack of coincident objects can require
+a linear scan.
+
+### Cycling and directional selection
+
+Use `view.canvas_hits(id, position)` for all hits in a hosted canvas with the
+same pointer eligibility and tolerance as `canvas_hit`. Use the following
+operations on `HitRegions` for a standalone layer. Pass the complete affine
+from its local space to logical window pixels. See the [picking example](../examples/picking/main.rs).
+
+| Operation | Result |
+| --- | --- |
+| `pick_candidates(m, p, tolerance)` | Conservative bounds candidates, including possible holes. Ancestor clips test the pointer exactly. |
+| `pick_all(m, p, tolerance)` | Exact point hits with the same outline tolerance as `pick`. Its first result is the frontmost key. |
+| `query_rect(m, rect, Marquee::Bounds)` | Conservative candidates. A transformed bounding box, clip or empty part of a curve can yield a false positive. |
+| `query_rect(m, rect, Marquee::Enclosed)` | Nonempty visible fill entirely inside the window. Edges may coincide. |
+| `query_rect(m, rect, Marquee::Crossing)` | Visible fill with positive area inside the window. A tangent or shared edge alone is insufficient. |
+
+Normalize the drag rectangle and pass the original horizontal coordinates to
+`Marquee::from_drag(start_x, end_x)`. Rightward drags enclose and leftward drags
+cross. Empty rectangles yield no results. Marquee selection applies all
+recorded clips to the painted contours, including holes and expanded strokes.
+It has no point tolerance. The caller owns any host viewport cropping.
+
+All lists run front to back, including one occurrence per matching instance.
+For a single logical selection per object, keep the first occurrence of each key.
+For distinct instance identities, assign distinct application keys when recording.
+An enclosed instance qualifies independently of another copy outside the window.
+Decorative paint and foreground occlusion do not suppress underlying hits.
+The application owns cycling, snap ranking, depth and 3D ray queries.
 
 ### Pointer capture and sampling
 

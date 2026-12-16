@@ -1128,6 +1128,24 @@ impl<'a> InputView<'a> {
     /// current modal, popups, CSS masks and topmost painted target.
     #[cfg(feature = "canvas")]
     pub fn canvas_hit(&self, id: NodeId, position: [f32; 2]) -> Option<u64> {
+        let (binding, m) = self.canvas_target(id, position)?;
+        binding.hits.pick(m, position, binding.tolerance)
+    }
+    /// All keyed occurrences at this position with the same eligibility
+    /// checks and logical-pixel tolerance as canvas_hit, front to back.
+    #[cfg(feature = "canvas")]
+    pub fn canvas_hits(&self, id: NodeId, position: [f32; 2]) -> Vec<u64> {
+        self.canvas_target(id, position)
+            .map_or_else(Vec::new, |(binding, m)| {
+                binding.hits.pick_all(m, position, binding.tolerance)
+            })
+    }
+    #[cfg(feature = "canvas")]
+    fn canvas_target(
+        &self,
+        id: NodeId,
+        position: [f32; 2],
+    ) -> Option<(&crate::document::CanvasBinding, kurbo::Affine)> {
         let binding = self.document.canvases.get(&id)?;
         if !self.eligible(id)
             || !self.layout.canvas_contains(id, position)
@@ -1137,11 +1155,7 @@ impl<'a> InputView<'a> {
         {
             return None;
         }
-        binding.hits.pick(
-            self.layout.canvas_to_window(id)?,
-            position,
-            binding.tolerance,
-        )
+        Some((binding, self.layout.canvas_to_window(id)?))
     }
     fn event_context(&self, id: NodeId, position: [f32; 2]) -> EventContext {
         #[cfg(not(feature = "canvas"))]

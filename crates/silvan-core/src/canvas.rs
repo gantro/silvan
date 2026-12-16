@@ -10,9 +10,9 @@ use std::sync::Arc;
 mod camera;
 mod hits;
 mod recording;
-pub(crate) use camera::project;
 pub use camera::{Camera, TwoContact};
-pub use hits::HitRegions;
+pub(crate) use camera::{project, project_f64};
+pub use hits::{HitRegions, Marquee};
 pub use recording::CanvasLayer;
 
 #[derive(Default)]

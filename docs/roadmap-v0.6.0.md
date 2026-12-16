@@ -1,10 +1,10 @@
 # Silvan 0.6.0 development plan
 
-**M2 complete · 15 December 2026 · Baseline 0.5.0 at `9c0c4f1` · [M2 measurements](../benchmarks/cad-v0.6.0.md#m2-verification)**
+**M3 complete · 16 December 2026 · Baseline 0.5.0 at `9c0c4f1` · [M3 measurements](../benchmarks/cad-v0.6.0.md#m3-verification)**
 
 A designer should be able to pan a drawing beside a large assembly tree, edit several parts in one operation, detach a second view, and recover from a failed save without losing work. The primary deliverable is a runnable **CAD workbench** built through Silvan’s public Rust API. Every milestone adds a testable part of that workflow.
 
-**Current decision.** Use the [virtual assembly explorer](collections.md#virtual-assembly-explorer) for large models. Keep `tree()` for outlines that require persistent row IDs. [B2 and B3 passed](../benchmarks/cad-v0.6.0.md#m2-verification) through 100,000 loaded leaves with a peak of 37 mounted rows. M3’s remaining 3 px picking cost is the next measured interaction bottleneck. The [M0 compatibility fixture](../benchmarks/cad-v0.6.0.md#m0-baseline-replay) and [M1 bounded update work](#m1-bounded-update-work) remain regression controls.
+**Current decision.** Use the [virtual assembly explorer](collections.md#virtual-assembly-explorer) for large models and [indexed hit regions](canvas.md#cycling-and-directional-selection) for dense drawings. [B4 passed](../benchmarks/cad-v0.6.0.md#m3-verification) at all three tolerances through 100,000 circles. The next milestone is [M4](#m4-live-gpu-viewports), which covers independent live views and device recovery. Keep `tree()` for outlines that require persistent row IDs.
 
 ## What earns an A−
 
@@ -35,14 +35,14 @@ Keep Rust 1.95 and current default features. Keep core and compiler independent 
 
 ## Delivery sequence
 
-Estimates are **engineering weeks of effort**, including tests and documentation. They assume familiarity with the codebase, existing desktop infrastructure and access to test hardware. They exclude waiting for equipment and the optional pilot. The original estimate was 42–65 weeks. The remaining M3–M10 estimates sum to 32–49 engineering weeks. Re-estimate after M4. Calendar time depends on staffing and overlap.
+Estimates are **engineering weeks of effort**, including tests and documentation. They assume familiarity with the codebase, existing desktop infrastructure and access to test hardware. They exclude waiting for equipment and the optional pilot. The original estimate was 42–65 weeks. The remaining M4–M10 estimates sum to 28–43 engineering weeks. Re-estimate after M4. Calendar time depends on staffing and overlap.
 
 | Milestone | Depends on | Effort | Demonstrable result |
 | --- | --- | ---: | --- |
 | [M0](#m0-baseline-and-test-fixtures) | 0.5.0 | 2–3 | **Complete.** Reproducible baseline, frozen consumer and failing performance checks |
 | [M1](#m1-bounded-update-work) | M0 | 3–5 | **Complete.** Responsive canvas inside a multi-panel document |
 | [M2](#m2-assembly-tree) | M1 | 5–8 | **Complete.** Virtualized, accessible, multi-select assembly explorer |
-| [M3](#m3-picking-and-coordinate-precision) | M0 | 4–6 | Dense vector picking, area queries and large-coordinate demonstration |
+| [M3](#m3-picking-and-coordinate-precision) | M0 | 4–6 | **Complete.** Indexed point picks, directional marquees and a rebased drawing |
 | [M4](#m4-live-gpu-viewports) | M0 | 4–6 | Independent GPU views created and retired during a session |
 | [M5](#m5-commands-and-menus) | M0 | 4–6 | Rebindable commands, nested menus, toolbars and searchable palette |
 | [M6](#m6-docking-and-documents) | M1, M4, M5 | 7–11 | Keyboard-operable docking, window detachment and saved layouts |
@@ -51,13 +51,13 @@ Estimates are **engineering weeks of effort**, including tests and documentation
 | [M9](#m9-integrated-workbench) | M1–M8 | 4–6 | Complete two-document workbench, profiling and endurance report |
 | [M10](#m10-release-qualification) | M9 | 2–3 | Verified source kit, platform matrix and signed-off decision record |
 
-Core can start M2 → M7. Graphics starts M4 before M3 if one engineer owns both, so desktop can start docking sooner. Desktop starts M5, then M6 once M1 and M4 pass. Arrange access to the outstanding [test equipment](#desktop-baseline-and-m10-equipment) and test accessibility with each widget. M8 can begin with the explorer and canvas, then M9 verifies it in the completed docking layout.
+Core can start M7. Graphics can start M4. Desktop can start M5, then M6 when M4 and M5 pass. Arrange access to the outstanding [test equipment](#desktop-baseline-and-m10-equipment) and test accessibility with each widget. M8 can begin with the explorer and canvas, then M9 verifies it in the completed docking layout.
 
 ### Delivery checkpoints
 
 | Review | Proceed when | If the check fails |
 | --- | --- | --- |
-| Scalability after M1–M3 | [B1–B4](../benchmarks/cad-v0.6.0.md#b1-update-work) pass on the reference fixture. | Separate the original tree, virtual tree and canvas-only traces. Fix repeated work before increasing panel complexity. |
+| Scalability after M1–M3 | [B1–B4](../benchmarks/cad-v0.6.0.md#b1-update-work) **passed** on the [M3 reference build](#m3-picking-and-coordinate-precision). | Separate the original tree, virtual tree and canvas-only traces. Fix repeated work before increasing panel complexity. |
 | Desktop integration after M4–M8 | [B5–B6](../benchmarks/cad-v0.6.0.md#b5-live-views) and the input replay pass. A failed detach leaves the original editor usable. | Exercise registration failure and focus transfer independently. Keep the last working single-window layout available during development. |
 | Candidate freeze before M9 | Public API, fixtures, benchmark limits and the hardware matrix have been reviewed. | Re-estimate outstanding work and publish a preview if needed. Defer the independent pilot, vendor-specific device packages and cosmetic customization first. |
 | Release decision after M10 | [B7–B9](../benchmarks/cad-v0.6.0.md#b7-desktop-workbench) and every A− row have evidence. | Keep the failed row open with its reproducer and owner. Rerun the affected workflow and integrated suite after the fix. |
@@ -191,12 +191,51 @@ Track the repeated increases in the zero-hidden-leaf flush (+4.4 µs) and exact 
 
 **Owners** · Core canvas, vector, facade · **Artifact** · An interactive drawing and an exhaustive geometry oracle.
 
-- [ ] Extend [hit-region indexing](../crates/silvan-core/src/canvas/hits.rs) to positive tolerances. Conservatively project the logical-pixel search area through nested transforms, then run exact shape and clip tests. Retain reverse painter order, even-odd holes, expanded strokes, transparent paint rules and exact rectangle boundaries.
-- [ ] Provide ordered candidate queries for cycling through overlaps. Distinguish bounds candidates from exact window containment and crossing selection. Define duplicate-key behavior for repeated instances. Keep snap ranking, occlusion and 3D ray tests in the application.
-- [ ] Add checked `f64` point conversions alongside [existing camera methods](../crates/silvan-core/src/canvas/camera.rs). Demonstrate a local drawing origin near the camera before conversion to GPU precision. Reject invalid or singular transforms without changing the previous camera.
-- [ ] Test large offsets, shear, reflection, narrow clips, 1×–2× scale changes and repeated zoom anchored on one feature. Compare hit coordinates and rendered pixels with an equivalent origin-centered scene.
+- [x] Extend [hit-region indexing](../crates/silvan-core/src/canvas/hits.rs) to positive tolerances. Conservatively project the logical-pixel search area through nested transforms, then run exact shape and clip tests. Retain reverse painter order, even-odd holes, expanded strokes, transparent paint rules and exact rectangle boundaries.
+- [x] Provide ordered candidate queries for cycling through overlaps. Distinguish bounds candidates from exact window containment and crossing selection. Define duplicate-key behavior for repeated instances. Keep snap ranking, occlusion and 3D ray tests in the application.
+- [x] Add checked `f64` point conversions alongside [existing camera methods](../crates/silvan-core/src/canvas/camera.rs). Demonstrate a local drawing origin near the camera before conversion to GPU precision. Reject invalid or singular transforms without changing the previous camera.
+- [x] Test large offsets, shear, reflection, narrow clips, 1×–2× scale changes and repeated zoom anchored on one feature. Compare hit coordinates and rendered pixels with an equivalent origin-centered scene.
 
 **Accept when** B4 passes with no oracle disagreements. Verify the frontmost key remains stable after pan, reorder, clipping and recovery. Marquee direction changes selection policy predictably. No existing `f32` caller requires edits.
+
+**B4 passed on 15 December 2026** with build `d8eb4b750319+f6c2a834e081788a`.
+Run `cargo run --locked --release -p silvan --example picking` to try the
+[interactive drawing](../examples/README.md#geometry-selection). The
+[full report](../benchmarks/cad-v0.6.0.md#m3-verification) and
+[raw data](../benchmarks/results/v0.6.0/m3/windows-dx12/geometry.json) include
+29,440 timed queries and the separate overlap case. All 20 budgeted series
+passed in every reference process.
+
+| Acceptance check | Observed outcome |
+| --- | --- |
+| Indexed point picks | For 10k circles, the largest median p95 of center, near-edge and miss queries was 0.0015 ms exact, 0.0012 ms at 3 px and 0.0031 ms at 6 px. At 100k the slowest was 0.0188 ms against 1.50 ms. The retained index survived 1,000 pans per grid. |
+| Candidates and ordering | The [exhaustive replay](../tools/cad/oracle.rs) found no disagreements or missing candidates across 10,000 seeded point and 10,000 seeded area queries per run. The [integration tests](../tests/canvas/picking.rs) confirmed the frontmost key followed paint order after reorder, pan, clipping and rebinding. Repeated instances preserve one occurrence per matching key per instance. |
+| Directional selection | On 100k circles a 100-cell crossing took 0.3016 ms p95 and enclosure took 0.3287 ms against 4 ms. The native smoke test clicked through two overlapping parts and checked both drag directions. Left-to-right encloses the visible fill. Right-to-left requires positive-area overlap. |
+| Camera and recovery | All 63 origin, scale and DPI combinations passed. Worst round-trip error was 0.000123 logical px or less and maximum anchor drift was below 0.001 physical px across 1,000 zoom pairs. Locally rebased renders matched byte for byte. Invalid inverses preserved the camera. Recreating the offscreen device preserved the pixels and keys on both sides of a clip. |
+| Source compatibility | The original `f32` signatures remain available. The [canvas guide](canvas.md#large-model-coordinates) covers the new `f64` conversions, local origins, query modes and duplicate keys. The frozen client and existing viewport continue to use the original API. |
+
+**Implementation and limits.** The [picker](../crates/silvan-core/src/canvas/hits.rs)
+projects the logical search square through each inverse transform. The bounds
+test is conservative. Final point tests use the recorded paths and exact clip
+predicates. The [area test](../crates/silvan-vector/src/coverage.rs) compares
+winding intervals of the filled contours and clips. Complex contours can
+require pairwise curve intersection work. Fully coincident shapes defeat
+bounds rejection. Cycling 10k coincident hits took 2.3748 ms p95 and a miss
+through the stack took 4.2865 ms. Ranking, 3D occlusion and rays remain
+application responsibilities.
+
+**Scalability checkpoint.** B1–B4 passed together. The [B1 update replay](../benchmarks/results/v0.6.0/m3/windows-dx12/update.json) passed 50,000 steps with at most 2.0003× the dependency work per doubling. The [B2–B3 rerun](../benchmarks/results/v0.6.0/m3/windows-dx12/assembly.json) still peaked at 37 rows and 41 nodes. At 10k leaves it measured 0.0032 ms p95 for pan, 0.3692 ms for selection, 1.9653 ms for expansion and 1.8803 ms for collapse.
+
+**Compatibility.** The [paired replay](../benchmarks/cad-v0.6.0.md#m3-compatibility-checks) found no correctness failures. The 3 px circle pick improved from 3.8354 ms p95 on 0.5.0 to 0.0012 ms on M3, passing the original 0.5 ms limit. Eight of ten timing limits passed. The persistent tree still missed the 8 ms selection and 16 ms toggle targets at 10k leaves, measuring 21.5285 and 302.2927 ms. The virtual explorer remains the recommended large-model API.
+
+**Verification completed 16 December 2026**
+
+- The workspace passed 292 tests. Both manual grid profiles passed separately in release mode. Isolated macros, accessibility, canvas, GPU and text runs passed 71, 125, 47, 3 and 6 tests respectively. No-default, headless and reduced desktop builds passed.
+- Rust formatting and Clippy with warnings denied passed for the workspace and the downstream geometry probe. All 14 workspace checks, 40 CAD validator tests, 12 release tests and the asset audit passed. Offline packaging verified the extracted source kit, nine crates and an archive-only consumer. All ten hashes matched. The manifests remain at 0.5.0.
+- The [DX12 release suite](../benchmarks/results/v0.6.0/m3/windows-dx12/release.json) passed with 199 metrics and 12 editor samples. The [legacy replay](../benchmarks/results/v0.6.0/m3/windows-dx12/legacy.json) passed five CPU and five two-window trials. Windows passed the picking and assembly smoke tests and the assembly, original tree and general input UI Automation checks.
+- The picking, viewport and assembly examples and the desktop probe passed cross-compilation checks for x86-64 Linux and Apple Silicon macOS. [Desktop CI](../.github/workflows/ci.yml) now exercises the picking smoke test. Only Windows ran on physical hardware here. Linux and macOS hardware verification remains open for release qualification.
+
+**B9 follow-up.** The [independent repeat](../benchmarks/cad-v0.6.0.md#m3-short-operation-repeat) did not reproduce the short profiled flush slowdown. Without profiling, exact circle picks matched 0.5.0 and exact square picks rose 0.1 µs with overlapping run ranges. Keep those measurements visible for release qualification.
 
 ## M4. Live GPU viewports
 

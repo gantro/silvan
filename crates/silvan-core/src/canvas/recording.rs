@@ -9,6 +9,10 @@ pub struct CanvasLayer {
 }
 
 impl CanvasLayer {
+    /// The immutable region map and lazy index shared by every instance.
+    pub fn hits(&self) -> &HitRegions {
+        &self.hits
+    }
     pub fn commands(&self) -> &Arc<[PaintCommand]> {
         &self.commands
     }

@@ -14,9 +14,13 @@ impl Default for Camera {
 }
 
 pub(crate) fn project(transform: Affine, point: [f32; 2]) -> Option<[f32; 2]> {
-    let p = transform * Point::new(point[0].into(), point[1].into());
-    let result = [p.x as f32, p.y as f32];
+    let result = project_f64(transform, point.map(f64::from))?.map(|v| v as f32);
     result.iter().all(|v| v.is_finite()).then_some(result)
+}
+
+pub(crate) fn project_f64(transform: Affine, [x, y]: [f64; 2]) -> Option<[f64; 2]> {
+    let p = transform * Point::new(x, y);
+    p.is_finite().then_some([p.x, p.y])
 }
 
 impl Camera {
@@ -33,22 +37,40 @@ impl Camera {
     pub fn drawing_to_model(self, point: [f32; 2]) -> Option<[f32; 2]> {
         project(checked_inverse(self.0)?, point)
     }
-    fn replace(&mut self, transform: Affine) -> bool {
+    pub fn model_to_drawing_f64(self, point: [f64; 2]) -> Option<[f64; 2]> {
+        project_f64(self.0, point)
+    }
+    pub fn drawing_to_model_f64(self, point: [f64; 2]) -> Option<[f64; 2]> {
+        project_f64(checked_inverse(self.0)?, point)
+    }
+    /// Transform a layer whose coordinates are relative to a nearby model origin.
+    /// Subtract that origin in f64 before recording any f32 geometry.
+    pub fn rebased_transform(self, [x, y]: [f64; 2]) -> Option<Affine> {
+        Self::from_transform(self.0 * Affine::translate((x, y))).map(Self::transform)
+    }
+    /// Install an invertible transform atomically.
+    pub fn set_transform(&mut self, transform: Affine) -> bool {
         let Some(next) = Self::from_transform(transform) else {
             return false;
         };
         *self = next;
         true
     }
-    pub fn pan(&mut self, [x, y]: [f32; 2]) -> bool {
-        self.replace(Affine::translate((x.into(), y.into())) * self.0)
+    pub fn pan(&mut self, delta: [f32; 2]) -> bool {
+        self.pan_f64(delta.map(f64::from))
     }
-    pub fn zoom_at(&mut self, [x, y]: [f32; 2], factor: f64) -> bool {
+    pub fn pan_f64(&mut self, [x, y]: [f64; 2]) -> bool {
+        self.set_transform(Affine::translate((x, y)) * self.0)
+    }
+    pub fn zoom_at(&mut self, anchor: [f32; 2], factor: f64) -> bool {
+        self.zoom_at_f64(anchor.map(f64::from), factor)
+    }
+    pub fn zoom_at_f64(&mut self, [x, y]: [f64; 2], factor: f64) -> bool {
         if factor <= 0. || !factor.is_finite() {
             return false;
         }
-        let anchor = Affine::translate((x.into(), y.into()));
-        self.replace(anchor * Affine::scale(factor) * anchor.inverse() * self.0)
+        let anchor = Affine::translate((x, y));
+        self.set_transform(anchor * Affine::scale(factor) * anchor.inverse() * self.0)
     }
     /// Replace rotation and pan with a centered, uniform fit.
     pub fn fit(&mut self, bounds: Rect, [w, h]: [f32; 2]) -> bool {
@@ -64,7 +86,7 @@ impl Camera {
             f64::from(bounds.x) + f64::from(bounds.width) * 0.5,
             f64::from(bounds.y) + f64::from(bounds.height) * 0.5,
         );
-        self.replace(
+        self.set_transform(
             Affine::translate((f64::from(w) * 0.5, f64::from(h) * 0.5))
                 * Affine::scale(scale)
                 * Affine::translate((-center.0, -center.1)),

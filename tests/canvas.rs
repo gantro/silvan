@@ -6,6 +6,8 @@ mod damage;
 #[cfg(feature = "macros")]
 #[path = "canvas/interaction.rs"]
 mod interaction;
+#[path = "canvas/picking.rs"]
+mod picking;
 #[cfg(feature = "headless")]
 #[path = "canvas/pixels.rs"]
 mod pixels;
