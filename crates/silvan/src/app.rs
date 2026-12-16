@@ -14,6 +14,8 @@ enum Asset {
 #[must_use]
 #[derive(Clone)]
 pub struct App<'a> {
+    #[cfg(feature = "desktop")]
+    position: Option<[f32; 2]>,
     title: String,
     size: [u32; 2],
     clear: Option<Color>,
@@ -32,6 +34,8 @@ impl Default for App<'_> {
     fn default() -> Self {
         Self {
             title: "Silvan".into(),
+            #[cfg(feature = "desktop")]
+            position: None,
             size: [800, 600],
             clear: None,
             theme: None,
@@ -63,6 +67,12 @@ impl<'a> App<'a> {
     /// Set the initial width and height in logical pixels. Both must be positive.
     pub fn size(mut self, width: u32, height: u32) -> Self {
         self.size = [width, height];
+        self
+    }
+    /// Request a logical outer position for a window group member where supported.
+    #[cfg(feature = "desktop")]
+    pub fn position(mut self, x: f32, y: f32) -> Self {
+        self.position = Some([x, y]);
         self
     }
 
@@ -258,6 +268,7 @@ impl<'a, M: Send + 'static> Windows<'a, M> {
     /// Obtain a UI-thread factory before handing the event loop to run.
     pub fn opener(&self) -> WindowOpener<'a, M> {
         WindowOpener {
+            handoff: None,
             defaults: self.defaults.clone(),
             queue: self.native.queue(),
             close_request: None,
@@ -299,6 +310,7 @@ impl<'a> App<'a> {
         #[cfg(feature = "hot-reload")] watches: crate::hot_reload::Watches<M>,
     ) -> crate::Result<silvan_winit::WindowSpec<'a, M>> {
         let latency = self.frame_latency;
+        let position = self.position;
         let (title, size, clear) = (self.title.clone(), self.size, self.clear);
         #[cfg(feature = "hot-reload")]
         let (mut watch, sheet) = self
@@ -324,7 +336,11 @@ impl<'a> App<'a> {
                 handler(event, view, handle)
             }
         };
-        Ok(silvan_winit::WindowSpec::new(title, size, view, clear, handler).frame_latency(latency))
+        Ok(
+            silvan_winit::WindowSpec::new(title, size, view, clear, handler)
+                .frame_latency(latency)
+                .position(position),
+        )
     }
 }
 
@@ -332,6 +348,7 @@ impl<'a> App<'a> {
 /// It does not own the event loop. Send workers a WindowHandle instead.
 #[cfg(feature = "desktop")]
 pub struct WindowOpener<'a, M: Send + 'static> {
+    handoff: Option<Rc<silvan_winit::Handoff<'a>>>,
     defaults: App<'a>,
     queue: silvan_winit::WindowQueue<'a, M>,
     close_request: Option<Rc<dyn Fn() -> M + 'a>>,
@@ -342,6 +359,7 @@ pub struct WindowOpener<'a, M: Send + 'static> {
 impl<M: Send + 'static> Clone for WindowOpener<'_, M> {
     fn clone(&self) -> Self {
         Self {
+            handoff: self.handoff.clone(),
             defaults: self.defaults.clone(),
             queue: self.queue.clone(),
             close_request: self.close_request.clone(),
@@ -352,6 +370,16 @@ impl<M: Send + 'static> Clone for WindowOpener<'_, M> {
 }
 #[cfg(feature = "desktop")]
 impl<'a, M: Send + 'static> WindowOpener<'a, M> {
+    /// Initialize a hidden destination from its owner after native and GPU setup.
+    /// Commit model ownership last. Returning Err discards the staged window.
+    /// Refresh the owner when handling the open reply.
+    pub fn with_handoff(
+        mut self,
+        transfer: impl Fn(&mut InputView<'a>, &mut InputView<'a>) -> crate::Result<()> + 'a,
+    ) -> Self {
+        self.handoff = Some(Rc::new(transfer));
+        self
+    }
     /// Route title-bar and programmatic close requests to each new window.
     pub fn with_close_handler(mut self, message: impl Fn() -> M + 'a) -> Self {
         self.close_request = Some(Rc::new(message));
@@ -375,6 +403,7 @@ impl<'a, M: Send + 'static> WindowOpener<'a, M> {
     ) -> Result<crate::OpenRequest, crate::RequestError> {
         let settings = self.defaults.clone();
         let close = self.close_request.clone();
+        let handoff = self.handoff.clone();
         #[cfg(feature = "hot-reload")]
         let watches = self.watches.clone();
         self.queue.request(
@@ -388,6 +417,9 @@ impl<'a, M: Send + 'static> WindowOpener<'a, M> {
                 )?;
                 if let Some(message) = close {
                     spec = spec.on_close_requested(move || message());
+                }
+                if let Some(transfer) = handoff {
+                    spec = spec.handoff(transfer);
                 }
                 Ok(spec)
             },

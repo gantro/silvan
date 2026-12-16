@@ -151,6 +151,7 @@ pub struct View {
     custom: Option<Rc<dyn crate::CustomElement>>,
     table: Option<crate::VirtualTable>,
     tree: Option<crate::Tree>,
+    dock: Option<crate::dock::Dock>,
     explorer: Option<crate::Explorer>,
     validation: Option<crate::ValidatedInput>,
 }
@@ -169,6 +170,7 @@ impl View {
             custom: None,
             table: None,
             tree: None,
+            dock: None,
             explorer: None,
             validation: None,
         }
@@ -184,6 +186,7 @@ impl View {
             || self.validation.is_some()
             || self.table.is_some()
             || self.tree.is_some()
+            || self.dock.is_some()
             || self.explorer.is_some()
             || template.nodes.len() != 1
             || !matches!(template.nodes[0].kind, TemplateKind::Element(i)
@@ -205,6 +208,11 @@ impl View {
     #[doc(hidden)]
     pub fn with_tree(mut self, tree: crate::Tree) -> Self {
         self.tree = Some(tree);
+        self
+    }
+    #[doc(hidden)]
+    pub fn with_dock(mut self, dock: crate::dock::Dock) -> Self {
+        self.dock = Some(dock);
         self
     }
     #[doc(hidden)]
@@ -330,6 +338,7 @@ pub struct Document {
     pub(crate) gesture: Option<crate::events::Gesture>,
     pub(crate) custom: HashMap<NodeId, Rc<dyn crate::CustomElement>>,
     pub(crate) trees: HashMap<NodeId, crate::Tree>,
+    pub(crate) docks: HashMap<NodeId, crate::dock::Dock>,
     pub(crate) explorers: HashMap<NodeId, crate::explorer::Mount>,
     pub(crate) tables: HashMap<NodeId, crate::VirtualTable>,
     pub(crate) validation: HashMap<NodeId, crate::ValidatedInput>,
@@ -377,6 +386,7 @@ impl Default for Document {
             custom: HashMap::new(),
             tables: HashMap::new(),
             trees: HashMap::new(),
+            docks: HashMap::new(),
             explorers: HashMap::new(),
             validation: HashMap::new(),
             pending: Rc::default(),
@@ -516,6 +526,9 @@ impl Document {
         }
         if let Some(tree) = view.tree {
             mount.doc.trees.insert(root, tree);
+        }
+        if let Some(dock) = view.dock {
+            mount.doc.docks.insert(root, dock);
         }
         if let Some(model) = view.explorer {
             mount
@@ -957,6 +970,7 @@ impl Document {
             self.custom.remove(&id);
             self.tables.remove(&id);
             self.trees.remove(&id);
+            self.docks.remove(&id);
             self.explorers.remove(&id);
             self.validation.remove(&id);
             self.selections.remove(&id);

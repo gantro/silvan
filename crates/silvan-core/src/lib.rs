@@ -25,18 +25,20 @@ pub use explorer::{
 pub use tree::{Tree, TreeItem, TreeSnapshot};
 mod validation;
 pub use table::{SortDirection, TablePosition, TableViewport, VirtualTable};
-pub use validation::ValidatedInput;
+pub use validation::{ValidatedInput, ValueFormat};
+pub mod dock;
 mod document;
 mod events;
 mod input;
 mod layout;
+pub mod properties;
 #[cfg(any(feature = "animations", feature = "canvas"))]
 pub mod transition;
 pub use events::{
     DispatchOutcome, DomEvent, EventData, ListenerId, ListenerPhase, Modifiers, MouseButton, Phase,
     Pointer, PointerAction, PointerInput, PointerPhase, PointerSampling,
 };
-pub use input::{InputEvent, InputView};
+pub use input::{EditorTransfer, InputEvent, InputView};
 /// Frame scheduling requested by one completed input dispatch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Redraw {
@@ -56,6 +58,6 @@ pub use silvan_schema::error::{
     ValidationError,
 };
 pub use silvan_schema::{
-    Color, EventName, NodeId,
+    Color, EventName, NodeId, Rect,
     css::{ColorScheme, Stylesheet},
 };

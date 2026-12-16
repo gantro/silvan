@@ -129,6 +129,16 @@ path = "../../examples/drafting/export.rs"
 required-features = ["canvas", "headless"]
 
 [[example]]
+name = "cad_workbench"
+path = "../../examples/cad_workbench/main.rs"
+required-features = ["desktop", "macros", "raster-text", "canvas"]
+
+[[example]]
+name = "workspace"
+path = "../../examples/workspace/main.rs"
+required-features = ["desktop", "macros", "raster-text"]
+
+[[example]]
 name = "commands"
 path = "../../examples/commands/main.rs"
 required-features = ["desktop", "macros", "raster-text"]

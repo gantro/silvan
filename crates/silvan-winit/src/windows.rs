@@ -109,8 +109,48 @@ impl<M> From<accesskit_winit::Event> for Event<M> {
     }
 }
 
+/// Observed logical client size and outer origin. Compositors can hide the origin.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowPlacement {
+    pub origin: Option<[f32; 2]>,
+    pub size: [f32; 2],
+    pub scale: f64,
+    /// Full current display. Hosts may supply a smaller usable work area.
+    pub monitor: Option<silvan_core::dock::WorkArea>,
+}
+impl WindowPlacement {
+    fn read(window: &Window) -> Self {
+        let scale = window.scale_factor();
+        let monitor = window.current_monitor().map(|m| {
+            let scale = m.scale_factor();
+            let p = m.position().to_logical::<f32>(scale);
+            let size = m.size().to_logical::<f32>(scale);
+            let id = m
+                .name()
+                .unwrap_or_default()
+                .bytes()
+                .fold(0u64, |n, b| n.wrapping_mul(131).wrapping_add(b as u64));
+            silvan_core::dock::WorkArea {
+                monitor: id,
+                scale,
+                bounds: silvan_core::Rect::new(p.x, p.y, size.width, size.height),
+            }
+        });
+        Self {
+            origin: window
+                .outer_position()
+                .ok()
+                .map(|p| p.to_logical::<f32>(scale).into()),
+            size: window.inner_size().to_logical::<f32>(scale).into(),
+            scale,
+            monitor,
+        }
+    }
+}
+
 /// A thread-safe address for one logical window. Closing the window retires its address.
 pub struct WindowHandle<M: Send + 'static> {
+    placement: Arc<std::sync::Mutex<Option<WindowPlacement>>>,
     key: u64,
     group: Arc<()>,
     open: Arc<AtomicBool>,
@@ -121,6 +161,7 @@ pub struct WindowHandle<M: Send + 'static> {
 impl<M: Send + 'static> Clone for WindowHandle<M> {
     fn clone(&self) -> Self {
         Self {
+            placement: self.placement.clone(),
             key: self.key,
             group: self.group.clone(),
             open: self.open.clone(),
@@ -131,6 +172,9 @@ impl<M: Send + 'static> Clone for WindowHandle<M> {
     }
 }
 impl<M: Send + 'static> WindowHandle<M> {
+    pub fn placement(&self) -> Option<WindowPlacement> {
+        *self.placement.lock().unwrap()
+    }
     pub fn is_open(&self) -> bool {
         self.open.load(Ordering::Acquire)
     }
@@ -226,8 +270,12 @@ type Handler<'a, M> = Box<
         ) -> Result<WindowAction, Error>
         + 'a,
 >;
+/// Late transfer from a live owner to a fully initialized staging window.
+pub type Handoff<'a> = dyn Fn(&mut InputView<'a>, &mut InputView<'a>) -> Result<(), Error> + 'a;
 /// A mounted document awaiting its own native window.
 pub struct WindowSpec<'a, M: Send + 'static> {
+    position: Option<[f32; 2]>,
+    handoff: Option<Rc<Handoff<'a>>>,
     title: String,
     size: [u32; 2],
     view: InputView<'a>,
@@ -251,6 +299,8 @@ impl<'a, M: Send + 'static> WindowSpec<'a, M> {
     ) -> Self {
         Self {
             title,
+            position: None,
+            handoff: None,
             size,
             view,
             clear,
@@ -261,6 +311,14 @@ impl<'a, M: Send + 'static> WindowSpec<'a, M> {
     }
     pub fn frame_latency(mut self, latency: FrameLatency) -> Self {
         self.latency = latency;
+        self
+    }
+    pub fn position(mut self, position: Option<[f32; 2]>) -> Self {
+        self.position = position.filter(|p| p.iter().all(|n| n.is_finite()));
+        self
+    }
+    pub fn handoff(mut self, transfer: Rc<Handoff<'a>>) -> Self {
+        self.handoff = Some(transfer);
         self
     }
     pub fn on_close_requested(mut self, message: impl FnMut() -> M + 'a) -> Self {
@@ -383,6 +441,7 @@ enum SceneUpdate {
     Replace,
 }
 struct Pane<'a, M: Send + 'static> {
+    position: Option<[f32; 2]>,
     handle: WindowHandle<M>,
     title: String,
     size: [u32; 2],
@@ -535,6 +594,13 @@ impl<M: Send + 'static> Pane<'_, M> {
             .with_visible(false)
             .with_inner_size(LogicalSize::new(self.size[0], self.size[1]));
         let window = Arc::new(events.create_window(attrs)?);
+        // Wayland and other managed compositors can decline absolute positioning.
+        if let Some([x, y]) = self.position
+            && window.outer_position().is_ok()
+        {
+            window.set_outer_position(winit::dpi::LogicalPosition::new(x, y));
+        }
+        *self.handle.placement.lock().unwrap() = Some(WindowPlacement::read(&window));
         self.native = Some(window.clone());
         if let Content::Input(input, _) = &mut self.content {
             #[cfg(feature = "accessibility")]
@@ -761,6 +827,7 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
         );
         let pane = self.panes.last_mut().unwrap();
         pane.frame_latency = spec.latency;
+        pane.position = spec.position;
         pane.close_request = spec.close_request;
         handle
     }
@@ -778,6 +845,7 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
             .checked_add(1)
             .expect("logical window addresses exhausted");
         let handle = WindowHandle {
+            placement: Default::default(),
             key,
             group: self.group.clone(),
             open: Arc::new(AtomicBool::new(true)),
@@ -786,6 +854,7 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
             presentation: Default::default(),
         };
         self.panes.push(Pane {
+            position: None,
             handle: handle.clone(),
             title: title.into(),
             size,
@@ -826,7 +895,7 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
             return;
         };
         let result = if proceed {
-            make().and_then(|spec| self.open_document(events, owner.proxy.clone(), spec))
+            make().and_then(|spec| self.open_document(events, i, owner.proxy.clone(), spec))
         } else {
             Ok(None)
         };
@@ -841,9 +910,11 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
     fn open_document(
         &mut self,
         events: &ActiveEventLoop,
+        owner: usize,
         proxy: EventLoopProxy<Event<M>>,
-        spec: WindowSpec<'a, M>,
+        mut spec: WindowSpec<'a, M>,
     ) -> OpenResult<M> {
+        let handoff = spec.handoff.take();
         let i = self.panes.len();
         let handle = self.add_document(proxy, spec);
         let setup = (|| -> Result<bool, RenderError> {
@@ -860,8 +931,21 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
             let pane = &mut self.panes[i];
             surface.gpu.set_frame_latency(pane.frame_latency);
             pane.surface = Some(surface);
-            pane.native.as_ref().unwrap().set_visible(true);
             pane.update = SceneUpdate::Clean;
+            if let Some(transfer) = handoff {
+                // No event can interleave. Only now is the staging window fully
+                // initialized. An error retires it before notifying the owner.
+                let (old, new) = self.panes.split_at_mut(i);
+                old[owner].flush_input()?;
+                let (Content::Input(src, _), Content::Input(dst, _)) =
+                    (&mut old[owner].content, &mut new[0].content)
+                else {
+                    return Err("expected input windows for handoff".into());
+                };
+                transfer(&mut src.view, &mut dst.view)?;
+                new[0].invalidate(SceneUpdate::Repaint);
+            }
+            self.panes[i].native.as_ref().unwrap().set_visible(true);
             Ok(true)
         })();
         if matches!(setup, Ok(true)) {
@@ -1088,6 +1172,15 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
     ) -> Result<bool, RenderError> {
         let p = &mut self.panes[i];
         let start = matches!(event, WindowEvent::RedrawRequested).then(Instant::now);
+        if matches!(
+            event,
+            WindowEvent::Moved(_)
+                | WindowEvent::Resized(_)
+                | WindowEvent::ScaleFactorChanged { .. }
+        ) {
+            *p.handle.placement.lock().unwrap() =
+                Some(WindowPlacement::read(p.native.as_ref().unwrap()));
+        }
         if matches!(
             event,
             WindowEvent::Moved(_)

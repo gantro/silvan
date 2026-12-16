@@ -10,6 +10,8 @@ use std::collections::HashMap;
 #[cfg(feature = "accessibility")]
 mod accessibility;
 mod commands;
+mod transfer;
+pub use transfer::EditorTransfer;
 mod explorer;
 mod keyboard;
 mod paint;
@@ -428,8 +430,10 @@ impl<'a> InputView<'a> {
         if let Some(old) = self.state.focused.take() {
             self.end_typing(old);
             self.cancel_composition(old);
-            if self.document.validation.contains_key(&old) {
-                self.commit_field(old);
+            if let Some(field) = self.document.validation.get(&old) {
+                if !field.explicit_commit() {
+                    self.commit_field(old);
+                }
             } else if let Some(e) = self.editors.get(&old) {
                 let value = e.value().to_owned();
                 if self.focus_value.as_ref() != Some(&value) {
@@ -603,6 +607,11 @@ impl<'a> InputView<'a> {
                 self.layout
                     .update(&self.document, self.root, self.viewport, interaction)?;
             let mut rows_changed = false;
+            for (root, dock) in &self.document.docks {
+                if let Some(bounds) = self.layout.bounds(*root) {
+                    rows_changed |= dock.set_bounds(bounds);
+                }
+            }
             self.lists.retain(|id, list| {
                 if self.document.node(*id).is_none() {
                     return false;
@@ -640,6 +649,16 @@ impl<'a> InputView<'a> {
             }
             self.recover_tree_focus();
             self.recover_explorer_focus();
+            let tab = self.document.docks.iter().find_map(|(&root, dock)| {
+                let key = dock.take_focus()?.0.to_string();
+                self.document
+                    .subtree(root)
+                    .into_iter()
+                    .find(|&id| self.attr(id, "data-dock-tab") == Some(&key))
+            });
+            if let Some(tab) = tab {
+                self.focus(Some(tab));
+            }
             if self.focused().is_some_and(|id| !self.focusable(id)) {
                 if let Some(panel) = self.active_popup() {
                     self.focus_panel(panel);
@@ -1076,9 +1095,13 @@ impl<'a> InputView<'a> {
         }
         let field = &self.document.validation[&id];
         let previous = field.value();
+        let edited = field.is_custom() && field.is_dirty();
         if let Ok(value) = field.commit()
-            && previous != value
+            && (previous != value || edited)
         {
+            if edited {
+                self.editors.get_mut(&id).unwrap().clear_history();
+            }
             self.end_typing(id);
             self.document
                 .dispatch(id, "change", EventData::Value(value));
@@ -1086,9 +1109,30 @@ impl<'a> InputView<'a> {
     }
 
     fn step_field(&mut self, id: NodeId, up: bool) {
-        if self.attr(id, "readonly").is_none()
-            && !self.editors[&id].composing()
-            && let Some(next) = self.document.validation[&id].step(up)
+        if self.attr(id, "readonly").is_some() || self.editors[&id].composing() {
+            return;
+        }
+        let field = self.document.validation[&id].clone();
+        if let Some(result) = field.custom_step(up) {
+            match result {
+                Ok(n) => {
+                    let text = field.step_text(n);
+                    if self
+                        .document
+                        .dispatch(id, "beforeinput", EventData::Value(text))
+                        && let Ok(display) = field.apply_number(n)
+                    {
+                        self.editors.get_mut(&id).unwrap().clear_history();
+                        self.notify_value(id, display, true);
+                    }
+                }
+                Err(message) => {
+                    let _ = field.reject::<()>(message);
+                }
+            }
+            return;
+        }
+        if let Some(next) = field.step(up)
             && self.edit(id, Edit::SetValue(&next))
         {
             self.commit_field(id);
@@ -1098,6 +1142,27 @@ impl<'a> InputView<'a> {
     fn edit(&mut self, id: NodeId, edit: Edit<'_>) -> bool {
         if self.attr(id, "readonly").is_some() {
             return false;
+        }
+        // Worker and button commits can leave the displayed text unchanged.
+        if self
+            .document
+            .validation
+            .get(&id)
+            .is_some_and(|f| f.take_history_reset())
+        {
+            self.editors.get_mut(&id).unwrap().clear_history();
+        }
+        if matches!(edit, Edit::Undo | Edit::Redo)
+            && !self.editors[&id].composing()
+            && let Some(field) = self.document.validation.get(&id)
+            && !(if matches!(edit, Edit::Undo) {
+                self.editors[&id].can_undo()
+            } else {
+                self.editors[&id].can_redo()
+            })
+            && field.history(matches!(edit, Edit::Redo))
+        {
+            return true;
         }
         // History and a validated field's saved value can predate a stricter
         // limit. Restoring them still goes through beforeinput.
@@ -1406,6 +1471,9 @@ impl<'a> InputView<'a> {
                     let ended = e.composing() && s.is_empty();
                     e.preedit(s.clone(), cursor);
                     if started {
+                        if let Some(field) = self.document.validation.get(&id) {
+                            field.supersede();
+                        }
                         self.document
                             .dispatch(id, "compositionstart", EventData::None);
                     }

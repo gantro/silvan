@@ -269,6 +269,45 @@ Use `command_menu` with `MenuItem::Command` and `MenuItem::Submenu`. Mount panel
 
 `command_toolbar` takes a `Toolbar` and an overflow panel ID. Set its visible button count with `set_capacity`, for example when a panel resizes. Remaining commands appear under **More**. Alt+Left and Alt+Right move buttons within the visible row. Use `move_button` with a zero-based position to move entries across the overflow boundary. `Toolbar::restore_defaults` resets order and capacity. Hover or focus shows the command description and current shortcut. Successful invocations post the label to a status line unless the handler supplies more specific feedback. AccessKit exposes focus, disabled and checked states, labels, shortcuts, tooltips and status updates.
 
+### Property edits and history
+
+Create a `properties::PropertyGrid` with the same `Explorer` used by the assembly tree, a list of `PropertySpec`s, a page size, an initial-value function and a per-part preflight function. Use stable numeric keys. Supply immutable initial data and a side-effect-free check. A missing value makes the row unavailable for that selection. `read_only()` keeps the value visible and prevents edits. Read the current model through `grid.value(part, property)`. The controller stores changed values and undo entries in memory.
+
+Mount `property_grid(&grid)` in a sized panel. To provide an application editor, use `property_grid_with` and return a view for the relevant spec. Attach the supplied field to an unbound input with `with_validation` and give it an accessible label including its units. Return `None` for standard cells. See the [bore diameter example](../examples/cad_workbench/main.rs). The default input exposes mixed values through its placeholder and errors through AccessKit's invalid state and description.
+
+The arrow keys on the width slider adjust the label column. Within a page, Alt+Up and Alt+Down navigate rows, while Alt+Left and Alt+Right move among controls. Tab traverses ordinary focus targets. Category buttons collapse or expand a group. Use `grid.has_drafts()` when closing a document and `grid.reveal_draft()` to recover a draft's selection, category and page. After refreshing, focus the relevant control. Recycling retains unfinished text and validation state. Native preedit and local text history belong to the mounted editor.
+
+The [sample parser](../examples/cad_workbench/units.rs) accepts decimal points or decimal commas according to a declared setting. It supports mm, cm, m, in, ft, fractional inches, parentheses, signs and arithmetic. Bare numbers use the current unit. Addition and subtraction require like dimensions. A scalar may scale a length. The grid rejects a unit switch if the property still has an unfinished draft. Unit formatting changes neither the canonical millimetres nor the model revision.
+
+A `ValueFormat` supplies a parser, a display function with precision, optional stepping and a validator. `ValidatedInput::custom` keeps an exact finite model value or a mixed state. Reformatting a clean field does not parse its rounded display. Plain custom fields commit on Enter and blur. In a `PropertyGrid`, the controller keeps drafts by property ID and the sorted set of selected explorer keys.
+
+| Action in a property editor | Result |
+| --- | --- |
+| Type, paste or complete an IME composition | Update the draft and inline validation. Preedit stays in the editor. Enter during preedit does not apply the draft. |
+| Enter or step | Validate the whole selection before writing. A rejected edit leaves all model values, revision and undo entries intact. The error names the failing part. A successful change creates one undo entry. |
+| Blur, selection change or page change | Keep unfinished text with its original selection. Re-select those parts to resume. Never apply the draft to the next selection. |
+| Escape | Cancel active composition first. Otherwise discard the draft and restore the last committed display or the empty mixed state. |
+| Undo and redo | Use the live editor's text history before commit. A successful edit starts a fresh text history. The next undo restores every original part value in one operation. |
+| Worker validation | Send the result of `request_validation` to the worker, then call `finish_validation` on the UI thread. A new request supersedes the old one. Editing again, changing selection even temporarily or changing the model invalidates the request. Accepted replies still pass local preflight. |
+
+### Docking and document workspaces
+
+Use `silvan::dock` to build a `DockLayout` with node zero as its root. A split names two children, an axis and a fraction of the space left after the divider. A tab group stores panel IDs and a zero-based active index. Give `Dock::new` a catalog of `Panel` titles and logical minimum sizes plus a validated default without floating windows. Mount `silvan::workspace(&dock, build_panel)` in a sized container, with one dock controller per workspace root. The [two-document example](../examples/workspace/main.rs) shows the model and panel builder.
+
+The controller fits nested minima into the current bounds and compresses them proportionally if the host is too small. Empty groups keep their addresses so panels can return. Tabs and bodies retain their node identities across moves within a workspace. Arrow keys, Home and End select tabs. Hold Alt to reorder, or use Alt+Up and Alt+Down to move between groups. Dragging a tab previews the drop. Escape cancels a drag and restores a resized divider. Divider arrows resize by ten logical pixels, or one with Shift. AccessKit reports selected tabs and adjustable splitters.
+
+Keep `PanelId`, `DocumentId`, `ViewId` and `DockWindowId` independent. `Documents<T>` keeps a saved value, revision, pending write and undo history per model. Each attached `ViewState` has its own camera and active tool. Closing one of several views leaves the model open. A dirty last view returns `CloseDecision::Prompt`. Pass that revision to `discard` or `save_and_close`. Send the ticket and value to the worker, then call `finish_save` on the UI thread. A failed write leaves the draft intact. A successful older write advances the saved baseline without closing newer edits. Check the result before retiring any view.
+
+For [native detachment](../examples/workspace/native.rs), use the following order.
+
+1. Call `InputView::prepare_transfer` to cancel capture, pending shortcuts and uncommitted composition. Refresh, then call `Dock::prepare_detach`. The source keeps ownership while the request is pending.
+2. Use `WindowOpener::with_handoff` on a runtime open request. The handler receives the live owner and hidden destination after native and GPU setup. Take `editor_transfer` from the source and call `restore_editor` on the destination. It carries committed text, directed selection, local edit history and focus. Keep document and camera state in the application.
+3. Call `commit_detach` last. A stale ticket or failed initialization must return an error. The host drops the staging window on failure. Refresh the owner on the open reply. On return, capture the editor before closing the child, then `redock` and restore it after the child address retires.
+
+Store `Dock::snapshot()` in application settings. Version 1 contains logical layout data only. Before reset or restore, retire live floating windows through their close handlers. Pass available logical `WorkArea` bounds and scales to `restore`, with the fallback monitor first. `Ok(true)` reports a placement repair. An error installs the default and supplies a diagnostic. For each unopened floating destination use `stage_floating` and the same handoff protocol. Failed opens leave the pane in its home group.
+
+`App::position` requests a logical outer origin where the platform permits it. Use `WindowHandle::placement` for the observed client size, scale, optional origin and current display. Winit supplies full monitor bounds. Applications with platform-specific work areas can subtract reserved space and supply stable display IDs. Compositors can hide or ignore window positions. Use the observed scale for physical render targets.
+
 ### Deferring a window close
 
 The title bar and `handle.request_close()?` take the same path. By default either closes that window immediately. For [runtime documents](v0.5.0.md#runtime-windows), use `windows.opener().with_close_handler(|| Message::CloseRequested)`. For a preconfigured window, register the handler before running the event loop.

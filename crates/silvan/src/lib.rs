@@ -38,6 +38,15 @@
 
 mod app;
 mod keys;
+pub use silvan_core::EditorTransfer;
+pub use silvan_core::dock;
+pub use silvan_core::properties;
+#[cfg(feature = "macros")]
+mod property_grid;
+#[cfg(feature = "macros")]
+pub use property_grid::{property_grid, property_grid_with};
+#[cfg(feature = "macros")]
+mod workspace;
 pub use app::App;
 #[cfg(feature = "desktop")]
 pub use app::{WindowOpener, Windows};
@@ -51,6 +60,8 @@ pub use silvan_schema::error::{
 pub use silvan_schema::profile::Counter;
 #[cfg(all(feature = "devtools", feature = "desktop"))]
 pub use silvan_winit::{Presentation, WindowResources};
+#[cfg(feature = "macros")]
+pub use workspace::workspace;
 #[cfg(feature = "hot-reload")]
 mod hot_reload;
 #[cfg(feature = "hot-reload")]
@@ -134,7 +145,7 @@ pub use silvan_core::{
     ClickEvent, CustomElement, Document, DomEvent, EventData, InputEvent, InputView,
     MeasureConstraints, MeasureSpace, Modifiers, MouseButton, Node, NodeId, Phase, Pointer,
     PointerAction, PointerInput, PointerPhase, PointerSampling, Signal, SortDirection,
-    TablePosition, TableViewport, ValidatedInput, View, VirtualTable, signal,
+    TablePosition, TableViewport, ValidatedInput, ValueFormat, View, VirtualTable, signal,
 };
 
 #[cfg(feature = "macros")]
@@ -384,8 +395,8 @@ pub use silvan_wgpu::{FrameProfile, InstanceUpload, OffscreenRenderer, ReadbackP
 #[cfg(feature = "desktop")]
 pub use silvan_winit::{
     DesktopPointer, FileDialog, FileSelection, FrameLatency, InputWindowEvent, OpenRequest,
-    OpenResult, SceneEvent, SendError, WindowAction, WindowHandle, event, run_input_window,
-    run_input_window_with, run_window, run_window_with_scale,
+    OpenResult, SceneEvent, SendError, WindowAction, WindowHandle, WindowPlacement, event,
+    run_input_window, run_input_window_with, run_window, run_window_with_scale,
 };
 #[cfg(all(feature = "canvas", feature = "desktop"))]
 pub use silvan_winit::{run_input_window_with_textures, run_window_with_textures};

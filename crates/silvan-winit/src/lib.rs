@@ -17,8 +17,8 @@ pub use input::{
 use silvan_wgpu::DisplayList;
 pub use silvan_wgpu::FrameLatency;
 pub use windows::{
-    InputWindowEvent, InputWindows, OpenRequest, OpenResult, SendError, WindowHandle, WindowQueue,
-    WindowSpec,
+    Handoff, InputWindowEvent, InputWindows, OpenRequest, OpenResult, SendError, WindowHandle,
+    WindowPlacement, WindowQueue, WindowSpec,
 };
 #[cfg(feature = "devtools")]
 pub use windows::{Presentation, WindowResources};

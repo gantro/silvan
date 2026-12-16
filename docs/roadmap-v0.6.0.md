@@ -1,10 +1,10 @@
 # Silvan 0.6.0 development plan
 
-**M5 complete · 16 December 2026 · Baseline 0.5.0 at `9c0c4f1` · [M5 measurements](../benchmarks/cad-v0.6.0.md#m5-verification)**
+**M7 complete · 16 December 2026 · Baseline 0.5.0 at `9c0c4f1` · [M7 measurements](../benchmarks/cad-v0.6.0.md#m7-verification)**
 
 A designer should be able to pan a drawing beside a large assembly tree, edit several parts in one operation, detach a second view, and recover from a failed save without losing work. The primary deliverable is a runnable **CAD workbench** built through Silvan’s public Rust API. Every milestone adds a testable part of that workflow.
 
-**Current decision.** Use the [virtual assembly explorer](collections.md#virtual-assembly-explorer) for large models, [indexed hit regions](canvas.md#cycling-and-directional-selection) for dense drawings and [live GPU views](canvas.md#adding-a-view-after-presentation) for independent cameras. Keep `tree()` for outlines that require persistent row IDs. [M5 passed](#m5-commands-and-menus). Use one [command registry](input.md#commands-and-shortcuts) per window. Next is [M6](#m6-docking-and-documents), covering docking and document workspaces.
+**Current decision.** Use the [virtual assembly explorer](collections.md#virtual-assembly-explorer) for large models, [indexed hit regions](canvas.md#cycling-and-directional-selection) for dense drawings and [live GPU views](canvas.md#adding-a-view-after-presentation) for independent cameras. Keep `tree()` for outlines that require persistent row IDs. Use one [command registry](input.md#commands-and-shortcuts) per window. The [workspace](input.md#docking-and-document-workspaces) and [property inspector](#m7-property-inspector) passed B6. Next is [M8 input and accessibility](#m8-input-and-accessibility).
 
 ## What earns an A−
 
@@ -35,7 +35,7 @@ Keep Rust 1.95 and current default features. Keep core and compiler independent 
 
 ## Delivery sequence
 
-Estimates are **engineering weeks of effort**, including tests and documentation. They assume familiarity with the codebase, existing desktop infrastructure and access to test hardware. They exclude waiting for equipment and the optional pilot. The original estimate was 42–65 weeks. The M5 review leaves 20–31 engineering weeks for M6–M10. The command registry and live views are available for docking. Window placement, focus transfer and layout restoration remain in M6. Calendar time depends on staffing and overlap.
+Estimates are **engineering weeks of effort**, including tests and documentation. They assume familiarity with the codebase, existing desktop infrastructure and access to test hardware. They exclude waiting for equipment and the optional pilot. The original estimate was 42–65 weeks. The M7 review leaves 9–14 engineering weeks for M8–M10. Calendar time depends on staffing and overlap.
 
 | Milestone | Depends on | Effort | Demonstrable result |
 | --- | --- | ---: | --- |
@@ -45,20 +45,20 @@ Estimates are **engineering weeks of effort**, including tests and documentation
 | [M3](#m3-picking-and-coordinate-precision) | M0 | 4–6 | **Complete.** Indexed point picks, directional marquees and a rebased drawing |
 | [M4](#m4-live-gpu-viewports) | M0 | 4–6 | **Complete.** Independent GPU views created and retired during a session |
 | [M5](#m5-commands-and-menus) | M0 | 4–6 | **Complete.** Rebindable commands, nested menus, toolbars and searchable palette |
-| [M6](#m6-docking-and-documents) | M1, M4, M5 | 7–11 | Keyboard-operable docking, window detachment and saved layouts |
-| [M7](#m7-property-inspector) | M2, M5 | 4–6 | Mixed-value editing with validation, units and single-step undo |
+| [M6](#m6-docking-and-documents) | M1, M4, M5 | 7–11 | **Complete.** Keyboard docking, transactional detachment, document histories and versioned layouts |
+| [M7](#m7-property-inspector) | M2, M5 | 4–6 | **Complete.** Mixed-value editing with validation, units and single-step undo |
 | [M8](#m8-input-and-accessibility) | M2, M3, M5 | 3–5 | Device input adapters and accessible navigation across tools |
 | [M9](#m9-integrated-workbench) | M1–M8 | 4–6 | Complete two-document workbench, profiling and endurance report |
 | [M10](#m10-release-qualification) | M9 | 2–3 | Verified source kit, platform matrix and signed-off decision record |
 
-Desktop can start M6. Core can develop M7 alongside docking. Arrange access to the outstanding [test equipment](#desktop-baseline-and-m10-equipment) and test accessibility with each widget. M8 can begin with the explorer and canvas, then M9 verifies it in the completed docking layout.
+Use the two-document workspace, inspector, explorer and canvas for M8 input and accessibility checks. Arrange access to the outstanding [test equipment](#desktop-baseline-and-m10-equipment) for M10. M9 integrates the completed tools.
 
 ### Delivery checkpoints
 
 | Review | Proceed when | If the check fails |
 | --- | --- | --- |
 | Scalability after M1–M3 | [B1–B4](../benchmarks/cad-v0.6.0.md#b1-update-work) **passed** on the [M3 reference build](#m3-picking-and-coordinate-precision). | Separate the original tree, virtual tree and canvas-only traces. Fix repeated work before increasing panel complexity. |
-| Desktop integration after M4–M8 | [B5 passed on M4](../benchmarks/cad-v0.6.0.md#m4-verification). Repeat it with docking, then pass B6 and the input replay. A failed detach leaves the original editor usable. | Exercise registration failure and focus transfer independently. Keep the last working single-window layout available during development. |
+| Desktop integration after M4–M8 | [B5 passed with docking on M6](../benchmarks/cad-v0.6.0.md#m6-verification). [B6 passed on M7](../benchmarks/cad-v0.6.0.md#m7-verification). Complete the M8 input replay. A failed detach leaves the original editor usable. | Exercise registration failure and focus transfer independently. Keep the last working single-window layout available during development. |
 | Candidate freeze before M9 | Public API, fixtures, benchmark limits and the hardware matrix have been reviewed. | Re-estimate outstanding work and publish a preview if needed. Defer the independent pilot, vendor-specific device packages and cosmetic customization first. |
 | Release decision after M10 | [B7–B9](../benchmarks/cad-v0.6.0.md#b7-desktop-workbench) and every A− row have evidence. | Keep the failed row open with its reproducer and owner. Rerun the affected workflow and integrated suite after the fix. |
 
@@ -319,23 +319,78 @@ Run the [two-camera example](../examples/README.md#live-gpu-views) with `cargo r
 
 **Owners** · Facade, core layout and input, Winit · **Artifact** · A two-document workspace with tabs, split groups, floating inspectors and versioned layout restore.
 
-- [ ] Implement a pure layout model of split ratios, tab groups, active tabs, panel IDs, floating bounds and minimum sizes. Keep document, view and window identities separate. Support keyboard resizing and moving, tab reorder, drop previews, cancel, reset and reopen.
-- [ ] Make detachment transactional. Create and initialize the destination, then transfer view state and retire the old mount. If opening fails, restore the old pane, draft, cursor, active tool and focus. Cancel captured drags exactly once. Resolve composition before moving an editor.
-- [ ] Persist an application-owned versioned snapshot in logical units. Validate cycles, duplicates, malformed sizes, unknown panels and stale versions. Clamp to available work areas, recover missing monitors and provide a usable default layout. Respect platform restrictions on positioning.
-- [ ] Keep per-document undo, dirty state, pending saves, close prompts and camera state independent. Cover closing the last view versus closing one of several views, failed saves, stale worker replies and native close in both orders.
+- [x] Implement a pure layout model of split ratios, tab groups, active tabs, panel IDs, floating bounds and minimum sizes. Keep document, view and window identities separate. Support keyboard resizing and moving, tab reorder, drop previews, cancel, reset and reopen.
+- [x] Make detachment transactional. Create and initialize the destination, then transfer view state and retire the old mount. If opening fails, restore the old pane, draft, cursor, active tool and focus. Cancel captured drags exactly once. Resolve composition before moving an editor.
+- [x] Persist an application-owned versioned snapshot in logical units. Validate cycles, duplicates, malformed sizes, unknown panels and stale versions. Clamp to available work areas, recover missing monitors and provide a usable default layout. Respect platform restrictions on positioning.
+- [x] Keep per-document undo, dirty state, pending saves, close prompts and camera state independent. Cover closing the last view versus closing one of several views, failed saves, stale worker replies and native close in both orders.
 
 **Accept when** B5–B6 pass for detach and restore. Cycle 100 times with two documents and two scales. Never duplicate an owner, orphan a floating panel, lose a draft or close the wrong revision. A saved layout round-trips to the same normalized layout on unchanged displays. Corrupt input opens a usable workspace with a diagnostic.
+
+**M6 passed on 16 December 2026** with build `741269bd242f+704dfe9b157494eb`. See the [method, environment and distributions](../benchmarks/cad-v0.6.0.md#m6-verification). Each timed limit passed in five of five processes. Native creation has its own clock.
+
+| Workload | Median p95 | Limit | Evidence |
+| --- | ---: | ---: | --- |
+| B5 late view registration through first presentation | 17.4994 ms | 100 ms | [Live views](../benchmarks/results/v0.6.0/m6/windows-dx12/live_views.json) |
+| B6 splitter motion through scene | 1.1210 ms | 8 ms | [Workspace replay](../benchmarks/results/v0.6.0/m6/windows-dx12/docking.json) |
+| B6 release at a different position | 1.0706 ms | 8 ms | Same replay |
+| B6 validation, mount, layout and scene | 5.9319 ms | 50 ms | Same replay |
+| Native open request through first presentation | 22.4272 ms | Report separately | Same replay |
+| B6 dispatch, filter and submenu | 0.0293 / 1.3676 / 1.0584 ms | 1 / 8 / 8 ms | [Commands](../benchmarks/results/v0.6.0/m6/windows-dx12/commands.json) |
+
+Run `cargo run --locked --release -p silvan --example workspace`. Add `-- --layout my-layout.txt` for persistence or `-- --smoke` for a short lifecycle check. See the [controls](../examples/README.md#docking-workspace) and [integration guide](input.md#docking-and-document-workspaces).
+
+- **Layout and input.** The [core model](../crates/silvan-core/src/dock.rs) computes minimum sizes and logical bounds. The [facade](../crates/silvan/src/workspace.rs) keeps keyed tab bodies mounted across reorders and group moves. The [input tests](../tests/input/dock.rs) cover pointer capture, drop previews, cancellation, keyboard controls, AccessKit splitter actions and focus, IME cancellation, directed selection and editor undo.
+- **Transactional windows.** [Winit](../crates/silvan-winit/src/windows.rs) stages the native window and GPU surface before the [host](../examples/workspace/native.rs) transfers the live editor and commits ownership. Five injected failures kept the old mount, draft, selection, focus, camera and tool. All 500 successful native cycles checked ownership and return, including parent-first and child-first close. The [GPU replay](../examples/workspace/bench.rs) ran 500 additional transfers across both documents and 1× and 2× targets. It verified pixels, hit tests, focus, AccessKit bounds and identical normalized floating snapshots. No orphan or lost draft was observed.
+- **Persistence and revisions.** The [model tests](../crates/silvan-core/src/dock/tests.rs) exercise bad trees, versions, panel identities, malformed geometry, monitor loss and stale transfer tickets. [Document histories](../crates/silvan-core/src/dock/documents.rs) passed last-view and multi-view close, independent cameras, pending and failed saves, undo during a save, obsolete replies and reuse of a view ID. The [Windows UI Automation test](../tests/workspace_uia.ps1) opened a corrupt file, verified the diagnostic, edited both sides of a transfer, hid and reopened a panel, restored a saved floating layout without replacing newer text and saved through the close prompt.
+
+**Scope.** The example floats one inspector at a time and simulates document persistence in memory. The layout file is real. The desktop ran at 150%. The two-scale checks used physical offscreen GPU targets and modeled work areas. Winit provides full monitor bounds and an optional origin. Hosts can supply smaller usable areas. Physical mixed-DPI migration, compositor behavior and native Linux and macOS runs remain in M10. B6 property editing is due in M7.
+
+#### M6 verification commands
+
+- `cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings` and `cargo test --locked --workspace` passed. The workspace ran 310 tests. Both ignored grid profiles passed separately with `cargo test --locked --release -p silvan --test css_layout grid_resize_profile -- --ignored --test-threads=1`.
+- The isolated macro suites passed 71 tests. The macros and accessibility input, table and Gantt suites passed 138. The isolated canvas, GPU and text suites passed 49, 3 and 6 respectively. The combined default and headless suites passed 188. Minimal, headless and desktop-only example configurations compiled.
+- `cargo run --locked --release -p silvan --example workspace --features devtools,headless -- --smoke` and `./tests/workspace_uia.ps1 -Executable target/release/examples/workspace.exe` passed on Windows DX12. The workspace example and desktop probe passed `cargo check` for `x86_64-unknown-linux-gnu` and `aarch64-apple-darwin`.
+- `python tests/test_workspace.py`, `python tests/test_cad_bench.py` and `python tests/test_release.py` passed 14, 53 and 12 tests. `python tools/verify_consumers.py` checked 24 facade targets, the desktop probe and all 14 features directly and through a peer. `python tools/verify_assets.py` and `python tools/package_release.py --offline` passed. All ten archive hashes matched. The kit retains the current 0.5.0 package version.
+- `python tools/cad/freeze.py --output target/m6-inputs.json` preserved the fixtures, workbench and all 21 dependency profiles. `python tools/baseline/api.py --output target/m6-api.json` found 257 paths and retained all 224 baseline paths in their original profiles. The new paths since M5 are `dock`, `workspace`, `EditorTransfer` and `WindowPlacement`. New methods extend `InputView`, `App`, `WindowOpener` and `WindowHandle`.
+
+**Regression checks.** [B1–B4 passed](../benchmarks/cad-v0.6.0.md#m6-regression-checks). The [original 10k tree](../benchmarks/results/v0.6.0/m6/windows-dx12/cad.json) still missed the 8 ms selection and 16 ms toggle ceilings at 19.3865 and 227.9410 ms p95. Use the [virtual explorer](../benchmarks/results/v0.6.0/m6/windows-dx12/assembly.json) for large assemblies. Selection and expansion took 0.2377 and 1.3428 ms p95. Keep the original control and the M5 instrumentation follow-up in B9. The [release suite](../benchmarks/results/v0.6.0/m6/windows-dx12/release.json) passed 199 metrics and 12 editor samples. The legacy and runtime replays passed 250 presentations and 200 dynamic cycles with zero idle peer submissions.
 
 ## M7. Property inspector
 
 **Owners** · Facade, core controls, text and application fixture · **Artifact** · A categorized property grid bound to the selection in M2.
 
-- [ ] Add keyboard cell navigation, expandable categories, resizable columns, mixed values, read-only and unavailable states, reset, inline errors and custom editors. Keep field drafts by selection and property ID. Use full labels, units and associated validation messages.
-- [ ] Extend [validated editing](input.md#opt-in-validated-editors) with application-supplied parsing, display formatting, precision, stepping and validation. The sample handles metric and imperial lengths, fractional inches, a declared decimal locale, arithmetic and incompatible dimensions. Keep the canonical model value separate from rounded display text.
-- [ ] Preflight all selected objects before committing one change set. On failure keep the draft, identify the invalid part and leave every value and the undo stack unchanged. Specify Enter, blur, Escape, selection change, IME commit, paste and asynchronous validation supersession.
-- [ ] Verify text undo before commit and application undo after commit. Preserve distinct old values on multi-edit undo. Provide accessible alternatives for dragging, switching visibility and changing dimensions.
+- [x] Add keyboard cell navigation, expandable categories, resizable columns, mixed values, read-only and unavailable states, reset, inline errors and custom editors. Keep field drafts by selection and property ID. Use full labels, units and associated validation messages.
+- [x] Extend [validated editing](input.md#opt-in-validated-editors) with application-supplied parsing, display formatting, precision, stepping and validation. The sample handles metric and imperial lengths, fractional inches, a declared decimal locale, arithmetic and incompatible dimensions. Keep the canonical model value separate from rounded display text.
+- [x] Preflight all selected objects before committing one change set. On failure keep the draft, identify the invalid part and leave every value and the undo stack unchanged. Specify Enter, blur, Escape, selection change, IME commit, paste and asynchronous validation supersession.
+- [x] Verify text undo before commit and application undo after commit. Preserve distinct old values on multi-edit undo. Provide accessible alternatives for dragging, switching visibility and changing dimensions.
 
 **Accept when** B6 passes and the workbench edit succeeds for three parts with distinct starting values. Reject `1 mm + 2 deg`, division by zero, nonfinite values and one locked part without partial mutation. Reformat through five unit changes with no change to the canonical value. An invalid draft survives recycling and a failed close.
+
+**M7 passed on 16 December 2026** with build `741269bd242f+4c9e61f278c646fa`. All B6 limits passed in five of five processes, including both declared decimal separators and both B2 worker traces. See the [measurement method and distributions](../benchmarks/cad-v0.6.0.md#m7-verification) and [raw property and worker samples](../benchmarks/results/v0.6.0/m7/windows-dx12/properties.json).
+
+| Workload | Decimal point p95 | Decimal comma p95 | Limit |
+| --- | ---: | ---: | ---: |
+| Draft, feedback and scene in a 200-property inspector | 0.9177 ms | 0.6971 ms | 4 ms |
+| Commit one change to 100 parts, update history and scene | 1.2911 ms | 0.9661 ms | 16 ms |
+| Reject one locked part and show the error | 1.0469 ms | 0.8409 ms | 16 ms |
+
+- **Grid and selection.** The [property controller](../crates/silvan-core/src/properties.rs) uses the M2 explorer's stable keys. The [facade](../crates/silvan/src/property_grid.rs) mounts a page of cells, including category buttons, status messages, a label-width slider, reset and application editors. [Input tests](../tests/input/properties.rs) checked two simultaneous drafts across page eviction, selection changes and category collapse, along with keyboard navigation, read-only and unavailable cells, accessible labels, units and errors.
+- **Canonical values.** [Validated editing](../crates/silvan-core/src/validation.rs) now accepts `ValueFormat`. The [sample parser](../examples/cad_workbench/units.rs) handles metric and imperial units, fractions, arithmetic and explicit decimal separators. A high-precision value remained bit-identical through five unit changes. Stepping started from the canonical value. The [input guide](input.md#property-edits-and-history) specifies focus, IME, paste and history boundaries.
+- **Atomic edit.** The [two-document workbench](../examples/cad_workbench/main.rs) selected plates 1000, 1002 and 1004 at 10, 10.2 and 10.4 mm. `1 mm + 2 deg`, division by zero, nonfinite values and a lock on 1002 preserved all three values and the history. `1/2 in + 2 mm` committed 14.7 mm to all three. Undo restored each original value and redo reapplied 14.7 mm. The revision reached 3 with the width field focused. Assembly B stayed at revision 0. An invalid draft survived page eviction, another selection, switching documents and a refused close. The host restored the original tab, selection, page, draft and focus.
+- **Worker and access.** The [worker replay](../examples/cad_workbench/bench.rs) rejected an obsolete reply and applied the current result once in each of 40 trials. Median completion was 501.7181 ms including an injected 500 ms delay. Pan met the B2 p95 and p99 limits at every size. The [Windows automation test](../tests/properties_uia.ps1) verified error feedback, dimension changes, undo, redo, label resizing without dragging, visibility and reset.
+
+**Reproduce.** Run `cargo run --locked --release -p silvan --example cad_workbench` and follow the [walkthrough](../examples/README.md#cad-property-workbench). Both `-- --smoke` and `-- --smoke --comma` passed on Windows DX12. Run `./tests/properties_uia.ps1 -Executable target/release/examples/cad_workbench.exe` to exercise real UI Automation. The [command](../benchmarks/results/v0.6.0/m7/windows-dx12/commands.json) and [workspace](../benchmarks/results/v0.6.0/m7/windows-dx12/docking.json) reports cover the other B6 rows on the same source.
+
+**Scope.** The sample uses in-memory models, 200 properties per document and eight fields per page. The delay is synthetic. The drawing summarizes the first three selected plates. Physical device and IME coverage stays in M8 and M10. M9 integrates full drawing, GPU and window lifetimes. A− qualification remains open.
+
+#### M7 verification commands
+
+- `cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings` and `cargo test --locked --workspace` passed. The workspace ran 315 tests. The two manual grid profiles passed separately under `cargo test --locked --release -p silvan --test css_layout grid_resize_profile -- --ignored --test-threads=1`.
+- `cargo test --locked -p silvan --no-default-features --features macros,accessibility --test input properties::` passed five focused tests. The complete isolated macro suites passed 71 tests. The accessibility, input, table and Gantt run passed 143 tests, the canvas run passed 49 and GPU and text pixel tests passed 3 and 6. The combined default and headless suites passed 193. The workbench compiled with only desktop, macros, canvas and raster text. The example and desktop probe passed `cargo check` for Linux x86-64 and macOS arm64. Native tests ran on Windows.
+- `python tools/cad/freeze.py --output target/m7-inputs.json` matched the fixtures, workbench and all 21 dependency profiles. `python tools/baseline/api.py --output target/m7-api.json` found 261 public paths. All 224 baseline paths remain available. M7 adds `ValueFormat`, `properties`, `property_grid` and `property_grid_with` and extends `ValidatedInput`.
+- `python tests/test_workspace.py`, `python tests/test_cad_bench.py` and `python tests/test_release.py` passed 14, 57 and 12 tests. `python tools/verify_consumers.py` checked 25 facade targets, the desktop probe and all 14 features directly and through a peer. Asset verification and `python tools/package_release.py --offline` passed. The ten archive hashes and the M7 source files in the kit matched. The package version remains 0.5.0.
+- The [standalone explorer and desktop checks](../benchmarks/cad-v0.6.0.md#m7-regression-checks) passed B2 and B3, 199 release metrics, 12 editor samples, 250 presentations and 200 dynamic window cycles.
+- A [five-pair M6 and M7 comparison](../benchmarks/cad-v0.6.0.md#m7-paired-command-and-docking-checks) found no increase above 5% across the six comparable B6 CPU workloads. Splitter motion took 0.9128 ms on M6 and 0.9172 ms on M7 at p95.
 
 ## M8. Input and accessibility
 
@@ -386,7 +441,10 @@ Run from the workspace root. The API comparison and freeze check below establish
 python tools/baseline/api.py --against tools/baseline/api-0.5.0.json
 python tools/cad/freeze.py
 python tests/test_cad_bench.py
-python benchmarks/commands.py --reference --validate benchmarks/results/v0.6.0/m5/windows-dx12/commands.json
+python benchmarks/commands.py --reference --validate benchmarks/results/v0.6.0/m7/windows-dx12/commands.json
+python benchmarks/live_views.py --reference --validate benchmarks/results/v0.6.0/m6/windows-dx12/live_views.json
+python benchmarks/docking.py --reference --validate benchmarks/results/v0.6.0/m7/windows-dx12/docking.json
+python benchmarks/properties.py --reference --validate benchmarks/results/v0.6.0/m7/windows-dx12/properties.json
 python benchmarks/update.py --validate benchmarks/results/v0.6.0/m1/windows-dx12/update.json
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings

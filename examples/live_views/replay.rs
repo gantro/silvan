@@ -2,6 +2,9 @@
 //! The two viewport windows stay open. The third window never samples either ID.
 use super::*;
 use silvan::WindowHandle;
+use silvan::dock::{
+    Dock as Workspace, DockLayout, DockNode, DockOwner, DockWindowId, Panel, PanelId, WorkArea,
+};
 use std::{
     thread,
     time::{Duration, Instant},
@@ -30,6 +33,8 @@ use Step::*;
 const SIZES: [[u32; 2]; 4] = [[640, 480], [960, 540], [1280, 720], [1920, 1080]];
 
 struct Run {
+    workspace: Workspace,
+    returned: usize,
     registry: ExternalTextures,
     scene: Rc<RefCell<Scene>>,
     first: Viewport,
@@ -84,7 +89,16 @@ impl Run {
         self.second.as_ref().unwrap()
     }
     fn next(&self, step: Step) {
-        let detached = matches!(step, Thumbnail | Share | Clip | Reveal | Clear);
+        // Thumbnails are secondary consumers. Only the workspace owns the
+        // detail camera and determines the destination of its live updates.
+        let detached = match step {
+            Clip | Reveal | Dock => match self.workspace.owner(PanelId(2)).unwrap() {
+                DockOwner::Floating(DockWindowId(1)) => true,
+                DockOwner::Group(_) => false,
+                _ => panic!("detail camera has no live owner"),
+            },
+            _ => matches!(step, Thumbnail | Share | Clear),
+        };
         assert!(self.windows[usize::from(detached)].send(step));
     }
 
@@ -127,6 +141,7 @@ impl Run {
             }
             Create | Survive => {
                 self.start = Instant::now();
+                self.workspace.reopen(PanelId(2)).unwrap();
                 let view = Viewport::new(&mut self.registry, self.scene.clone(), 4);
                 view.handle.resize([320, 240])?;
                 assert_eq!(
@@ -234,6 +249,31 @@ impl Run {
             }
             Share => {
                 assert!(self.second().draws.lock().unwrap().is_empty());
+                let destination = self.windows[1].placement().unwrap();
+                let area = destination.monitor.unwrap_or(WorkArea {
+                    monitor: 0,
+                    bounds: Rect::new(0., 0., 320., 240.),
+                    scale: destination.scale,
+                });
+                let ticket = self
+                    .workspace
+                    .prepare_detach(
+                        PanelId(2),
+                        DockWindowId(1),
+                        area.monitor,
+                        Rect::new(
+                            area.bounds.x,
+                            area.bounds.y,
+                            destination.size[0],
+                            destination.size[1],
+                        ),
+                        &[area],
+                    )
+                    .unwrap();
+                self.workspace.commit_detach(ticket).unwrap();
+                let saved = self.workspace.snapshot();
+                assert!(!self.workspace.restore(&saved, &[area]).unwrap());
+                assert_eq!(self.workspace.snapshot(), saved);
                 self.next(Detach);
             }
             Detach => self.next(Clip),
@@ -272,6 +312,8 @@ impl Run {
                     self.composition_ns
                         .push(self.export.last_frame.gpu_time.map(|t| t.as_nanos()));
                 }
+                assert_eq!(self.workspace.redock(DockWindowId(1)).unwrap(), PanelId(2));
+                self.returned += 1;
                 self.next(Dock);
             }
             Dock => {
@@ -298,6 +340,7 @@ impl Run {
                 self.next(Remove);
             }
             Remove => {
+                self.workspace.close(PanelId(2)).unwrap();
                 let view = self.second.take().unwrap();
                 assert!(view.draws.lock().unwrap().is_empty());
                 assert!(view.resources.upgrade().is_none());
@@ -348,6 +391,12 @@ impl Run {
         } else {
             self.recovering = false;
             self.finished = true;
+            assert_eq!(self.returned, self.warmup + self.cycles);
+            println!(
+                "docking\t[{}, {}]",
+                self.returned,
+                self.workspace.layout().floating.len()
+            );
             assert_eq!(self.retired, self.cycles + self.warmup);
             assert_eq!(self.rejected, self.retired);
             println!("trace\t{:?}", self.trace);
@@ -385,7 +434,18 @@ pub fn run(warmup: usize, cycles: usize) -> silvan::Result<()> {
     first.take().check()?;
     let mut windows = app()?.windows::<Step>()?;
     windows.set_external_textures(registry.clone());
+    let workspace = Workspace::new(
+        vec![
+            Panel::new(PanelId(1), "Assembly", [100., 80.]),
+            Panel::new(PanelId(2), "Detail", [100., 80.]),
+        ],
+        DockLayout::new(vec![DockNode::tabs([PanelId(1), PanelId(2)])]),
+    )
+    .unwrap();
+    workspace.close(PanelId(2)).unwrap();
     let state = Rc::new(RefCell::new(Run {
+        workspace,
+        returned: 0,
         registry,
         scene,
         first,

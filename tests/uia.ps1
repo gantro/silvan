@@ -2,9 +2,10 @@
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 
-function Invoke-UiaExample([string]$Executable, [scriptblock]$Test) {
+function Invoke-UiaExample([string]$Executable, [scriptblock]$Test, [string]$Arguments = '') {
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = (Resolve-Path -LiteralPath $Executable).Path
+    $start.Arguments = $Arguments
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.RedirectStandardError = $true

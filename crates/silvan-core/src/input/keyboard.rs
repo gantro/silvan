@@ -86,6 +86,9 @@ impl InputView<'_> {
             self.router.cancel();
             return Ok(());
         }
+        if m.alt && !m.shortcut && !m.shift && self.property_key(target, key) {
+            return Ok(());
+        }
         if let Some(field) = self.document.validation.get(&target)
             && self.focused() == Some(target)
             && self.attr(target, "readonly").is_none()
@@ -93,7 +96,10 @@ impl InputView<'_> {
             match key {
                 "Escape" if field.draft() != field.value() => {
                     let value = field.value();
-                    self.edit(target, Edit::SetValue(&value));
+                    let custom = field.is_custom();
+                    if self.edit(target, Edit::SetValue(&value)) && custom {
+                        self.editors.get_mut(&target).unwrap().clear_history();
+                    }
                     return Ok(());
                 }
                 "Enter" => {
@@ -101,7 +107,10 @@ impl InputView<'_> {
                     return Ok(());
                 }
                 "ArrowUp" | "ArrowDown"
-                    if field.numeric().is_some() && !m.shortcut && !m.alt && !m.shift =>
+                    if (field.numeric().is_some() || field.has_step())
+                        && !m.shortcut
+                        && !m.alt
+                        && !m.shift =>
                 {
                     self.step_field(target, key == "ArrowUp");
                     return Ok(());
@@ -298,5 +307,61 @@ impl InputView<'_> {
             }
         }
         Ok(())
+    }
+
+    // Use the rendered controls so an application-provided editor participates
+    // without a second focus map. Leave plain arrows to the text editor.
+    fn property_key(&mut self, target: NodeId, key: &str) -> bool {
+        if !matches!(key, "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown") {
+            return false;
+        }
+        let Some(root) = std::iter::successors(Some(target), |&n| self.document.node(n)?.parent())
+            .find(|&n| self.attr(n, "data-property-grid").is_some())
+        else {
+            return false;
+        };
+        let rows: Vec<_> = self
+            .document
+            .subtree(root)
+            .into_iter()
+            .filter(|&n| self.attr(n, "data-property-row").is_some())
+            .collect();
+        let Some(i) = rows.iter().position(|&n| self.inside(n, target)) else {
+            return false;
+        };
+        let controls = |root| {
+            self.document
+                .subtree(root)
+                .into_iter()
+                .filter(|&n| self.focusable(n))
+                .collect::<Vec<_>>()
+        };
+        let cells = controls(rows[i]);
+        let Some(j) = cells.iter().position(|&n| n == target) else {
+            return false;
+        };
+        let next = match key {
+            "ArrowLeft" => cells.get(j.saturating_sub(1)).copied(),
+            "ArrowRight" => cells.get(j + 1).copied(),
+            _ => {
+                let mut index = i;
+                let mut found = None;
+                while let Some(k) = index.checked_add_signed(if key == "ArrowUp" { -1 } else { 1 })
+                    && let Some(row) = rows.get(k)
+                {
+                    let options = controls(*row);
+                    if !options.is_empty() {
+                        found = options.get(j).or_else(|| options.last()).copied();
+                        break;
+                    }
+                    index = k;
+                }
+                found
+            }
+        };
+        if let Some(n) = next {
+            self.focus(Some(n));
+        }
+        true
     }
 }

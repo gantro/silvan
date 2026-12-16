@@ -92,7 +92,7 @@ struct Model {
     pending: Cell<Option<f32>>,
     // Keep selection invalidation independent of the row window.
     content: Signal<()>,
-    selection: Signal<()>,
+    selection: Signal<u64>,
     cursor: Signal<()>,
     document: u64,
 }
@@ -132,7 +132,7 @@ impl Explorer {
             rows,
             pending: Cell::new(None),
             content: signal(()),
-            selection: signal(()),
+            selection: signal(0),
             cursor: signal(()),
             document: generation(),
         })))
@@ -159,6 +159,9 @@ impl Explorer {
     pub fn cursor(&self) -> Option<u64> {
         self.0.cursor.get();
         self.0.state.borrow().cursor
+    }
+    pub(crate) fn selection_generation(&self) -> u64 {
+        self.0.selection.get()
     }
     pub fn anchor(&self) -> Option<u64> {
         self.0.selection.get();
@@ -327,7 +330,7 @@ impl Explorer {
             }
         }
         s.cursor = Some(key);
-        self.0.selection.set(());
+        self.0.selection.update(|n| *n += 1);
         self.0.cursor.set(());
         true
     }
@@ -335,7 +338,7 @@ impl Explorer {
         let mut s = self.0.state.borrow_mut();
         s.anchor = None;
         s.selected.clear();
-        self.0.selection.set(());
+        self.0.selection.update(|n| *n += 1);
     }
 
     pub fn filter(&self) -> String {

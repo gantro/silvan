@@ -10,6 +10,8 @@ mod commands;
 mod contracts;
 #[path = "input/controls.rs"]
 mod controls;
+#[path = "input/dock.rs"]
+mod dock;
 #[path = "input/explorer.rs"]
 mod explorer;
 #[path = "input/history.rs"]
@@ -20,6 +22,8 @@ mod long_notes;
 mod mouse;
 #[path = "input/password.rs"]
 mod password;
+#[path = "input/properties.rs"]
+mod properties;
 #[path = "input/pseudo_classes.rs"]
 mod pseudo_classes;
 #[path = "input/tree.rs"]

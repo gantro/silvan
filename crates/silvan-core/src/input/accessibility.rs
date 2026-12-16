@@ -90,6 +90,12 @@ fn text_offsets(s: &str) -> Vec<usize> {
     out
 }
 impl InputView<'_> {
+    fn dock_divider(&self, id: NodeId) -> Option<(&crate::dock::Dock, usize)> {
+        let node = self.attr(id, "data-dock-divider")?.parse().ok()?;
+        let dock = std::iter::successors(Some(id), |&n| self.document.node(n)?.parent())
+            .find_map(|root| self.document.docks.get(&root))?;
+        Some((dock, node))
+    }
     fn text_segments<'a>(&self, id: NodeId, displayed: &'a str) -> Vec<(usize, &'a str)> {
         let e = &self.editors[&id];
         if !e.composing()
@@ -242,6 +248,8 @@ impl InputView<'_> {
             Widget::Text if let Some(field) = validation => {
                 if field.numeric().is_some() {
                     Role::SpinButton
+                } else if field.is_custom() {
+                    Role::TextInput
                 } else {
                     Role::DateInput
                 }
@@ -256,9 +264,15 @@ impl InputView<'_> {
                 Role::MenuItemCheckBox
             }
             Widget::Button if self.attr(id, "role") == Some("menuitem") => Role::MenuItem,
+            Widget::Button if self.attr(id, "role") == Some("tab") => Role::Tab,
+            Widget::Button if self.attr(id, "role") == Some("separator") => Role::Splitter,
             Widget::Button => Role::Button,
             Widget::Select => Role::ComboBox,
             Widget::Other => match dom.tag() {
+                _ if self.attr(id, "role") == Some("grid") => Role::Grid,
+                _ if self.attr(id, "role") == Some("row") => Role::Row,
+                _ if self.attr(id, "role") == Some("gridcell") => Role::GridCell,
+                _ if self.attr(id, "role") == Some("rowheader") => Role::RowHeader,
                 Some("table") if self.document.tables.contains_key(&id) => Role::Grid,
                 Some("table") => Role::Table,
                 Some("thead" | "tbody" | "tfoot") => Role::RowGroup,
@@ -284,6 +298,28 @@ impl InputView<'_> {
             },
         };
         let mut n = Node::new(role);
+        if role == Role::Tab {
+            n.set_selected(self.attr(id, "aria-selected") == Some("true"));
+        }
+        if role == Role::Splitter
+            && let Some(value) = self
+                .attr(id, "aria-valuenow")
+                .and_then(|s| s.parse::<f64>().ok())
+        {
+            n.set_numeric_value(value);
+            if let Some((dock, index)) = self.dock_divider(id)
+                && let Some(d) = dock.divider(index)
+            {
+                n.set_min_numeric_value(d.min.into());
+                n.set_max_numeric_value(d.max.into());
+                n.set_numeric_value_step(1.);
+                if !self.disabled(id) && d.max > d.min {
+                    for action in [Action::SetValue, Action::Increment, Action::Decrement] {
+                        n.add_action(action);
+                    }
+                }
+            }
+        }
         if let Some((root, key)) = explorer {
             let model = &self.document.explorers[&root];
             let Some(row) = model.row(key) else {
@@ -462,6 +498,10 @@ impl InputView<'_> {
                         n.set_invalid(accesskit::Invalid::True);
                         n.set_description(message);
                     }
+                    if field.has_step() && enabled && dom.attribute("readonly").is_none() {
+                        n.add_action(Action::Increment);
+                        n.add_action(Action::Decrement);
+                    }
                     if let Some(number) = field.numeric() {
                         if let Some(value) = field.number_value() {
                             n.set_numeric_value(value);
@@ -608,6 +648,17 @@ impl InputView<'_> {
                 }
             }
             Widget::Button => {
+                if self.attr(id, "data-property-category").is_some() {
+                    let open = self.attr(id, "aria-expanded") == Some("true");
+                    n.set_expanded(open);
+                    if enabled {
+                        n.add_action(if open {
+                            Action::Collapse
+                        } else {
+                            Action::Expand
+                        });
+                    }
+                }
                 if let Some(panel) = self.popup_target(id) {
                     let open = self
                         .layout
@@ -631,7 +682,7 @@ impl InputView<'_> {
                         });
                     }
                 }
-                if enabled {
+                if enabled && role != Role::Splitter {
                     n.add_action(Action::Click);
                 }
             }
@@ -801,7 +852,7 @@ impl InputView<'_> {
         }
         let kind = self.widget(id);
         let validation = self.document.validation.get(&id);
-        let number = validation.is_some_and(|v| v.numeric().is_some());
+        let number = validation.is_some_and(|v| v.numeric().is_some() || v.has_step());
         if validation.is_some()
             && self.editors[&id].composing()
             && matches!(
@@ -833,6 +884,16 @@ impl InputView<'_> {
                 {
                     return Ok(false);
                 }
+            }
+            (Action::Expand | Action::Collapse, _)
+                if self.attr(id, "data-property-category").is_some() =>
+            {
+                if (self.attr(id, "aria-expanded") == Some("true"))
+                    == (request.action == Action::Expand)
+                {
+                    return Ok(false);
+                }
+                self.activate(id)?;
             }
             (Action::Expand | Action::Collapse, _) if let Some(panel) = self.popup_target(id) => {
                 if request.action == Action::Expand {
@@ -893,6 +954,29 @@ impl InputView<'_> {
             {
                 self.focus(Some(id));
                 self.step_field(id, request.action == Action::Increment);
+            }
+            (action @ (Action::SetValue | Action::Increment | Action::Decrement), data)
+                if self.attr(id, "role") == Some("separator")
+                    && let Some((dock, node)) = self.dock_divider(id) =>
+            {
+                let delta = match (action, data) {
+                    (Action::Increment, _) => 1.,
+                    (Action::Decrement, _) => -1.,
+                    (_, Some(ActionData::NumericValue(v))) if v.is_finite() => {
+                        let Some(current) = self
+                            .attr(id, "aria-valuenow")
+                            .and_then(|s| s.parse::<f32>().ok())
+                        else {
+                            return Ok(false);
+                        };
+                        *v as f32 - current
+                    }
+                    _ => return Ok(false),
+                };
+                if !dock.resize(node, delta) {
+                    return Ok(false);
+                }
+                self.focus(Some(id));
             }
             (Action::SetValue, Some(ActionData::NumericValue(v)))
                 if kind == Widget::Range && v.is_finite() =>

@@ -75,7 +75,7 @@ impl Explorer {
             s.projection = Projection::search(&s.forest, query);
         }
         self.publish(&mut s, top);
-        self.0.selection.set(());
+        self.0.selection.update(|n| *n += 1);
     }
     /// Mark an empty node as a branch backed by an application provider.
     pub fn set_unloaded(&self, key: u64) -> bool {

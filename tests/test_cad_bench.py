@@ -15,8 +15,103 @@ import assembly
 import geometry
 import live_views
 import commands
+import docking
+import properties
+import compare_inspector
 
 RESULTS = ROOT / "benchmarks/results/v0.6.0/9c0c4f1/windows-dx12"
+
+
+class PropertyChecks(unittest.TestCase):
+    def report(self, name="properties"):
+        path = RESULTS.parents[1] / f"m7/windows-dx12/{name}.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_all_b6_reports(self):
+        revision = self.report()["revision"]
+        for runner in (properties, commands, docking):
+            report = self.report(runner.__name__)
+            self.assertTrue(report["reference"])
+            self.assertEqual(report["revision"], revision)
+            self.assertEqual(report["summary"], runner.evaluate(report))
+            self.assertEqual(report["summary"]["failures"], [])
+
+    def test_paired_b6_reports(self):
+        report = self.report("paired")
+        self.assertEqual(report["revision"], self.report()["revision"])
+        self.assertEqual(report["summary"], compare_inspector.audit(report))
+        for name in ("commands", "workspace"):
+            hashes = report["executables_sha256"]
+            self.assertNotEqual(hashes["m6"][name], hashes["m7"][name])
+        for case in report["summary"].values():
+            self.assertGreaterEqual(case["m7"]["passes"], 4)
+        report["runs"][1]["order"].reverse()
+        with self.assertRaisesRegex(ValueError, "launch order"):
+            compare_inspector.audit(report)
+
+    def test_reject_incomplete_or_incorrect_property_samples(self):
+        for name, index, value in [("edit.point", 0, 0), ("apply.comma", 1, True),
+                                   ("trace.comma", 0, [35, 0]), ("checks.point", 2, 575),
+                                   ("worker.pan.10000", 0, 499999999),
+                                   ("worker.pan_access.100000", 2, 1),
+                                   ("worker.pan.0", 3, 34), ("worker.pan.1000", 4, 3)]:
+            with self.subTest(name=name):
+                report = self.report()
+                report["runs"][0][name][index] = value
+                with self.assertRaises(ValueError):
+                    properties.evaluate(report)
+        report = self.report()
+        del report["runs"][0]["reject.comma"]
+        with self.assertRaisesRegex(ValueError, "reject.comma"):
+            properties.evaluate(report)
+
+    def test_p95_and_p99_limits_are_independent(self):
+        report = self.report()
+        for run in report["runs"][:2]:
+            run["edit.point"] = [4_000_001] * 256
+            run["apply.comma"] = [16_000_001] * 256
+            run["pan_access.10000"][-4:] = [8_000_001] * 4
+        failures = properties.evaluate(report)["failures"]
+        self.assertEqual(len(failures), 3)
+        self.assertTrue(any("pan_access.10000 p99" in msg for msg in failures))
+
+
+class DockChecks(unittest.TestCase):
+    def report(self, name="docking"):
+        path = RESULTS.parents[1] / f"m6/windows-dx12/{name}.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_docking_evidence(self):
+        for name, module in [("docking", docking), ("live_views", live_views), ("commands", commands)]:
+            report = self.report(name)
+            self.assertTrue(report["reference"])
+            self.assertEqual(report["summary"], module.evaluate(report))
+            self.assertEqual(report["summary"]["failures"], [])
+        report = self.report("live_views")
+        self.assertTrue(report["docking"])
+        report["runs"][2]["docking"][1] = 1
+        with self.assertRaisesRegex(ValueError, "orphan"):
+            live_views.evaluate(report)
+
+    def test_reject_incorrect_docking_replay(self):
+        for key, value in [("scale_cycles", [11, 640, 460]), ("checks", 11), ("trace", [630, 630]),
+                           ("native_checks", 99), ("release_ns", False), ("restore_ns", 0)]:
+            with self.subTest(key=key):
+                report = self.report()
+                report["runs"][1][key][0] = value
+                with self.assertRaises(ValueError):
+                    docking.evaluate(report)
+        report = self.report()
+        report["runs"][2]["native_ns"].pop()
+        with self.assertRaisesRegex(ValueError, "native_ns"):
+            docking.evaluate(report)
+
+    def test_docking_requires_four_passes_and_separates_native_creation(self):
+        report = self.report()
+        for run in report["runs"][:2]:
+            for name, limit in docking.LIMITS.items():
+                run[name] = [(limit or 500) * 1_000_000 + 1] * len(run[name])
+        self.assertEqual(len(docking.evaluate(report)["failures"]), 3)
 
 
 class CommandChecks(unittest.TestCase):

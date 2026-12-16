@@ -52,6 +52,25 @@ Tab to the drawing. Enter cycles parts, the arrow keys pan, + and − zoom and
 Home resets the view. Add `-- --smoke` to check both marquee directions and
 overlap cycling in a native window. See [canvas selection](../docs/canvas.md#cycling-and-directional-selection).
 
+## CAD property workbench
+
+Run `cargo run --locked --release -p silvan --example cad_workbench`. Each assembly tab has its own 10,000 parts, 200 properties and in-memory history. The explorer and property grid share one selection. The drawing shows the first three selected parts. Use **Select three** to return to plates 1000, 1002 and 1004.
+
+1. Check the mixed **Width** field. Try `1 mm + 2 deg`, press Enter and check the inline error. Choose **Lock 1002**, enter `1/2 in + 2 mm` and press Enter. Check that none of the three widths changed.
+2. Unlock the part and press Enter in the field. Each width becomes 14.7 mm. **Undo** restores 10, 10.2 and 10.4 mm. **Redo** reapplies one transaction. Cycle **Change width units** five times to return to millimetres.
+3. Use Alt+arrows to navigate cells on the current page. The arrow keys on the column slider resize without dragging. Enter activates category headers. The paging buttons recycle eight properties at a time. **Toggle visibility** operates on the selection. Edit **Bore diameter** or try its custom 8 mm button.
+4. Leave a bad draft, change page and switch assembly tabs. Closing the window reveals the unfinished field. Correct it or press Escape. This example keeps edits in memory for this session.
+
+Add `-- --comma` to declare a decimal comma and try `0,5 in + 2 mm`. Add `-- --smoke` to run the two-document acceptance replay and close automatically. See the [workbench](cad_workbench/main.rs), [length policy](cad_workbench/units.rs) and [property editing guide](../docs/input.md#property-edits-and-history).
+
+## Docking workspace
+
+Run `cargo run --locked -p silvan --example workspace`. The eight drawing tabs share two document histories. Edit a part name, switch between its views and try **Zoom**. **Split view** moves B Plan into its own group. Drag a tab to preview its destination, then release to move it or press Escape to cancel. On a tab, Alt+Left and Alt+Right reorder it. Alt+Up and Alt+Down move it between groups. On a divider, use the matching arrows to resize and hold Shift for single-pixel steps.
+
+Choose **Float inspector** and edit the part in the new window. **Dock inspector** or the title-bar close button returns the draft to the workspace. This example floats one inspector at a time. **Hide layers**, **Reopen** and **Reset** operate on the layout. Closing a dirty workspace offers save, discard or cancel. Document saves in this demonstration are in memory.
+
+**Save layout** and **Restore layout** use a session snapshot. Add `-- --layout my-layout.txt` to load it on startup and write it to that file on **Save layout**. Missing or invalid input displays a diagnostic and opens the default layout. Add `-- --smoke` instead for two native transfers and a failed opening with rollback. See the [source](workspace/main.rs), [window handlers](workspace/native.rs) and [workspace guide](../docs/input.md#docking-and-document-workspaces).
+
 ## Command studio
 
 Run `cargo run --locked -p silvan --example commands`. Open **View → Display** or right-click the plan and choose **Show grid**. The toolbar, menu and searchable palette share the same check state. The disabled **Lock selection** is skipped by keyboard navigation.

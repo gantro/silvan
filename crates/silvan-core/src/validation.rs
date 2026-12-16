@@ -1,6 +1,71 @@
 //! Opt-in, single-line editors. Text navigation and history stay in the normal editor.
 use crate::{Signal, signal};
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+
+type Parse = dyn Fn(&str) -> Result<f64, String>;
+type Step = dyn Fn(f64, bool) -> Result<f64, String>;
+type Check = dyn Fn(f64) -> Result<(), String>;
+
+/// Application-defined conversion between editor text and a finite model value.
+/// The formatter receives the display precision. Parsing never rounds the model.
+#[derive(Clone)]
+pub struct ValueFormat {
+    parse: Rc<Parse>,
+    display: Rc<dyn Fn(f64, usize) -> String>,
+    precision: usize,
+    step: Option<Rc<Step>>,
+    validate: Rc<Check>,
+}
+impl ValueFormat {
+    pub fn new(
+        parse: impl Fn(&str) -> Result<f64, String> + 'static,
+        display: impl Fn(f64, usize) -> String + 'static,
+    ) -> Self {
+        Self {
+            parse: Rc::new(parse),
+            display: Rc::new(display),
+            precision: 3,
+            step: None,
+            validate: Rc::new(|_| Ok(())),
+        }
+    }
+    pub fn precision(mut self, places: usize) -> Self {
+        self.precision = places.min(17);
+        self
+    }
+    pub fn with_step(mut self, step: impl Fn(f64, bool) -> Result<f64, String> + 'static) -> Self {
+        self.step = Some(Rc::new(step));
+        self
+    }
+    pub fn validate(mut self, check: impl Fn(f64) -> Result<(), String> + 'static) -> Self {
+        self.validate = Rc::new(check);
+        self
+    }
+    pub fn parse(&self, text: &str) -> Result<f64, String> {
+        let n = (self.parse)(text)?;
+        self.check(n)?;
+        Ok(n)
+    }
+    pub fn display(&self, value: f64) -> String {
+        (self.display)(value, self.precision)
+    }
+    pub(crate) fn check(&self, n: f64) -> Result<(), String> {
+        if !n.is_finite() {
+            return Err("Enter a finite value.".into());
+        }
+        (self.validate)(n)
+    }
+}
+
+struct Custom {
+    format: RefCell<ValueFormat>,
+    canonical: Signal<Option<f64>>,
+    reset_history: Cell<bool>,
+    apply: Option<Rc<Check>>,
+    history: Option<Rc<dyn Fn(bool) -> bool>>,
+    edited: Option<Rc<dyn Fn()>>,
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct Number {
@@ -83,6 +148,7 @@ fn calendar_date(s: &str) -> Result<(), String> {
 }
 
 enum Rules {
+    Custom(Custom),
     Number(Number),
     Date {
         min: Option<String>,
@@ -93,6 +159,7 @@ enum Rules {
 impl Rules {
     fn check(&self, text: &str) -> Result<(), String> {
         match self {
+            Self::Custom(c) => c.format.borrow().parse(text).map(|_| ()),
             Self::Number(number) => number.parse(text).map(|_| ()),
             Self::Date { min, max } => {
                 calendar_date(text)?;
@@ -129,6 +196,145 @@ pub struct ValidatedInput(Rc<Field>);
 
 use crate::ValidationError;
 impl ValidatedInput {
+    /// `None` represents a mixed selection. An untouched mixed field never
+    /// substitutes a zero for the selected objects.
+    pub fn custom(value: Option<f64>, format: ValueFormat) -> Result<Self, ValidationError> {
+        if let Some(n) = value {
+            format.check(n).map_err(ValidationError::Value)?;
+        }
+        let text = value.map(|n| format.display(n)).unwrap_or_default();
+        Ok(Self::build(
+            Rules::Custom(Custom {
+                format: RefCell::new(format),
+                canonical: signal(value),
+                reset_history: Cell::new(false),
+                apply: None,
+                history: None,
+                edited: None,
+            }),
+            text,
+        ))
+    }
+    pub fn is_dirty(&self) -> bool {
+        self.draft() != self.value()
+    }
+    pub(crate) fn bind_property(
+        &mut self,
+        apply: impl Fn(f64) -> Result<(), String> + 'static,
+        history: impl Fn(bool) -> bool + 'static,
+        edited: impl Fn() + 'static,
+    ) {
+        let Rules::Custom(c) = &mut Rc::get_mut(&mut self.0).expect("new property field").rules
+        else {
+            unreachable!()
+        };
+        c.apply = Some(Rc::new(apply));
+        c.history = Some(Rc::new(history));
+        c.edited = Some(Rc::new(edited));
+    }
+    pub(crate) fn retained(&self) -> bool {
+        Rc::strong_count(&self.0) > 1 || self.is_dirty()
+    }
+
+    /// Replace the display policy without parsing the old spelling. Leave
+    /// unfinished work in its original text until the user cancels or commits.
+    pub fn reformat(&self, format: ValueFormat) -> Result<(), ValidationError> {
+        let Rules::Custom(c) = &self.0.rules else {
+            return Err(ValidationError::Configuration(
+                "Expected a custom value.".into(),
+            ));
+        };
+        let n = c.canonical.get();
+        if let Some(n) = n {
+            format.check(n).map_err(ValidationError::Value)?;
+        }
+        let dirty = self.is_dirty();
+        *c.format.borrow_mut() = format;
+        self.sync_number(n, dirty);
+        Ok(())
+    }
+    pub(crate) fn sync_number(&self, n: Option<f64>, keep: bool) {
+        let Rules::Custom(c) = &self.0.rules else {
+            return;
+        };
+        let display = n.map(|n| c.format.borrow().display(n)).unwrap_or_default();
+        c.canonical.set(n);
+        self.0.value.set(display.clone());
+        if !keep {
+            c.reset_history.set(true);
+            self.0.draft.set(display);
+            self.0.error.set(None);
+        } else {
+            self.0
+                .error
+                .set(c.format.borrow().parse(&self.draft()).err());
+        }
+    }
+    pub(crate) fn is_custom(&self) -> bool {
+        matches!(self.0.rules, Rules::Custom(_))
+    }
+    pub(crate) fn explicit_commit(&self) -> bool {
+        matches!(&self.0.rules,Rules::Custom(c) if c.apply.is_some())
+    }
+    pub(crate) fn has_step(&self) -> bool {
+        matches!(&self.0.rules,Rules::Custom(c) if c.format.borrow().step.is_some())
+    }
+    pub(crate) fn custom_step(&self, up: bool) -> Option<Result<f64, String>> {
+        let Rules::Custom(c) = &self.0.rules else {
+            return None;
+        };
+        let format = c.format.borrow();
+        let step = format.step.as_ref()?;
+        let value = if self.is_dirty() {
+            format.parse(&self.draft())
+        } else {
+            c.canonical
+                .get()
+                .ok_or_else(|| "Enter a value before stepping a mixed selection.".to_string())
+        };
+        Some(
+            value
+                .and_then(|n| step(n, up))
+                .and_then(|n| format.check(n).map(|()| n)),
+        )
+    }
+    pub(crate) fn step_text(&self, n: f64) -> String {
+        let Rules::Custom(c) = &self.0.rules else {
+            unreachable!()
+        };
+        c.format.borrow().display(n)
+    }
+    pub(crate) fn apply_number(&self, value: f64) -> Result<String, ValidationError> {
+        let Rules::Custom(c) = &self.0.rules else {
+            unreachable!()
+        };
+        if let Some(apply) = &c.apply {
+            // A grid synchronizes all affected selection controllers together.
+            if let Err(message) = apply(value) {
+                return self.reject(message);
+            }
+        } else {
+            self.sync_number(Some(value), false);
+        }
+        Ok(self.value())
+    }
+    pub(crate) fn reject<T>(&self, message: String) -> Result<T, ValidationError> {
+        self.0.error.set(Some(message.clone()));
+        Err(ValidationError::Value(message))
+    }
+    pub(crate) fn history(&self, redo: bool) -> bool {
+        matches!(&self.0.rules,Rules::Custom(c) if !self.is_dirty() && c.history.as_ref().is_some_and(|f|f(redo)))
+    }
+    pub(crate) fn take_history_reset(&self) -> bool {
+        matches!(&self.0.rules, Rules::Custom(c) if c.reset_history.replace(false))
+    }
+    pub(crate) fn supersede(&self) {
+        if let Rules::Custom(c) = &self.0.rules
+            && let Some(edit) = &c.edited
+        {
+            edit();
+        }
+    }
     /// A finite number on a positive step grid starting at `min`, or zero
     /// without a minimum. Both bounds are inclusive. The initial value must fit.
     pub fn number(
@@ -179,12 +385,15 @@ impl ValidatedInput {
 
     fn new(rules: Rules, value: String) -> Result<Self, ValidationError> {
         rules.check(&value).map_err(ValidationError::Value)?;
-        Ok(Self(Rc::new(Field {
+        Ok(Self::build(rules, value))
+    }
+    fn build(rules: Rules, value: String) -> Self {
+        Self(Rc::new(Field {
             rules,
             draft: signal(value.clone()),
             value: signal(value),
             error: signal(None),
-        })))
+        }))
     }
 
     /// Last successful commit, including the original spelling of a typed number.
@@ -194,6 +403,9 @@ impl ValidatedInput {
 
     /// Last committed numeric value, or `None` for a date.
     pub fn number_value(&self) -> Option<f64> {
+        if let Rules::Custom(c) = &self.0.rules {
+            return c.canonical.get();
+        }
         self.numeric()?;
         self.value().parse().ok()
     }
@@ -211,6 +423,15 @@ impl ValidatedInput {
     /// Replace the draft and committed value together, without emitting input
     /// events. A rejected value leaves both and any visible error unchanged.
     pub fn set_value(&self, value: &str) -> Result<(), ValidationError> {
+        if let Rules::Custom(c) = &self.0.rules {
+            let n = c
+                .format
+                .borrow()
+                .parse(value)
+                .map_err(ValidationError::Value)?;
+            self.apply_number(n)?;
+            return Ok(());
+        }
         self.0.rules.check(value).map_err(ValidationError::Value)?;
         self.0.value.set(value.to_owned());
         self.edit(value.to_owned());
@@ -222,6 +443,16 @@ impl ValidatedInput {
     /// editable and leaves the previous value untouched.
     pub fn commit(&self) -> Result<String, ValidationError> {
         let draft = self.draft();
+        if let Rules::Custom(c) = &self.0.rules {
+            if !self.is_dirty() {
+                return Ok(self.value());
+            }
+            let parsed = c.format.borrow().parse(&draft);
+            return match parsed {
+                Ok(n) => self.apply_number(n),
+                Err(message) => self.reject(message),
+            };
+        }
         if let Err(message) = self.0.rules.check(&draft) {
             self.0.error.set(Some(message.clone()));
             return Err(ValidationError::Value(message));
@@ -234,6 +465,17 @@ impl ValidatedInput {
     }
 
     pub(crate) fn edit(&self, draft: String) {
+        if let Rules::Custom(c) = &self.0.rules {
+            self.supersede();
+            let error = if draft == self.value() {
+                None
+            } else {
+                c.format.borrow().parse(&draft).err()
+            };
+            self.0.draft.set(draft);
+            self.0.error.set(error);
+            return;
+        }
         self.0.draft.set(draft);
         self.0.error.set(None);
     }
@@ -241,12 +483,15 @@ impl ValidatedInput {
     pub(crate) fn numeric(&self) -> Option<Number> {
         match self.0.rules {
             Rules::Number(n) => Some(n),
-            Rules::Date { .. } => None,
+            Rules::Date { .. } | Rules::Custom(_) => None,
         }
     }
 
     pub(crate) fn set_constraints(&self, doc: &mut crate::Document, id: crate::NodeId) {
         match &self.0.rules {
+            Rules::Custom(_) => {
+                doc.set_attr(id, "type", Some("text".into()));
+            }
             Rules::Number(n) => {
                 doc.set_attr(id, "type", Some("number".into()));
                 doc.set_attr(id, "min", n.min.map(|v| v.to_string()));

@@ -66,6 +66,8 @@ def evaluate(report):
                 and report["display"], "wrong reference machine")
     expected = [[i, *SIZES[1+i % 4], 480] for i in range(132)]
     for run in runs:
+        if report.get("docking"):
+            require(run.get("docking") == [132, 0], "incorrect viewport docking or orphan")
         require(run["adapter"] == adapter and run["window"] == [round(640*scale), round(240*scale), scale],
                 "window or adapter changed")
         require(type(run["idle_frames"]) is int and run["idle_frames"] == 0, "unrelated submission")
@@ -103,7 +105,7 @@ def main():
             parser.error("supply --display and --backend, dx12 for the reference machine")
         binary = build()
         report = metadata(["B5"], args.backend, False, args.reference)
-        report.update(seed=0x0600, warmup=32, cycles=100, sizes=SIZES, display=args.display,
+        report.update(seed=0x0600, warmup=32, cycles=100, sizes=SIZES, display=args.display, docking=True,
                       cache="fresh processes, precompiled pipelines, OS and driver caches retained",
                       inputs={**{f: sha(EXAMPLE / f) for f in SOURCES}, "live_views.py": sha(Path(__file__))},
                       columns={"window": ["physical_width", "physical_height", "scale"],
