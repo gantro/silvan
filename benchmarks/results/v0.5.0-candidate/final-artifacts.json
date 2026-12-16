@@ -1,0 +1,23 @@
+{
+  "revision": "b0145c98ae102acc8552037827fc9c56d2288bec",
+  "sha256": {
+    "silvan-0.5.0.crate": "5a4df3fb365fee2c9020e6fd5cdc15a8337f170221f05bc4ed38798ba5019073",
+    "silvan-compiler-0.5.0.crate": "b61ee9035a80dfb601da1f886c1a93169bf0b2f66f451944381274d29e14b83c",
+    "silvan-core-0.5.0.crate": "13c9df83badd3d78dcd69de960d24617d97015aee668548303f7398b5a351c79",
+    "silvan-macros-0.5.0.crate": "9d161805a6948e46fcdd35f55ce52ef366a988d67fdcdce030d4dc590621913e",
+    "silvan-schema-0.5.0.crate": "d00d2ee381a558ff4107b892a80d203449f07335a447c6b71357baae51df458a",
+    "silvan-text-0.5.0.crate": "7953fa54930ca6f116af00faf7e0714a07723c11f33f13d8992bab3b8361434e",
+    "silvan-vector-0.5.0.crate": "0bf18dc7be9f0208840b1cbf4c1ccf554e4dee35af3fa6c3a4242340af0d4804",
+    "silvan-wgpu-0.5.0.crate": "b326028dbc3ae43090852beaf2756f4231c798c4a3b587f2ca04f023acd0c313",
+    "silvan-winit-0.5.0.crate": "8e81664db230b4a17f2d9067deb43add0fc848334e6347eda6f9728b5a87c489",
+    "silvan-0.5.0-source.zip": "4a309c8f34a7760db0fc69404db00a4023f4ada718e62590bba1aaec9fe35893"
+  },
+  "verified": [
+    "source, links and notices",
+    "counter",
+    "viewport",
+    "gantt",
+    "viewport tree via UI Automation",
+    "drafting_export 720x400"
+  ]
+}

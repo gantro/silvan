@@ -73,6 +73,7 @@ jobs:
       - run: python tests/test_virtual_table.py
       - run: python tests/test_workspace.py
       - run: python tests/test_release.py
+      - run: python tests/test_cad_bench.py
       - run: python tools/verify_assets.py
       - run: cargo test --locked -p silvan --no-default-features --features macros --test virtual_list
       - name: Verify downstream compiled assets and the second-target build

@@ -1,0 +1,8 @@
+Displays [Rect { left: 3840, top: 1097, right: 5520, bottom: 2147 }, Rect { left: 0, top: 0, right: 3840, bottom: 2160 }]
+dpi=144 lang=0409 open=0 focus=false composing=false display="" value="" caret=None candidate=None
+Move to display 0
+dpi=96 lang=0409 open=0 focus=false composing=false display="" value="" caret=None candidate=None
+dpi=96 lang=0409 open=0 focus=true composing=false display="" value="" caret=Some(Rect { x: 39.0, y: 54.2, width: 1.5, height: 29.7 }) candidate=Some(Candidate { index: 0, style: 128, x: 39, y: 54, area: Rect { left: 39, top: 54, right: 41, bottom: 84 } })
+Request Hiragana for this editor: IME 1 conversion 1
+dpi=96 lang=0411 open=1 focus=true composing=false display="" value="" caret=Some(Rect { x: 39.0, y: 54.2, width: 1.5, height: 29.7 }) candidate=Some(Candidate { index: 0, style: 0, x: 39, y: 54, area: Rect { left: 39, top: 54, right: 41, bottom: 84 } })
+dpi=96 lang=0411 open=0 focus=true composing=false display="" value="" caret=Some(Rect { x: 39.0, y: 54.2, width: 1.5, height: 29.7 }) candidate=Some(Candidate { index: 0, style: 128, x: 39, y: 54, area: Rect { left: 39, top: 54, right: 41, bottom: 84 } })

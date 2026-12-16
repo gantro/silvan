@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "purpose": "Fixed inputs for the future B7 combined desktop replay",
+  "seed": 1536,
+  "logical_window": [1920, 1080],
+  "device_scales": [1, 2],
+  "surface_logical_size": [720, 720],
+  "shader": "boxes.wgsl",
+  "primitive": "triangle-list",
+  "cull": "none",
+  "depth": "Depth32Float, clear 1, less, write enabled",
+  "color": "Rgba8UnormSrgb, clear black, opaque",
+  "draw": {"vertices": 36, "instances": 10000, "visible_instances": 10000},
+  "samples_per_second": 120,
+  "samples_per_trace": 7200,
+  "input": {
+    "tick": "i = 0..7199, t = (i mod 240) / 240, ramp = 1 - abs(2*t - 1)",
+    "camera": "orthographic, yaw = 0.4*ramp radians, zoom = 0.95 + 0.05*ramp",
+    "uniform": "[cos(yaw), sin(yaw), zoom, (7919*i + 23) mod 10000] as four f32",
+    "pan_zoom": "drawing translation (100*ramp, 40*ramp), scale 1 + 0.25*ramp",
+    "orbit": "update the camera uniform and highlight, preserve drawing translation",
+    "drag": "drag the overlay handle from (60,360) to (660,360) and back with ramp",
+    "burst": "continuous drag plus 480 absolute positions every 30 ticks with x = 60 + 600*j/479 for j=0..479, alternating direction each burst",
+    "overlay": "white horizontal and vertical one-physical-pixel guides through the handle, centered 10x10 logical amber square painted last, clipped to the 720x720 panel"
+  }
+}

@@ -1,0 +1,129 @@
+"""Verify the frozen CPU and producer traces without requiring a local adapter."""
+import json
+import math
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "benchmarks"))
+from cad import BUDGETS
+from collect import parse
+from validate import evaluate, exceeds, percentiles
+
+RESULTS = ROOT / "benchmarks/results/v0.6.0/9c0c4f1/windows-dx12"
+
+
+class CadBench(unittest.TestCase):
+    def setUp(self):
+        self.raw = json.loads((RESULTS / "cad.samples.json").read_text(encoding="utf-8"))
+        self.first = self.raw["runs"][0]
+
+    def reject(self, fragment):
+        with self.assertRaisesRegex(ValueError, fragment):
+            evaluate(self.raw, BUDGETS)
+
+    def test_recorded_baseline(self):
+        result = evaluate(self.raw, BUDGETS)
+        saved = json.loads((RESULTS / "cad.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved.pop("samples_file"), "cad.samples.json")
+        self.assertEqual(result, saved)
+        self.assertEqual(self.first["tree"]["mounts"]["tree.10000"]["nodes"], 40414)
+        self.assertEqual(result["correctness"], "passed")
+        self.assertTrue(any(x.startswith("pan.10000 p95") for x in result["failures"]))
+
+    def test_recorded_miss_and_nearest_rank(self):
+        self.assertEqual(percentiles(list(range(1, 17)))["p95"], 16 / 1e6)
+        self.assertEqual(BUDGETS["assessment_p95_ms"]["pan.10000"], 52.04)
+        self.assertEqual(BUDGETS["limits_ms"]["pan.10000"]["p95"], 4)
+        self.assertTrue(exceeds([52.04] * 5, 4))
+        self.assertFalse(exceeds([4, 4, 4, 4, 5], 4))
+        self.assertTrue(exceeds([4, 4, 4, 5, 5], 4))
+        for run in self.raw["runs"]:
+            for row in run["panes"]["samples"]["pan.10000"]:
+                row[2:5] = [10_000, 52_000_000, 30_000]
+        result = evaluate(self.raw, BUDGETS)
+        self.assertIn("pan.10000 p95 median 52.040000 ms, ceiling 4 ms, 0/5 runs passed",
+                      result["failures"])
+
+    def test_frozen_scene(self):
+        scene = json.loads((ROOT / "tools/cad/workbench.json").read_text())
+        self.assertEqual(scene["seed"], 0x0600)
+        self.assertEqual(scene["samples_per_trace"], scene["samples_per_second"] * 60)
+        self.assertEqual(scene["draw"], {"vertices": 36, "instances": 10000, "visible_instances": 10000})
+        # The outermost corner's distance from either rotation axis stays
+        # inside the orthographic volume at every yaw and zoom <= 1.
+        self.assertLess(math.hypot(49.5 + 0.65/2, 0.35/2), 54)
+
+    def test_wrong_fixture(self):
+        self.raw["fixture_sha256"].pop("tools/cad/probe.rs")
+        self.reject("fixture hashes")
+
+    def test_wrong_viewport(self):
+        self.raw["sizes"]["panes"] = [800, 720]
+        self.reject("wrong viewport")
+
+    def test_missing_group(self):
+        del self.first["editor"]
+        self.reject("missing or extra group")
+
+    def test_missing_size(self):
+        del self.first["panes"]["samples"]["pan.10000"]
+        self.reject("missing case")
+
+    def test_missing_measurement(self):
+        self.first["tree"]["samples"]["select.1000"].pop()
+        self.reject("sample count")
+
+    def test_missing_run(self):
+        self.raw["runs"].pop()
+        self.reject("missing reference runs")
+
+    def test_incorrect_pick(self):
+        self.first["pick"]["samples"]["circle.3"][2][1] += 1
+        self.reject("wrong input or result")
+
+    def test_wrong_tree_size(self):
+        self.first["tree"]["mounts"]["tree.10000"]["nodes"] -= 1
+        self.reject("node count")
+
+    def test_stale_edit(self):
+        self.first["editor"]["edits"][2][2] = "12.5"
+        self.reject("stale value")
+
+    def test_stale_surface(self):
+        self.first["producer"]["frames"][2][2] = 1
+        self.reject("producer pixel or lifecycle")
+
+    def test_invalid_measurements(self):
+        for value in [-1, math.nan, math.inf, -math.inf, True]:
+            with self.subTest(value=value):
+                self.first["panes"]["samples"]["pan.10000"][0][3] = value
+                self.reject("invalid counters or durations")
+
+    def test_wrong_reference_host(self):
+        self.raw["machine"]["cpu"] = "other"
+        self.reject("wrong reference hardware")
+
+    def test_wrong_adapter(self):
+        self.first["producer"]["adapter"]["adapter"] = "software"
+        self.reject("wrong reference adapter")
+
+    def test_unavailable_gpu_time_is_distinct_from_zero(self):
+        self.first["producer"]["frames"][0][-1] = None
+        self.reject("missing reference GPU timestamp")
+        self.raw["reference"] = False
+        portable = evaluate(self.raw, BUDGETS)
+        self.assertIn("gpu_composition_ns", portable["unavailable"])
+        self.assertFalse(portable["timing_budgets_checked"])
+        self.first["producer"]["frames"][0][-1] = 0
+        self.assertNotIn("gpu_composition_ns", evaluate(self.raw, BUDGETS)["unavailable"])
+
+    def test_duplicate_or_out_of_order_samples(self):
+        sample = "sample\tpan.0\t0\t0\t0\t[100,200,300,0,0,0,0,0]"
+        with self.assertRaisesRegex(ValueError, "out of order"):
+            parse(sample + "\n" + sample)
+
+
+if __name__ == "__main__":
+    unittest.main()

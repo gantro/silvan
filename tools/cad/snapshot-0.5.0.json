@@ -1,0 +1,323 @@
+{
+  "revision": "9c0c4f160df67fb92289290dda8fa98b9893e5f7",
+  "target": "x86_64-pc-windows-msvc",
+  "fixtures": {
+    "tools/cad/probe.rs": "5cb89020ffa38e4b004674adf10e88fb2e4d9c7dc264ee49b3d34b568ef05d01",
+    "tools/cad/contracts.rs": "9ab81b29abf97e740a2dd3ade42a5abb72019e7d933106bf2d90e604950f21a9",
+    "benchmarks/cad-budgets-v0.6.0.json": "a9b2b4f2a3ef9fbda1e09f47925a132127bcb7c269659db959b6c6f8da1586a4",
+    "assets/fonts/InterVariable.ttf": "4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf",
+    "assets/fonts/Inter-LICENSE": "40dfe0003dcd0bbde5a51ef5df205076e0e2921bd3ba190dae4ef783d74f919b"
+  },
+  "workbench": {
+    "workbench.json": "841ff23ab19f09ba3c53a34707856c2c735a4eb4737b7e15765ab07d8fbddb03",
+    "boxes.wgsl": "6e07dac50a5b69e09c75f4a1a8c7570d52c14d22460212df23dc8c341443718a"
+  },
+  "source": {
+    "Cargo.lock": "a4eea8f053baf4afd15f3692fe873c68c79fcb36d724f4abeecbbb8ef0fd5df5",
+    "Cargo.toml": "f0902fd906ded369a1903165562bb6b368a1f567bce07aa3a6b600157e3fa349",
+    "benchmarks/budgets.json": "3aca8937849d9e4ab5c71a7f2ad3e08a5c202024bd143328a175619b14f5b987",
+    "crates/silvan-compiler/Cargo.toml": "bca5a15047ae180d51368705aac988df0135822b05eb8161690ca7121e1f62f2",
+    "crates/silvan-core/Cargo.toml": "8deecd11e3c679e32a968b8aec72ec969bff8a0cd333083e987c174457f1cdd2",
+    "crates/silvan-macros/Cargo.toml": "873b9c7ddc3f7d2714f1e8efc9d6bc9ea3df9326165cf0bac6db07d669a1966a",
+    "crates/silvan-schema/Cargo.toml": "46607ac3201a9bc8c6826af6e66d0ab17a0ef9eb960ff6a7e09b828372a17188",
+    "crates/silvan-text/Cargo.toml": "1fe6a0e1327791a5bb9b46d37212905e6dc34f6632a40751952a32853c3cbbb8",
+    "crates/silvan-vector/Cargo.toml": "2edf754b14b76166bb2c960b33e59582d3092e74e7f4f5ad4863c6e0028beae9",
+    "crates/silvan-wgpu/Cargo.toml": "df56d9cbba723ec9f7c3bddab95f591fe44fa57667ce1beb1ece9dc779a21fdc",
+    "crates/silvan-winit/Cargo.toml": "d860bf3189505f6668413df30ad221bdca15b2dc88fac2cdc39ae9179abfe331",
+    "crates/silvan/Cargo.toml": "4cb79abffae1dc4585652b3784050bb9b2ace56cdf8c627245e36dd783d20251",
+    "examples/README.md": "4d9def2a2757a140aa3eb24369990bdd99c3c99b6cc429d89e60819e51b1c49a",
+    "examples/canvas_gallery/contours.wgsl": "02f66c3347c5fdb197ff5ad3cda46bcaea9f93c8de6cc55edf107e13d8deebe6",
+    "examples/canvas_gallery/gallery.css": "3e38fa59174fe2632b395cc2eab4596a5ad239599a3aed078df76dd6e87532ec",
+    "examples/canvas_gallery/main.rs": "0feb91484bb07dde9688adef65d71047a39e67871dc53af241a7d8d243207ca3",
+    "examples/canvas_gallery/studies.rs": "3c9c83d5537dbff766ca65197af28b5c6d8313f1956d25567e903984dc3f3a2f",
+    "examples/canvas_gallery/texture.rs": "b0cb2f121581644cdc7e21f5b73c9b101659164898d163c4cd26f154be79ff27",
+    "examples/counter/component.rs": "198a55431f7be5b922e4026786a950216e31d9269d4f6a08099d4f3b79af88aa",
+    "examples/counter/counter.css": "d703ae8bb7e88471b2670d53ff8f59b15efafcbb879a3692921aeeabcfa10eeb",
+    "examples/counter/counter.html": "bafcb11cf8cf33bd49c365f3d791a91cad7dfd8ad155529d0b59b0ae7ab66599",
+    "examples/counter/main.rs": "0374f888f3e0c9d16f850218d955d782e7d90e85b3902513bda8948a8cd1a295",
+    "examples/dashboard/bench.rs": "854b3f3bcd8e7b147c8d9254c62e3dbfd275fed271429456cdeba66535c2ef26",
+    "examples/dashboard/chart.rs": "d3e3b55d9990c4a444af22468094de90adf31fb4e90d2d6af392004c21ddd547",
+    "examples/dashboard/dashboard.css": "7ac2d21418ba0509af10d6a6fcdf146097b2d51821da9054323073e93e30d1fd",
+    "examples/dashboard/main.rs": "5df2b12b8436105b09e1490757c2dfee7026b83aab7cbfe9974780b7a75e13ab",
+    "examples/dashboard/model.rs": "9b126d0f0fa6e9b9c745f12fea67d3fc360cf1fe324311d4d981d1cbdda50ceb",
+    "examples/dashboard/surfaces.rs": "4bf73960d63c1fd61078e86a29dfd1b6fe65ad8443823e16fbc15eda5d3c1910",
+    "examples/dashboard/wind.wgsl": "fe2aa4c329fce2ba089d6982a88a5c0704ae2670b5f4239bbc83c413c0169ea6",
+    "examples/drafting/export.rs": "004d05d5517d33b3253302f3a32324beb54fe36327a9966fc5a2ccb0d29a8841",
+    "examples/drafting/main.rs": "b05c7fa753c1ac095eb6d020e6fe28cd3de925c1d0a269071723c68be22b4209",
+    "examples/drafting/scene.rs": "6451bfe2318bc264a64fcb247f81377cd10ba68a3b9f9b7212dbce900d9edbe0",
+    "examples/drafting/smoke.rs": "9fe86f4d6183079f91065c629b35fc302c436d54711e9aff69e035fc010ccd5b",
+    "examples/editor_preview/editor.html": "42efea022d7d0d1cdf0def9baf908090c9b4ca9327708fcb88486ae2f4705159",
+    "examples/editor_preview/files.rs": "3e9156c6bc61a9009e2fd2f609e5ad27a1c783d824d86da1bf5fc4967dba3cab",
+    "examples/editor_preview/main.rs": "560d6823c20f2b667b9f5d943703394c53f72702f6f49664a0ba761326dfbff8",
+    "examples/editor_preview/preview.html": "78a425e88a8cb038b4ce2ed8b7d07c03001cb4d5c4947cbd6b98ed1795fe8dd0",
+    "examples/editor_preview/runtime.rs": "e38ad59637d0f5d05c886590bcc67caf7531cb4014fe5d3c520015dd4f96b1e0",
+    "examples/editor_preview/smoke.rs": "5f7ab6b25f924d250e4a8caab48d035ad658ff5f02b8c2e86b0b25cc75958e83",
+    "examples/editor_preview/workspace.css": "ae834a035c52c89895b6fc8c461cbe4cca996e54029f53b4a3d082f71665edb8",
+    "examples/gallery/gallery.css": "49b846ee20f573790d2eef559d64d5e021e71e898cee78b655c469570fefb3b6",
+    "examples/gallery/gallery.rs": "a2219c51ba2949525b6396cd7593823110d31f82b3f8e86acdcd0c372e4dfd87",
+    "examples/gallery/main.rs": "520fadb538e14a95cab30a9e1e1c760b7cdda3083ee326119ced92ddcc469c33",
+    "examples/gantt/bar.rs": "8dd25ce07b01026295f4609e68c6f10a6be0304ed503332566dca7e0d15e4fca",
+    "examples/gantt/main.rs": "a792c6da45a9fb20868f158d65a74fc04e8328b954f07881d1249d45479d2807",
+    "examples/gantt/planner.css": "a44d93cc3a4b55087e0d96078f21e2217d5a62ab3a751e2aa10fa126d8194c3c",
+    "examples/gantt/planner.rs": "dc781f062733a2860dffde375dbe0a40ce73bb09853c9e690068c6f71b0aa1e4",
+    "examples/gantt/schedule.rs": "ebcae27041268c2764cbf67c04b6d3e58bf403454c798bc2c2d20c2cf3b70b70",
+    "examples/gpu_foundation/offscreen.rs": "ee9dd33b741e50ba81829ef140bd09e39bc9e149366cdcce86b1e3781d1c4dda",
+    "examples/gpu_foundation/scene.rs": "fa08d872dd750634747a528ebdfd914ae135fdaf5c14a51559b52df9640b1452",
+    "examples/gpu_foundation/window.rs": "3896a366b38a2791354be526d3326ac1c047eb1141d6e75e1961e381ebdd37bc",
+    "examples/input_gallery/gallery.css": "b2b956eb751acbdf3a89795e3befbf241f85f3598c2ad10ef3b238d04f8557aa",
+    "examples/input_gallery/main.rs": "689ef1902d128182245df10a4bd69de78e0bf1795913457e3d583fd04ce95278",
+    "examples/multilingual/component.rs": "9bbc65e574ac14f33c1b89f633aafa14f5e0ace1f6ba00d981aeb3d638855cc9",
+    "examples/multilingual/main.rs": "51ab85a9e998bdaf6e5f190d95461f13d680643a4594836d1863265927941a74",
+    "examples/multilingual/paragraph.css": "203321099c7e87783040d68931dea328c6c2e1800be522806ea63ed18b247b85",
+    "examples/multilingual/passage.rs": "18b0fb95d734410f7175383fb181e19b6e376b9179ba78faa0bfb0596d927ab3",
+    "examples/note_index/component.rs": "b554699eeb70438c87772461480487d127804a215c9b29c4ab2edebb3578e4cf",
+    "examples/note_index/main.rs": "a0226884b9ec2b8c611108869f6c5ab8e5c835fae909436255b361dbad6ed321",
+    "examples/text_comparison.rs": "beaba374c4822562071984ed637b204491fd460257946a177525601ce3c2881b",
+    "examples/vector_gallery/component.rs": "fe8aba2d9a6265c61ecdffc755f4b3202951d15772c99ab320660ec30b88db07",
+    "examples/vector_gallery/gallery.css": "2247b52a9b6cfc602a85c2055c794ba86c7fccd686fc1939dffd77338e6a142a",
+    "examples/vector_gallery/main.rs": "b33aceaaa5344a1c40c8f20e1690309a90cb59f3ad10e900e9f7e7c3272829eb",
+    "examples/vector_gallery/marker.svg": "5a4f85f6622b3e98fbce7c86ca0d8b99f1213f78b20f821c831e64264e8cdde4",
+    "examples/viewport/main.rs": "5bac109600e2b560128ed5579b2b5c405a212b92a9a932cdfb81b788ce67dadd",
+    "examples/viewport/smoke.rs": "0449a12d69e6590e10a84cda1ffe33e8b34b3263afdc799caceff29da578a661",
+    "examples/viewport/view.rs": "61626e48ca727b4ed5bbc0c8955d0df4f42e4559282d349edcab02c63c4d847d",
+    "tools/baseline/api-0.5.0.json": "10d7c27d78e8fa3b0d6cca6951f09b4d93b1c7cbf9ab76be79d1e1b95b41ca07"
+  },
+  "profiles": {
+    "minimal": {
+      "sha256": "02187dc383509d94377d3d49e090c45a009d8dfbbff1fbceadd021054f527e8d",
+      "silvan": [
+        "silvan v0.5.0\t",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t"
+      ]
+    },
+    "macros": {
+      "sha256": "8107eea9e6bdbbddaabe92a4e30ae80979ca2079ccadda59c92f754c4554a6d0",
+      "silvan": [
+        "silvan v0.5.0\tmacros",
+        "silvan-compiler v0.5.0\t",
+        "silvan-core v0.5.0\t",
+        "silvan-macros v0.5.0 (proc-macro)\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t",
+        "silvan-vector v0.5.0\tsvg"
+      ]
+    },
+    "desktop": {
+      "sha256": "dab233235b0e33d450aebac2173ed517d5f33e09fc9067583d4bffd071bd74ba",
+      "silvan": [
+        "silvan v0.5.0\tdesktop",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t",
+        "silvan-vector v0.5.0\t",
+        "silvan-wgpu v0.5.0\t",
+        "silvan-winit v0.5.0\t"
+      ]
+    },
+    "canvas": {
+      "sha256": "cf1bfa6cf51cf1ca54f471612a190210a55a1e87614470754c955279fed8e27c",
+      "silvan": [
+        "silvan v0.5.0\tanimations,canvas,slug",
+        "silvan-core v0.5.0\tanimations,canvas",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\tslug",
+        "silvan-vector v0.5.0\t",
+        "silvan-wgpu v0.5.0\tslug"
+      ]
+    },
+    "headless": {
+      "sha256": "d7ac106ce40ab38f81a76a85b2121fa82886c794b0f404ee988d3fb954342afd",
+      "silvan": [
+        "silvan v0.5.0\theadless",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t",
+        "silvan-vector v0.5.0\t",
+        "silvan-wgpu v0.5.0\theadless"
+      ]
+    },
+    "raster-text": {
+      "sha256": "8ee8ff6d16702e95af243964bd2a486cffffb7dbe7f527f010d5db1c76d5d0ab",
+      "silvan": [
+        "silvan v0.5.0\traster-text",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\traster-text",
+        "silvan-vector v0.5.0\t",
+        "silvan-wgpu v0.5.0\traster-text"
+      ]
+    },
+    "slug": {
+      "sha256": "0fa32abf05cceec1756684ec379250fcbe0bb55966d7c4953fcb017afac3161c",
+      "silvan": [
+        "silvan v0.5.0\tslug",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\tslug",
+        "silvan-vector v0.5.0\t",
+        "silvan-wgpu v0.5.0\tslug"
+      ]
+    },
+    "svg": {
+      "sha256": "66dd0d8aa966645012b74c974adf8a505219bbbe92dcd6b2639a3ca5e2c6d2cb",
+      "silvan": [
+        "silvan v0.5.0\tslug,svg",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\tslug",
+        "silvan-vector v0.5.0\tsvg",
+        "silvan-wgpu v0.5.0\tslug"
+      ]
+    },
+    "accessibility": {
+      "sha256": "bbf92a890b16cc4782d83ca0683d390bef554937dcef682c0cd1e194ddc19563",
+      "silvan": [
+        "silvan v0.5.0\taccessibility",
+        "silvan-core v0.5.0\taccessibility",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t"
+      ]
+    },
+    "system-fonts": {
+      "sha256": "c80cb9e2ab9ca8758e59912cc36f4ede336938b01b5d97b0575f286a46f361c1",
+      "silvan": [
+        "silvan v0.5.0\tsystem-fonts",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\tsystem-fonts"
+      ]
+    },
+    "runtime-html": {
+      "sha256": "0635e630244880ed1993cdcb5ef07796e02618f8fd309ae8cf7fb3e0796cf965",
+      "silvan": [
+        "silvan v0.5.0\truntime-css,runtime-html",
+        "silvan-compiler v0.5.0\t",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t",
+        "silvan-vector v0.5.0\tsvg"
+      ]
+    },
+    "hot-reload": {
+      "sha256": "dea2827df17060f8a7cd50ba78451ab50a1ac5ce69dcbf69c666a27efc1532e0",
+      "silvan": [
+        "silvan v0.5.0\thot-reload,runtime-css",
+        "silvan-compiler v0.5.0\t",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t",
+        "silvan-vector v0.5.0\tsvg"
+      ]
+    },
+    "devtools": {
+      "sha256": "0f59c48d6c22554af75da40ded149ca5efb99ad8e7fc4b1e04fc8127203c9c16",
+      "silvan": [
+        "silvan v0.5.0\tdevtools",
+        "silvan-core v0.5.0\tdevtools",
+        "silvan-schema v0.5.0\tdevtools",
+        "silvan-text v0.5.0\t"
+      ]
+    },
+    "animations": {
+      "sha256": "190d2a0c4625d9c06a9b96e5c96d952966f9e3cdc34a0985a0c7e4cacbef8626",
+      "silvan": [
+        "silvan v0.5.0\tanimations",
+        "silvan-core v0.5.0\tanimations",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t"
+      ]
+    },
+    "headless,canvas": {
+      "sha256": "c03a994c892c7dd64f86b5da8b2542f062488292b11e2d03c0b6afa54c9c4557",
+      "silvan": [
+        "silvan v0.5.0\tanimations,canvas,headless,slug",
+        "silvan-core v0.5.0\tanimations,canvas",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\tslug",
+        "silvan-vector v0.5.0\t",
+        "silvan-wgpu v0.5.0\theadless,slug"
+      ]
+    },
+    "desktop,hot-reload": {
+      "sha256": "7670821c8090c35beda3f0a41bac4b2d4e313eeaa7d697e0204bc089babd1fb4",
+      "silvan": [
+        "silvan v0.5.0\tdesktop,hot-reload,runtime-css",
+        "silvan-compiler v0.5.0\t",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t",
+        "silvan-vector v0.5.0\tsvg",
+        "silvan-wgpu v0.5.0\t",
+        "silvan-winit v0.5.0\thot-reload"
+      ]
+    },
+    "macros,accessibility": {
+      "sha256": "c08dad933143a354fad6ac4ced85f079a51bdf772729501dc826b062b4360de2",
+      "silvan": [
+        "silvan v0.5.0\taccessibility,macros",
+        "silvan-compiler v0.5.0\t",
+        "silvan-core v0.5.0\taccessibility",
+        "silvan-macros v0.5.0 (proc-macro)\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t",
+        "silvan-vector v0.5.0\tsvg"
+      ]
+    },
+    "default": {
+      "sha256": "aa097d263535d43b7d661e68a1d8001f8402e03374b731fe52fc3005afbc55b9",
+      "silvan": [
+        "silvan v0.5.0\taccessibility,animations,canvas,default,desktop,macros,raster-text,slug,svg",
+        "silvan-compiler v0.5.0\t",
+        "silvan-core v0.5.0\taccessibility,animations,canvas",
+        "silvan-macros v0.5.0 (proc-macro)\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\traster-text,slug",
+        "silvan-vector v0.5.0\tsvg",
+        "silvan-wgpu v0.5.0\traster-text,slug",
+        "silvan-winit v0.5.0\taccessibility"
+      ]
+    },
+    "default,hot-reload": {
+      "sha256": "09a7f419db2a6df9acdde5b4e7f2cdbb43f9d1c9f55af6d5884582a75bf080ac",
+      "silvan": [
+        "silvan v0.5.0\taccessibility,animations,canvas,default,desktop,hot-reload,macros,raster-text,runtime-css,slug,svg",
+        "silvan-compiler v0.5.0\t",
+        "silvan-core v0.5.0\taccessibility,animations,canvas",
+        "silvan-macros v0.5.0 (proc-macro)\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\traster-text,slug",
+        "silvan-vector v0.5.0\tsvg",
+        "silvan-wgpu v0.5.0\traster-text,slug",
+        "silvan-winit v0.5.0\taccessibility,hot-reload"
+      ]
+    },
+    "all": {
+      "sha256": "5b696894d902f068a8ef247d4a2a4a6b55515b7aa24789c2304635488a32b761",
+      "silvan": [
+        "silvan v0.5.0\taccessibility,animations,canvas,default,desktop,devtools,headless,hot-reload,macros,raster-text,runtime-css,runtime-html,slug,svg,system-fonts",
+        "silvan-compiler v0.5.0\t",
+        "silvan-core v0.5.0\taccessibility,animations,canvas,devtools",
+        "silvan-macros v0.5.0 (proc-macro)\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-schema v0.5.0\tdevtools",
+        "silvan-text v0.5.0\traster-text,slug,system-fonts",
+        "silvan-vector v0.5.0\tsvg",
+        "silvan-wgpu v0.5.0\theadless,raster-text,slug",
+        "silvan-winit v0.5.0\taccessibility,devtools,hot-reload"
+      ]
+    },
+    "runtime-css": {
+      "sha256": "54a021c71b24a9ac6ea606fe39db3f7fbbeb0f5b3f34f7cc79bb95e9ad26bd1a",
+      "silvan": [
+        "silvan v0.5.0\truntime-css",
+        "silvan-compiler v0.5.0\t",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t",
+        "silvan-vector v0.5.0\tsvg"
+      ]
+    }
+  }
+}

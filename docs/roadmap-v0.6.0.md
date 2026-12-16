@@ -1,0 +1,255 @@
+# Silvan 0.6.0 development plan
+
+**M0 complete · 15 December 2026 · Baseline 0.5.0 at `9c0c4f1` · [CAD benchmark results](../benchmarks/cad-v0.6.0.md#m0-baseline-replay)**
+
+A designer should be able to pan a drawing beside a large assembly tree, edit several parts in one operation, detach a second view, and recover from a failed save without losing work. The primary deliverable is a runnable **CAD workbench** built through Silvan’s public Rust API. Every milestone adds a testable part of that workflow.
+
+**First decision.** Fix the cost of combining panels before adding more panels. With 10,000 hidden parts, the 0.5.0 probe measured 52.04 ms p95 to pan and 101.21 ms p95 to select a visible part. A 60 Hz frame lasts 16.67 ms. These CPU measurements ended before GPU work. The [baseline and its limits](../benchmarks/cad-v0.6.0.md#observed-on-050) explain why the standalone canvas and virtual list results cannot qualify the workbench.
+
+## What earns an A−
+
+This is a proposed product acceptance standard for a professional desktop CAD **UI**. The earlier C+ was an engineering judgment. Reassess the candidate against the following tests. Each row is required, and missing evidence leaves that row open.
+
+| Decision | Evidence needed on the same candidate |
+| --- | --- |
+| Does a large assembly stay interactive? | M1–M2 and B1–B3 pass with 10,000 and 100,000 loaded leaves. The 10,000-leaf targets are ≤ 4 ms p95 for pan, ≤ 8 ms for selection and ≤ 16 ms for a branch toggle. |
+| Can a user trust the viewport? | M3–M4 and B4–B5 pass. Indexed picks agree with exhaustive queries. Two live views survive independent scaling, late registration and device recreation. |
+| Can a professional work without fighting the UI? | M5–M8 and B6 pass. All steps in the [acceptance scenario](#workbench-acceptance-scenario) work by keyboard and pointer, with accessible alternatives for spatial operations. |
+| Is actual desktop use responsive and recoverable? | M9 and B7–B8 pass. The combined 4K workload meets the frame pacing target. The endurance run has no lost edits, stale actions, resource leaks or idle submissions. |
+| Can a team adopt and ship it? | M0, M10 and B9 pass. Physical desktop evidence, downstream migrations, packaged examples, repeatable results and known limits are available. |
+
+**A− requires all five decisions to pass.** No averaging across workloads or platforms. Any reproducible data loss, wrong-object edit, crash, unrecoverable focus trap or silent unsupported configuration blocks approval. An A additionally requires an independent downstream CAD pilot with a representative model and a second physical GPU class meeting the same interaction targets. Track those as stretch evidence. An earlier preview may report partial coverage without claiming A−.
+
+## Scope and ownership
+
+| Layer | Owns in 0.6.0 |
+| --- | --- |
+| `silvan-schema`, `silvan-compiler`, `silvan-macros` | Shared immutable types and event vocabulary where needed. Keep inline and file templates equivalent, retain located errors and compile assets on the host. |
+| `silvan-core`, `silvan-text` | Signals, document updates, tree projection, focus, navigation, input, commands, accessibility and reusable editing behavior. Preserve shared shaping and IME geometry. |
+| `silvan-vector`, `silvan-core` canvas | Path math and exact geometry tests in vector. Camera, retained instances, screen-space tolerance, query ordering and input in core. |
+| `silvan-wgpu`, `silvan-winit` | Device resources, surface binding and recovery in WGPU. Event delivery, native windows, scale changes, device adapters and redraw scheduling in Winit. |
+| `silvan` | Additive public controllers, views, feature forwarding and migration examples. Prototype reusable widgets here before proposing another crate. |
+| Workbench application | Model IDs, units and expression evaluation, constraint rules, snapping, 3D rendering and picking, transactions, project files and recovery policy. Supply small reference implementations behind public interfaces. |
+
+Keep Rust 1.95 and current default features. Keep core and compiler independent of Winit and WGPU. Headless builds must remain window-free. Optional native integrations use weak feature forwarding and expose capability checks or typed errors. Preserve the current `tree()` identity contract for small trees. Make recycling explicit in the scalable alternative. All new names and file paths below are proposals.
+
+## Delivery sequence
+
+Estimates are **engineering weeks of effort**, including tests and documentation. They assume familiarity with the codebase, existing desktop infrastructure and access to test hardware. They exclude waiting for equipment and the optional pilot. The original estimate was 42–65 weeks. M0 confirmed the planned bottlenecks, so M1–M10 retain their combined estimate of 40–62 engineering weeks. Re-estimate after M2. Calendar time depends on staffing and overlap.
+
+| Milestone | Depends on | Effort | Demonstrable result |
+| --- | --- | ---: | --- |
+| [M0](#m0-baseline-and-test-fixtures) | 0.5.0 | 2–3 | **Complete.** Reproducible baseline, frozen consumer and failing performance checks |
+| [M1](#m1-bounded-update-work) | M0 | 3–5 | Responsive canvas inside a multi-panel document |
+| [M2](#m2-assembly-tree) | M1 | 5–8 | Virtualized, accessible, multi-select assembly explorer |
+| [M3](#m3-picking-and-coordinate-precision) | M0 | 4–6 | Dense vector picking, area queries and large-coordinate demonstration |
+| [M4](#m4-live-gpu-viewports) | M0 | 4–6 | Independent GPU views created and retired during a session |
+| [M5](#m5-commands-and-menus) | M0 | 4–6 | Rebindable commands, nested menus, toolbars and searchable palette |
+| [M6](#m6-docking-and-documents) | M1, M4, M5 | 7–11 | Keyboard-operable docking, window detachment and saved layouts |
+| [M7](#m7-property-inspector) | M2, M5 | 4–6 | Mixed-value editing with validation, units and single-step undo |
+| [M8](#m8-input-and-accessibility) | M2, M3, M5 | 3–5 | Device input adapters and accessible navigation across tools |
+| [M9](#m9-integrated-workbench) | M1–M8 | 4–6 | Complete two-document workbench, profiling and endurance report |
+| [M10](#m10-release-qualification) | M9 | 2–3 | Verified source kit, platform matrix and signed-off decision record |
+
+Core can start M1 → M2 → M7. Graphics starts M4 before M3 if one engineer owns both, so desktop can start docking sooner. Desktop starts M5, then M6 once M1 and M4 pass. Arrange access to the outstanding [test equipment](#desktop-baseline-and-m10-equipment) and test accessibility with each widget. M8 can begin with the explorer and canvas, then M9 verifies it in the completed docking layout.
+
+### Delivery checkpoints
+
+| Review | Proceed when | If the check fails |
+| --- | --- | --- |
+| Scalability after M1–M3 | [B1–B4](../benchmarks/cad-v0.6.0.md#b1-update-work) pass on the reference fixture. | Separate the original tree, virtual tree and canvas-only traces. Fix repeated work before increasing panel complexity. |
+| Desktop integration after M4–M8 | [B5–B6](../benchmarks/cad-v0.6.0.md#b5-live-views) and the input replay pass. A failed detach leaves the original editor usable. | Exercise registration failure and focus transfer independently. Keep the last working single-window layout available during development. |
+| Candidate freeze before M9 | Public API, fixtures, benchmark limits and the hardware matrix have been reviewed. | Re-estimate outstanding work and publish a preview if needed. Defer the independent pilot, vendor-specific device packages and cosmetic customization first. |
+| Release decision after M10 | [B7–B9](../benchmarks/cad-v0.6.0.md#b7-desktop-workbench) and every A− row have evidence. | Keep the failed row open with its reproducer and owner. Rerun the affected workflow and integrated suite after the fix. |
+
+## Workbench acceptance scenario
+
+Grow `examples/cad_workbench` from the [part inspector](../examples/viewport/view.rs), [drafting scene](../examples/drafting/scene.rs) and [editor lifecycle](../examples/editor_preview/main.rs). Use only the facade and public application hooks. Maintain a deterministic event replay and a human walkthrough of the same document.
+
+1. Open assembly A with 10,000 parts, a tree, property grid, drawing, commands and a second live WGPU view. Open B with independent history. Edit A while B remains idle.
+2. Pan, zoom, orbit, hover a thin edge and drag a crossing marquee. Reveal a part from the drawing. Filter the tree, select three nonadjacent parts and inspect their mixed widths. Verify model keys and highlight order after every action.
+3. Enter an invalid length, correct it to `1/2 in + 2 mm` and commit **14.7 mm** to all three parts. Undo and redo once each. Start a handle drag and cancel it. Check original values, final revision and focus against the replay log.
+4. Float the inspector, split a viewport, move it to a different display scale and re-dock it. Restore the saved layout with one display missing. Repeat with the keyboard. Recreate the GPU device while a draft exists.
+5. Simulate a failed save, retry, and edit while the retry is pending. A stale success must leave the newer edit dirty. Cancel close, save the latest revision, close A, use B and then close B. Reverse close order on the next run.
+6. Reopen the file and compare its canonical model hash with the last saved revision. Export an offscreen crop at 2× and check geometry, dimensions, clipping and absence of editor overlays. Verify released resources and the idle peer throughout.
+
+## M0. Baseline and test fixtures
+
+**Owners** · Benchmarks, facade, release engineering · **Artifact** · Downstream 0.5.0 workbench fixture and one command that produces a machine-readable comparison.
+
+- [x] Preserve the 0.5.0 [public API inventory](../tools/baseline/api-0.5.0.json), example consumers, feature graph and existing [performance budgets](../benchmarks/budgets.json). Add fixtures for a keyed tree, typed editor, canvas and device producer.
+- [x] Recreate the [assessment workloads](../benchmarks/cad-v0.6.0.md#observed-on-050) outside `target/`. Freeze data generators, ordered input, fonts, expected states and hashes. Use the same client on both revisions where possible. Record the minimal adapter for a new virtual tree separately.
+- [x] Add a CAD benchmark mode beside [the existing runner](../benchmarks/run.py) with per-stage timings, per-view counters and raw samples. Add tests for missing cases, an incorrect pick, a stale edit, negative or nonfinite values, invalid hardware and a deliberately missed budget.
+- [x] Identify machines, display scales, readers, IMEs and input devices for M10. Reproduce the [0.5.0 desktop limits](release-0.5.0.md#platform-evidence-and-remaining-limits) before changing the host.
+
+**Accept when** a clean 0.5.0 checkout with the new harness reproduces the 40,414-node case and the correct end states. Record fresh distributions separately. The validator must reject the recorded 52.04 ms pan against the 4 ms budget and distinguish unsupported measurements from zero. The unchanged release suite still passes.
+
+**Accepted 15 December 2026.** [Run the baseline with one command](../benchmarks/cad-v0.6.0.md#reproduce-or-audit). The [comparison](../benchmarks/results/v0.6.0/9c0c4f1/windows-dx12/cad.json) records the failed 0.6.0 performance targets separately from M0 correctness. Silvan’s runtime, manifests, public API, examples and release budgets are unchanged. This is the starting point for M1–M10.
+
+| M0 check | Evidence and outcome |
+| --- | --- |
+| Frozen 0.5.0 inputs | The [inventory](../tools/cad/snapshot-0.5.0.json) matched a clean export of `9c0c4f160df67fb92289290dda8fa98b9893e5f7` for 68 source files and 21 feature profiles. The API comparison matched 224 public paths. The consumer checks covered 19 facade binaries, the standalone backend and 14 optional features. |
+| Original workloads and end states | The [raw trace](../benchmarks/results/v0.6.0/9c0c4f1/windows-dx12/cad.samples.json) contains five independent runs of each group. The 10k tree mounted 40,414 nodes with 103 visible keys. All 2,480 CPU actions, 20 typed edits and 15 device frames matched the expected results. See the [fresh distributions and virtual-tree adapter plan](../benchmarks/cad-v0.6.0.md#fresh-distributions). |
+| Failure detection | The [validator tests](../tests/test_cad_bench.py) rejected incomplete traces, wrong picks, stale edits or frames, invalid durations, changed inputs and mismatched hardware. Injecting a 52.04 ms pan failed the 4 ms limit in all five runs. Unavailable GPU time remained distinct from a measured zero. Replaying the recorded samples reproduced the comparison byte for byte. |
+| Unchanged controls | The [DX12 release suite](../benchmarks/results/v0.6.0/9c0c4f1/windows-dx12/release.json) passed with 199 metrics, 12 editor samples, 52 peak live list nodes and zero idle submissions. The [legacy replay](../benchmarks/results/v0.6.0/9c0c4f1/windows-dx12/legacy.json) passed five CPU and two-window runs. These controls ran in the working checkout. Their revision suffixes identify local benchmark inputs. |
+| Integration | `cargo test --locked --workspace` passed 267 tests with 2 ignored. The two ignored tests are manual grid resize profiles. Formatting, workspace and downstream Clippy with warnings denied, 14 workspace checks, 12 release tests and the asset audit passed. The [desktop CI job](../.github/workflows/ci.yml) now runs the 18 CAD validator tests on saved data without requiring a reference GPU. |
+
+**Next decision.** At 10k leaves the new p95 measurements are 47.10 ms for pan, 104.97 ms for selection and 1,080.96 ms for branch toggle. Six of ten reference timing checks failed. M1 should instrument refresh first. The existing counters report no layout, restyling or shaping during the slow pan. Keep the original tree as the compatibility control in M2. M3 owns the missed 3 px picking target.
+
+### Desktop baseline and M10 equipment
+
+| Environment | Reproduced before host changes | Still needed for M10 |
+| --- | --- | --- |
+| Windows 11 build 26300, Ryzen 5 5600X, RTX 4060, DX12 | Keyboard and mouse, 1,680 × 1,050 at 100% and 3,840 × 2,160 at 150%. The [IME replay](../benchmarks/results/v0.6.0/9c0c4f1/windows-dx12/ime-replay.txt) retained focus and the candidate exclusion rectangle through two 96 → 144 → 96 DPI trips. Synthetic kana preedit, cancel and commit passed. | Test 200%, UI Automation and live speech with Narrator (installed 10.0.26100.10075). Only the US keyboard was configured. Verify Japanese IME with a visible candidate window, a pen and touch input. |
+| WSLg 1.0.79, Ubuntu 26.04.1, Mesa 26.0.8 llvmpipe, 1× | Across [run 1](../benchmarks/results/v0.6.0/9c0c4f1/wslg.json) and [run 2](../benchmarks/results/v0.6.0/9c0c4f1/wslg-repeat.json), X11 passed 24/24, Wayland Vulkan 9/12 and Wayland OpenGL 11/12. Both backends passed all six [labwc controls](../benchmarks/results/v0.6.0/9c0c4f1/labwc.json) combined. | Retain X11 as the tested WSLg fallback. Investigate editor-first disconnects on both Wayland backends and one preview-first Vulkan disconnect. This reproduction also found an intermittent failure on OpenGL. |
+| Physical Linux GPU | No physical Linux GPU was available. WSLg exercises software rendering. | Assign a Vulkan/OpenGL workstation with X11 and Wayland, 1× and 2× displays, keyboard, pointer, Orca and IBus/Mozc. |
+| Physical Mac | Only [prior hosted Metal evidence](release-0.5.0.md#platform-evidence-and-remaining-limits) is available. | Assign an Apple silicon Mac, Retina and external 1× display, keyboard, trackpad, VoiceOver and Japanese input. |
+
+The Linux runs reused cross-linked 0.5.0 candidate binaries from `b0145c9`. Changes under the crates between that build and `9c0c4f1` were confined to README files. Repeat [the Linux probe](../tools/baseline/wayland.py) with `--live` twice and `--labwc` once, both close orders, software rendering and fresh processes. A failed client connection alone does not establish the cause. The physical Linux and Mac machines remain unassigned. No six-axis controller was identified. Keep vendor-specific support unverified until hardware is available.
+
+For the Windows controls, run the [B9 commands](../benchmarks/cad-v0.6.0.md#b9-regression-controls) with DX12. This run used `--offline` for the release suite and `WGPU_BACKEND=dx12` for the legacy replay. The additional monitor test used the local 0.5.0 release probe `rc-ime-live-v0.5.0.rs` built against the default facade in release mode with `--replay`. The probe source is local to this machine. Its SHA-256 was `e8575d32baa8b0d15cbb31521f45a534959fd78daa7d1c1df5ebbd83d8b04b07`.
+
+## M1. Bounded update work
+
+**Owners** · Core, schema instrumentation, Winit · **Artifact** · A pan and selection replay in a document containing a tree, live text field and independent sidebar.
+
+- [ ] Profile [effect cleanup](../crates/silvan-core/src/reactive.rs), [input refresh](../crates/silvan-core/src/input.rs) and [layout projection](../crates/silvan-core/src/layout.rs) separately. Instrument dependency edges visited, editor scans, projected rows, style changes and display-list rebuilds per subtree.
+- [ ] Replace repeated subscriber-vector scans with direct removal handles or an equivalent bounded scheme. Retain weak ownership, deduplication, dynamic dependencies, nested-effect recovery and deterministic batch order.
+- [ ] Track dirty canvases, editor membership and changed branches. Reuse placement inside a document when only recording or placement inside a fixed canvas changes. Invalidate on size, ancestor style, transform, scroll, clip, stacking, active transition or custom intrinsic-size change.
+- [ ] Compare the optimized output with forced full refresh after randomized edits. Include a stationary cursor, focus reveal, capture loss, overlapping popups, IME and a rejected nested loop.
+
+**Accept when** B1 passes, a camera-only pan performs no sidebar layout, editor scan or shaping, and full versus incremental runs produce the same IDs, hit targets, focus, caret, accessibility bounds and pixels. Report results with the original tree so M2’s row reduction cannot hide a remaining full traversal.
+
+## M2. Assembly tree
+
+**Owners** · Core collections and input, facade · **Artifact** · An explorer over 100,000 loaded leaves with a delayed child provider.
+
+- [ ] Separate the keyed forest, projected visible order and mounted row window. Reuse [list and table virtualization](collections.md#fixed-height-lists). Keep a key-to-row map, overscan and a stable scroll anchor. Avoid rebuilding the entire forest for a single disclosure.
+- [ ] Support independent cursor, selection set and range anchor, Ctrl/Command toggle, Shift range, keyboard reveal, filter with ancestors, reorder, rename, icons and visibility toggles. Expose drag-and-drop and keyboard reparent requests. Reject cycles, duplicate keys and invalid application moves atomically.
+- [ ] Model unloaded, loading, ready and failed children. Apply worker results on the UI thread by document, parent key and request generation. Ignore obsolete replies after collapse, replacement or close. Keep drafts and view state keyed outside recyclable nodes.
+- [ ] Expose depth, sibling position, set size, expansion, selection and focus to AccessKit. Materialize an offscreen target before focusing it. Test filtering and collapse with hidden selections, removed anchors, partially visible rows and active rename.
+
+**Accept when** B2–B3 pass, keyboard and pointer range operations yield identical ordered keys, a late child cannot resurrect a removed branch, and recycled rows never retain the previous part’s state. Run the current [tree tests](../tests/input/tree.rs) unchanged for the original API. Confirm the new explorer remains operable without a pointer.
+
+## M3. Picking and coordinate precision
+
+**Owners** · Core canvas, vector, facade · **Artifact** · An interactive drawing and an exhaustive geometry oracle.
+
+- [ ] Extend [hit-region indexing](../crates/silvan-core/src/canvas/hits.rs) to positive tolerances. Conservatively project the logical-pixel search area through nested transforms, then run exact shape and clip tests. Retain reverse painter order, even-odd holes, expanded strokes, transparent paint rules and exact rectangle boundaries.
+- [ ] Provide ordered candidate queries for cycling through overlaps. Distinguish bounds candidates from exact window containment and crossing selection. Define duplicate-key behavior for repeated instances. Keep snap ranking, occlusion and 3D ray tests in the application.
+- [ ] Add checked `f64` point conversions alongside [existing camera methods](../crates/silvan-core/src/canvas/camera.rs). Demonstrate a local drawing origin near the camera before conversion to GPU precision. Reject invalid or singular transforms without changing the previous camera.
+- [ ] Test large offsets, shear, reflection, narrow clips, 1×–2× scale changes and repeated zoom anchored on one feature. Compare hit coordinates and rendered pixels with an equivalent origin-centered scene.
+
+**Accept when** B4 passes with no oracle disagreements. Verify the frontmost key remains stable after pan, reorder, clipping and recovery. Marquee direction changes selection policy predictably. No existing `f32` caller requires edits.
+
+## M4. Live GPU viewports
+
+**Owners** · WGPU, Winit, facade · **Artifact** · Two independent views of one scene, created after first presentation, plus an offscreen consumer.
+
+- [ ] Extend the [external texture registry](../crates/silvan-wgpu/src/external.rs) to synchronize new registrations with existing devices. Use a stable logical handle and per-device binding state. Bind safely at a preparation boundary. Expose pending, ready, rejected and retired outcomes.
+- [ ] Support independent physical extents, depth resources, optional producer-side multisample resolve, worker invalidation, explicit retirement and deterministic recreation. Avoid resizing the same backing texture back and forth between unequal views.
+- [ ] Keep factory failures local when the device is healthy. Exercise rejection, smaller retry, stale handles, close during registration and retirement with work in flight. Invalidate only visible consumers. Keep UI painters, clips and premultiplied alpha correct.
+- [ ] Test a producer with depth-tested geometry, an object-ID buffer and camera-dependent redraw. Demonstrate overlay alignment and reading the correct object after a resize. Document the application’s responsibility for format conversion and reconstructible CPU state.
+
+**Accept when** B5 passes. Creating a second view does not recreate the device or rebuild the first view’s pipeline. A failed new producer leaves existing views usable. Live and offscreen devices independently adopt late registrations and retire them. Recovery reruns each surviving factory once per replacement device.
+
+## M5. Commands and menus
+
+**Owners** · Core events and input, facade, Winit · **Artifact** · A command palette, nested menu, context menu and configurable toolbar invoking the same handlers.
+
+- [ ] Define command IDs, labels, enabled and checked states, default accelerators, user overrides, registration lifetime and a typed invocation result. Detect conflicting bindings at registration and remap time. Include multi-key chords, timeout and Escape cancellation.
+- [ ] Define shortcut scope. Respect modal boundaries, active composition, editor-local shortcuts and active tool cancellation before document and application fallback. Preserve distinct modifiers and key identity where available. Handle AltGr and platform Command mappings.
+- [ ] Implement keyboard traversal of submenus, disabled items, dismissal and focus restoration. Build a searchable palette, toolbar overflow, reorderable buttons, tooltips, status feedback and a restore-defaults action. Expose names, state, shortcuts and focus through AccessKit.
+- [ ] Test text undo versus model undo, command removal during dispatch, close during a chord, key repeat, hidden commands, and shortcuts changed while a menu is open.
+
+**Accept when** every enabled route invokes the same action exactly once. A disabled or out-of-scope action never fires. Closing a nested menu or palette returns focus to a live opener or the documented fallback. A conflicting remap preserves the last usable keymap. Meet the command targets in B6.
+
+## M6. Docking and documents
+
+**Owners** · Facade, core layout and input, Winit · **Artifact** · A two-document workspace with tabs, split groups, floating inspectors and versioned layout restore.
+
+- [ ] Implement a pure layout model of split ratios, tab groups, active tabs, panel IDs, floating bounds and minimum sizes. Keep document, view and window identities separate. Support keyboard resizing and moving, tab reorder, drop previews, cancel, reset and reopen.
+- [ ] Make detachment transactional. Create and initialize the destination, then transfer view state and retire the old mount. If opening fails, restore the old pane, draft, cursor, active tool and focus. Cancel captured drags exactly once. Resolve composition before moving an editor.
+- [ ] Persist an application-owned versioned snapshot in logical units. Validate cycles, duplicates, malformed sizes, unknown panels and stale versions. Clamp to available work areas, recover missing monitors and provide a usable default layout. Respect platform restrictions on positioning.
+- [ ] Keep per-document undo, dirty state, pending saves, close prompts and camera state independent. Cover closing the last view versus closing one of several views, failed saves, stale worker replies and native close in both orders.
+
+**Accept when** B5–B6 pass for detach and restore. Cycle 100 times with two documents and two scales. Never duplicate an owner, orphan a floating panel, lose a draft or close the wrong revision. A saved layout round-trips to the same normalized layout on unchanged displays. Corrupt input opens a usable workspace with a diagnostic.
+
+## M7. Property inspector
+
+**Owners** · Facade, core controls, text and application fixture · **Artifact** · A categorized property grid bound to the selection in M2.
+
+- [ ] Add keyboard cell navigation, expandable categories, resizable columns, mixed values, read-only and unavailable states, reset, inline errors and custom editors. Keep field drafts by selection and property ID. Use full labels, units and associated validation messages.
+- [ ] Extend [validated editing](input.md#opt-in-validated-editors) with application-supplied parsing, display formatting, precision, stepping and validation. The sample handles metric and imperial lengths, fractional inches, a declared decimal locale, arithmetic and incompatible dimensions. Keep the canonical model value separate from rounded display text.
+- [ ] Preflight all selected objects before committing one change set. On failure keep the draft, identify the invalid part and leave every value and the undo stack unchanged. Specify Enter, blur, Escape, selection change, IME commit, paste and asynchronous validation supersession.
+- [ ] Verify text undo before commit and application undo after commit. Preserve distinct old values on multi-edit undo. Provide accessible alternatives for dragging, switching visibility and changing dimensions.
+
+**Accept when** B6 passes and the workbench edit succeeds for three parts with distinct starting values. Reject `1 mm + 2 deg`, division by zero, nonfinite values and one locked part without partial mutation. Reformat through five unit changes with no change to the canonical value. An invalid draft survives recycling and a failed close.
+
+## M8. Input and accessibility
+
+**Owners** · Winit, core input and accessibility, facade · **Artifact** · Recorded device traces, a capability inspector and a keyboard-only workbench walkthrough.
+
+- [ ] Add an opt-in path for extra mouse buttons, pen pressure and tilt, native trackpad zoom and pan, and two-contact gestures. Distinguish unavailable data from a zero reading. Avoid duplicate synthesized mouse actions. Preserve every freehand sample and coalesce only eligible absolute moves.
+- [ ] Provide a documented adapter for six-axis controllers such as SpaceMouse. Route motion through the focused view, expose dead zones and cancellation, and demonstrate disconnect during orbit. Keep device SDKs optional and outside core.
+- [ ] Verify capture, focus loss, modal interruption, monitor changes, tool switching and device unplug. Supply ordinary mouse and keyboard equivalents. Validate tab order, focus visibility, high-contrast styling, reduced motion and accessible actions across the new controls.
+- [ ] Exercise IME preedit, cancellation, commit, candidate placement and undo in rename, command search and dimension editors. Keep accessible selection, property errors and a textual model summary synchronized without announcing every pointer move.
+
+**Accept when** replayed traces deterministically end with no stuck button, live capture, double activation or extra transaction. Complete the same edit by keyboard alone. Exercise pen and native gestures on physical supported devices. Demonstrate the six-axis adapter with a recorded stream and a missing-device fallback. Require physical verification before claiming support for a named controller or platform. Record unsupported combinations explicitly.
+
+## M9. Integrated workbench
+
+**Owners** · All runtime crates, examples, benchmarks · **Artifact** · One packaged example with deterministic replay, hardware walkthrough, headless export and endurance log.
+
+- [ ] Run the [acceptance scenario](#workbench-acceptance-scenario) and B1–B9 as one candidate suite. Include the actual tree, property grid, command state, menus, docked and floating panels, depth-tested scene, text overlays and accessibility updates. Measure the work of the sample GPU producer separately from Silvan composition.
+- [ ] Trace input receipt, dispatch, signal flush, projection, layout, paint, encoding, submission, GPU timestamps and presentation intervals. Diagnose missed frames using the recorded counters. Recheck correctness after each optimization.
+- [ ] Run the endurance and failure script with a delayed worker, invalid geometry, repeated loads, device recreation, failed producer, invalid workspace and disk-write failure. Preserve recovery snapshots after a simulated fatal exit and verify restoration in a new process.
+- [ ] Have a developer outside the widget implementation build the example from the guide, add a property and a command, and connect a custom viewport without private imports. Treat missing public hooks as release defects.
+
+**Accept when** the baseline and candidate reports include raw evidence for every required workload. A fresh replay reaches the expected model hash, focus, history and live-resource counts after every failure path. The benchmark record identifies exactly which hardware and device capabilities were exercised.
+
+## M10. Release qualification
+
+**Owners** · Release engineering and platform maintainers · **Artifact** · Reproducible 0.6.0 candidate, migration guide, performance report and completed decision table.
+
+| Required environment | Manual and automated evidence |
+| --- | --- |
+| Windows 11, physical DX12 | Reference B1–B9 runs, 100% ↔ 150% ↔ 200% display moves, 4K, UI Automation, Narrator and live Japanese IME |
+| Physical Linux GPU | Vulkan and OpenGL under both X11 and Wayland, both window close orders, drag cancellation, recovery, Orca and live composition |
+| Physical Mac, Metal | Retina and external display transition, Command mappings, trackpad gestures, VoiceOver, live composition and multi-window recovery |
+| WSLg and hosted CI | Retest the Wayland Vulkan disconnect with the same editor-first sequence and a second compositor. Keep software, virtualized and physical results separate. |
+
+- [ ] On each physical OS, verify keyboard traversal, spoken hierarchy and selection, validation errors, restored focus, visible IME candidates, correct mixed-scale picks and independent idle windows. Include driver, compositor, reader and input method versions. Resolve the WSLg failure or document a reproducible exclusion and tested fallback on that environment. A failure on a required physical path remains blocking.
+- [ ] Compare the 21 existing public feature profiles and any new ones against 0.5.0. Compile facade-only consumers on Rust 1.95 and stable, including dependency-only feature activation. Document deliberate breaks with before/after callers, supported fallbacks and a tested migration. Preserve the counter, Gantt, editor, dashboard, viewport and headless export.
+- [ ] Run the [workspace CI matrix](../.github/workflows/ci.yml), the focused checks below and B9. Verify aligned crate versions, dependency direction, the lockfile, asset notices, licenses, downstream consumers and rustdoc. Keep benchmark-only dependencies outside the runtime.
+- [ ] Update the source-kit allowlist, public guides, example list, archive tests and candidate verifier for the new example. From a clean candidate, verify checksums and run the packaged workbench, counter, Gantt and headless export. Leave planning documents out of the source kit.
+- [ ] Publish a decision record for each A− row with revision, machine, command, evidence path, outcome and open defects. If a fix changes the candidate, rerun affected checks and the integrated release suite against the final revision. Keep tagging and registry publication separate.
+
+**Accept when** every required row is green on the candidate, with a dated record of unsupported optional devices. Hardware that was unavailable stays marked unverified. Release notes may only claim demonstrated capabilities.
+
+### Existing verification commands
+
+Run from the workspace root. The API comparison and freeze check below establish the baseline on 0.5.0. On the candidate, produce a fresh snapshot and review the diff against the approved migration list. The [CAD replay](../benchmarks/cad-v0.6.0.md#reproduce-or-audit) has its own exit codes for timing failures.
+
+```sh
+python tools/baseline/api.py --against tools/baseline/api-0.5.0.json
+python tools/cad/freeze.py
+python tests/test_cad_bench.py
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo test --locked --workspace
+cargo test --locked -p silvan --features headless --test canvas --test input --test virtual_list --test virtual_table
+cargo test --locked -p silvan --no-default-features --features macros,accessibility --test input --test virtual_table --test gantt
+cargo test --locked -p silvan --no-default-features --features canvas,macros,headless --test canvas
+cargo check --locked -p silvan --no-default-features
+cargo check --locked -p silvan --no-default-features --features headless
+python tests/test_workspace.py
+python tools/verify_consumers.py
+python tests/test_release.py
+python tools/package_release.py
+python tools/verify_candidate.py --desktop --output target/candidate.json
+```
+
+### Recording progress
+
+For each milestone, record the candidate revision, affected crates, verification command, observed result, benchmark or screenshot location and unresolved issues beside the checklist. Keep results under `benchmarks/results/` with the machine and workload metadata in the [measurement protocol](../benchmarks/cad-v0.6.0.md#measurement-protocol). A completed implementation with an unrun acceptance check remains open.
