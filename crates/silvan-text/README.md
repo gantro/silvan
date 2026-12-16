@@ -6,4 +6,4 @@ Silvan uses this crate for font selection, bidirectional shaping, paragraph layo
 
 Supply an explicit primary font through `silvan::App`. Enable `system-fonts` and call `FontRegistry::discover_system_fonts` to add installed fallback faces.
 
-Part of the [Silvan GUI toolkit](https://docs.rs/silvan/0.4.0/silvan/). Requires Rust 1.95 or newer. Licensed under MIT.
+Part of the [Silvan GUI toolkit](https://docs.rs/silvan/0.5.0/silvan/). Requires Rust 1.95 or newer. Licensed under MIT.

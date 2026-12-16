@@ -2,7 +2,7 @@
 
 **A desktop GUI toolkit for Rust.** Build windows with HTML templates and CSS, bind them to Rust state, and draw custom graphics alongside native input controls. Silvan compiles templates and styles at build time and renders through WGPU without a browser or JavaScript runtime.
 
-[crates.io](https://crates.io/crates/silvan/0.4.0) · [API reference](https://docs.rs/silvan/0.4.0/silvan/) · [Installation](docs/installation.md) · [Examples](examples/README.md) · [Feature flags](docs/features.md) · [HTML and CSS reference](docs/web-standards-support.md) · [0.5.0 release candidate](docs/release-0.5.0.md) · [Migration guide](docs/v0.5.0.md)
+[crates.io](https://crates.io/crates/silvan/0.5.0) · [API reference](https://docs.rs/silvan/0.5.0/silvan/) · [Installation](docs/installation.md) · [Examples](examples/README.md) · [Feature flags](docs/features.md) · [HTML and CSS reference](docs/web-standards-support.md) · [0.5.0 release notes](docs/release-0.5.0.md) · [Migration guide](docs/v0.5.0.md)
 
 [![Windward dashboard with an interactive power chart, 32 wind turbines and a direction indicator](docs/media/dashboard.png)](examples/README.md#wind-farm-dashboard)
 
@@ -10,17 +10,17 @@
 
 ## Install
 
-Silvan supports **Rust 1.95 or newer** on Windows, macOS and Linux. For the published release, run `cargo add silvan@0.4.0` or add this line under `[dependencies]` in `Cargo.toml`.
+Silvan supports **Rust 1.95 or newer** on Windows, macOS and Linux. Run `cargo add silvan@0.5.0` or add this line under `[dependencies]` in `Cargo.toml`.
 
 ```toml
-silvan = "0.4.0"
+silvan = "0.5.0"
 ```
 
 The default features include desktop windows, accessibility, text rendering, SVG and canvas. For a smaller build, see the [feature guide](docs/features.md).
 
 ## Build a small app
 
-Start with `cargo new --bin first-window` and `cd first-window` if you need a project. Add Silvan as above. Download [InterVariable.ttf](https://raw.githubusercontent.com/gantro/silvan/v0.4.0/assets/fonts/InterVariable.ttf) into the project root, alongside `Cargo.toml`, or change the font path below. Keep the [Inter license](assets/fonts/Inter-LICENSE) with the font when redistributing it.
+Start with `cargo new --bin first-window` and `cd first-window` if you need a project. Add Silvan as above. Download [InterVariable.ttf](https://raw.githubusercontent.com/gantro/silvan/b0145c98ae102acc8552037827fc9c56d2288bec/assets/fonts/InterVariable.ttf) into the project root, alongside `Cargo.toml`, or change the font path below. Keep the [Inter license](assets/fonts/Inter-LICENSE) with the font when redistributing it.
 
 Put this code in `src/main.rs` and run `cargo run` from the project root in a graphical session. See the [desktop requirements](docs/getting-started.md#1-check-desktop-requirements) for platform setup.
 
@@ -51,7 +51,7 @@ Click **Add one** or press Tab and Enter. The handler and label share a signal. 
 
 ## Run the examples
 
-Run these commands from the repository root or the extracted [0.5.0 candidate kit](docs/getting-started.md). The kit includes templates, styles, fonts and their licenses.
+Run these commands from the repository root or the extracted [0.5.0 source kit](docs/getting-started.md). The kit includes templates, styles, fonts and their licenses.
 
 ```sh
 cargo run --locked -p silvan --example counter
@@ -96,7 +96,7 @@ fn main() {
 }
 ```
 
-Browse the [API reference](https://docs.rs/silvan/0.4.0/silvan/) or run `cargo doc --locked -p silvan --all-features --no-deps --open` from the workspace root.
+Browse the [API reference](https://docs.rs/silvan/0.5.0/silvan/) or run `cargo doc --locked -p silvan --all-features --no-deps --open` from the workspace root.
 
 ## License
 

@@ -1,6 +1,6 @@
 # Your first window from the source kit
 
-Build a desktop counter with a button, a signal and a label. This guide uses the [0.5.0 candidate kit](v0.5.0.md), which includes all nine crates, example assets and font notices. To use the published crate without downloading the workspace, follow [installation from crates.io](installation.md#using-cratesio) and the [desktop counter](../README.md#build-a-small-app).
+Build a desktop counter with a button, a signal and a label. This guide uses the [0.5.0 source kit](release-0.5.0.md), which includes all nine crates, example assets and font notices. To use the published crate without downloading the workspace, follow [installation from crates.io](installation.md#using-cratesio) and the [desktop counter](../README.md#build-a-small-app).
 
 ## 1. Check desktop requirements
 
@@ -14,7 +14,7 @@ Install Rust 1.95 or newer with Cargo and a native linker. Run in a graphical se
 
 ## 2. Create the project
 
-For this development version, use a checkout named `silvan-0.5.0` or build the local kit with `python tools/package_release.py`. The packaging command produces `silvan-0.5.0-source.zip` and the accompanying `SHA256SUMS`. The named ZIP includes fonts and examples.
+Use a 0.5.0 checkout named `silvan-0.5.0` or build the source kit from the release checkout with `python tools/package_release.py`. The packaging command produces `silvan-0.5.0-source.zip` and the accompanying `SHA256SUMS`. The named ZIP includes fonts and examples.
 
 Verify `silvan-0.5.0-source.zip` against `SHA256SUMS` from the distribution with `sha256sum` on Linux, `shasum -a 256` on macOS or `Get-FileHash -Algorithm SHA256` in PowerShell. Extract the ZIP into an empty directory and open a terminal **in the parent** of `silvan-0.5.0`. Keep the kit in place while building. The example embeds its Inter font. Include `assets/fonts/Inter-LICENSE` from the kit when redistributing your app.
 

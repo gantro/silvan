@@ -4,15 +4,15 @@ Use Rust 1.95 or newer. For a desktop app, check the [platform requirements](get
 
 ## Using crates.io
 
-For the published 0.4.0 release, create a new binary project and add [Silvan](https://crates.io/crates/silvan/0.4.0). To try 0.5.0 before publication, use the [source kit](#using-the-source-kit), [checkout](#using-a-checkout) or [local archives](#archive-only-installation) below.
+Create a new binary project and add [Silvan 0.5.0](https://crates.io/crates/silvan/0.5.0). To run the bundled examples, use the [source kit](#using-the-source-kit) or a [checkout](#using-a-checkout).
 
 ```sh
 cargo new --bin first-window
 cd first-window
-cargo add silvan@0.4.0
+cargo add silvan@0.5.0
 ```
 
-For an existing project, add `silvan = "0.4.0"` under `[dependencies]`. Cargo resolves the other eight Silvan packages automatically with the default features. If you previously used local archives, remove the Silvan overrides from `[patch.crates-io]` when switching to the registry.
+For an existing project, add `silvan = "0.5.0"` under `[dependencies]`. Cargo resolves the other eight Silvan packages automatically with the default features. If you previously used local archives, remove the Silvan overrides from `[patch.crates-io]` when switching to the registry.
 
 Follow the [desktop counter](../README.md#build-a-small-app) to open a window or [test a binding](../README.md#test-state-without-a-window) without a font, display or GPU. See the [feature guide](features.md) for headless rendering and smaller builds.
 
@@ -32,7 +32,7 @@ Cargo follows the local dependencies between the nine crates. Keep the workspace
 
 ## Archive-only installation
 
-Use the nine `.crate` files and `SHA256SUMS` from the same [0.5.0 candidate build](v0.5.0.md). All nine packages use the shared 0.5.0 schema. Create a project with `cargo new --bin archive-demo`. Verify each archive against the manifest before extraction. Extract all nine with `tar -xzf <archive>.crate` into a sibling folder named `vendor`. Each archive contains its own versioned directory. Put these sections in the application's root manifest, replacing its empty dependencies section.
+Use the nine `.crate` files and `SHA256SUMS` from the same [0.5.0 build](release-0.5.0.md). All nine packages use the shared 0.5.0 schema. Create a project with `cargo new --bin archive-demo`. Verify each archive against the manifest before extraction. Extract all nine with `tar -xzf <archive>.crate` into a sibling folder named `vendor`. Each archive contains its own versioned directory. Put these sections in the application's root manifest, replacing its empty dependencies section.
 
 ```toml
 [dependencies]
