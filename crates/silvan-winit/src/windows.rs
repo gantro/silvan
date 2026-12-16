@@ -1197,6 +1197,9 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
         // Raw scene callbacks receive every event. Ordered input must observe
         // the latest drag position and the latest viewport geometry.
         if let Content::Input(input, _) = &p.content {
+            if crate::devices::promoted(event) {
+                return Ok(true);
+            }
             let scale = || p.native.as_ref().unwrap().scale_factor();
             let sample = match event {
                 WindowEvent::Resized(size) if !input.scrolling() => {
@@ -1483,6 +1486,24 @@ impl<M: Send + 'static> ApplicationHandler<Event<M>> for Desktop<'_, M> {
         if let Some(i) = self.native_index(id) {
             let result = self.window(e, i, &event);
             self.finish(e, i, result);
+        }
+    }
+    fn device_event(
+        &mut self,
+        e: &ActiveEventLoop,
+        _: winit::event::DeviceId,
+        event: winit::event::DeviceEvent,
+    ) {
+        if matches!(event, winit::event::DeviceEvent::Removed) {
+            self.each_pane(e, |pane| {
+                pane.flush_input()?;
+                if let Content::Input(input, _) = &mut pane.content
+                    && input.view.cancel_input()?
+                {
+                    pane.invalidate(SceneUpdate::Repaint);
+                }
+                Ok(true)
+            });
         }
     }
     fn about_to_wait(&mut self, e: &ActiveEventLoop) {

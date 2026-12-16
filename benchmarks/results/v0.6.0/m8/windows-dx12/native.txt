@@ -1,0 +1,40 @@
+Windows 11 26300, DX12, RTX 4060 32.0.16.1088, 1080 x 660 logical, release, default + devtools + headless
+Build 82fd8771c9ba+bc44212ba5722d4c
+Keyboard, IME, touch, controller and pen streams are scripted. Two physical monitors.
+--input-smoke point
+ime search 590.14014 83.14998 1.5 18.900002
+ime rename 16.1875 102.15 1.5 18.900002
+ime width 800.1075 162.75 1.5 18.899994
+keyboard 1000 1002 1004 14.7 3 1 0
+axis Connected
+axis Motion([0.02, -0.01, 0.0, 0.05, 0.0, 0.0])
+axis Motion([0.55, 0.0, 0.55, 0.0, 0.0, 0.0])
+axis Motion([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+axis Motion([0.0, 0.0, 0.0, 0.55, -0.55, 1.0])
+axis Motion([0.0, 0.0, 0.0, 1.0, 0.55, 0.55])
+axis Disconnected
+axis Motion([1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
+devices 480 1 0 0 0
+Controller worker disconnected during orbit. No capture or extra edit.
+--input-smoke comma
+ime search 590.14014 83.14998 1.5 18.900002
+ime rename 16.1875 102.15 1.5 18.900002
+ime width 800.1075 162.75 1.5 18.899994
+keyboard 1000 1002 1004 14.7 3 1 0
+axis Connected
+axis Motion([0.02, -0.01, 0.0, 0.05, 0.0, 0.0])
+axis Motion([0.55, 0.0, 0.55, 0.0, 0.0, 0.0])
+axis Motion([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+axis Motion([0.0, 0.0, 0.0, 0.55, -0.55, 1.0])
+axis Motion([0.0, 0.0, 0.0, 1.0, 0.55, 0.55])
+axis Disconnected
+axis Motion([1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
+devices 480 1 0 0 0
+Controller worker disconnected during orbit. No capture or extra edit.
+--smoke point
+Verified mixed edit, rollback, undo, redo, five unit changes and close recovery.
+--smoke comma
+Verified mixed edit, rollback, undo, redo, five unit changes and close recovery.
+Verified dimension feedback, mixed selection, history, resize, visibility and reset through UI Automation.
+Verified viewport actions, contrast, missing controller and live model summary via UI Automation.
+Verified capture cancellation, focus and synthetic composition across DPI 144 96 144.

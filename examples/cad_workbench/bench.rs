@@ -32,7 +32,9 @@ fn edits(comma: bool) -> silvan::Result<()> {
     let a = Sheet::new(comma, &keys);
     let b = Sheet::new(comma, &[1000]);
     let grid = &a.grid;
-    let mut v = app()?.mount(|| root(&a, &b).0)?;
+    let (ui, _, commands) = root(&a, &b);
+    let mut v = app()?.mount(|| ui)?;
+    navigation::setup(&mut v, &a, &b, commands)?;
     let n = find(&v, "data-property-input", "1");
     v.focus_node(n)?;
     assert_eq!(grid.len(), COUNT);

@@ -147,6 +147,9 @@ impl InputView<'_> {
     /// requests [PointerSampling::LatestPerFrame].
     /// Direct calls to [Self::handle] always deliver the supplied events.
     pub fn can_coalesce_mouse_moves(&self) -> bool {
+        if self.document.device.is_some() {
+            return false;
+        }
         if let Some(gesture) = self.document.gesture {
             return gesture.pointer == Pointer::Mouse
                 && gesture.sampling == PointerSampling::LatestPerFrame;
@@ -200,6 +203,7 @@ impl InputView<'_> {
             );
         }
         if self.capture.is_some()
+            || self.document.device.is_some()
             || self.scrollbar_drag.is_some()
             || self.mouse_button_held(MouseButton::Primary)
             || self.mouse_button_held(button) == pressed
@@ -245,6 +249,7 @@ impl InputView<'_> {
     }
 
     pub(super) fn cancel_capture(&mut self) {
+        self.document.cancel_device();
         self.buttons = [false; 3];
         if let Some((id, last)) = self.auxiliary.take() {
             self.dispatch_pointer(id, "auxcancel", Pointer::Mouse, last);
@@ -264,6 +269,16 @@ impl InputView<'_> {
         phase: PointerPhase,
         p: [f32; 2],
     ) -> Result<bool, String> {
+        if let Some(session) = &self.document.device {
+            if phase == PointerPhase::Cancel {
+                self.document.cancel_device();
+                return Ok(true);
+            }
+            if !session.controller() || phase != PointerPhase::Down {
+                return Ok(false);
+            }
+            self.document.cancel_device();
+        }
         if let Some((id, _)) = self.auxiliary {
             match (pointer, phase) {
                 (Pointer::Mouse, PointerPhase::Move) => {

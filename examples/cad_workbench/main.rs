@@ -1,7 +1,12 @@
-//! M7 workbench. The property controller owns an in-memory overlay on immutable part data.
+//! Workbench with an in-memory property overlay and opt-in viewport input.
 #[cfg(all(feature = "devtools", feature = "accessibility"))]
 mod bench;
+mod controller;
+mod navigation;
 mod units;
+use controller::Message;
+#[cfg(feature = "accessibility")]
+mod input_replay;
 use silvan::{
     Explorer, InputEvent, InputView, Modifiers, NodeId, TreeItem, dock::*, explorer, prelude::*,
     properties::*, property_grid_with, workspace,
@@ -25,7 +30,14 @@ fn app() -> silvan::Result<App<'static>> {
         header {padding:8px;display:flex;gap:6px;background:#d8e5ea}
         .body {display:flex;flex:1;min-height:0}
         .parts {width:22%;min-height:0}
-        .drawing {flex:1;min-width:0;background:#163546;color:white;padding:18px}
+        .drawing {flex:1;min-width:0;background:#163546;color:white;padding:12px;overflow:auto}
+        .camera-tools {display:flex;gap:4px;margin:6px 0}
+        .command-palette {width:290px;padding:6px;background:white;color:#173544}
+        .command-palette input, .command-palette button {display:block;width:100%}
+        .contrast, .contrast header, .contrast .inspector, .contrast .drawing, .contrast button, .contrast input, .contrast .property-category {background:black;color:white}
+        .contrast .drawing p, .contrast .property-error {color:#ffff00}
+        .contrast :focus-visible, .drawing :focus-visible {outline:3px solid #ffff00}
+        :focus-visible {outline:3px solid #005fcc}
         h2 {font-size:20px;margin-bottom:10px}
         .drawing p {color:#bbe0e2;margin-bottom:14px;font-size:14px}
         .plate {padding:14px;background:#246179;border:2px solid #7ed5d6;margin:0 0 12px}
@@ -79,6 +91,8 @@ fn select(parts: &Explorer, keys: &[u64]) {
 }
 #[derive(Clone)]
 struct Sheet {
+    nav: navigation::Navigation,
+    contrast: Signal<bool>,
     parts: Explorer,
     grid: PropertyGrid,
     locked: Signal<bool>,
@@ -130,6 +144,8 @@ impl Sheet {
         )
         .unwrap();
         Self {
+            nav: navigation::Navigation::new(),
+            contrast: signal(false),
             parts,
             grid,
             locked,
@@ -151,14 +167,17 @@ impl Sheet {
                 <button aria-label="Set bore diameter to eight millimetres" on:click={move |_|{let _=f.set_value("8");}}>"8"</button></div>}
             }).unwrap())
         });
-        let [undo, redo, unit, summary, items] = std::array::from_fn(|_| self.grid.clone());
+        let [undo, redo, unit, items] = std::array::from_fn(|_| self.grid.clone());
+        let summary = self.clone();
+        let plan = self.nav.view();
+        let [contrast, mode] = std::array::from_fn(|_| self.contrast.clone());
         let [pick, visibility] = std::array::from_fn(|_| self.parts.clone());
         let [lock, lock_label] = std::array::from_fn(|_| self.locked.clone());
         let [notice, status] = std::array::from_fn(|_| self.status.clone());
         let comma = self.comma;
         let sheet = self.clone();
         html! {
-            <div class="sheet">
+            <div class={move ||if mode.get(){"sheet contrast"}else{"sheet"}}>
                 <header>
                     <button on:click={move |_|select(&pick,&THREE)}>"Select three"</button>
                     <button on:click={move |_|{undo.undo();}}>"Undo"</button>
@@ -173,12 +192,16 @@ impl Sheet {
                     }}>"Change width units"</button>
                     <button on:click={move |_|lock.update(|n| *n = !*n)}>{move ||if lock_label.get(){"Unlock 1002"}else{"Lock 1002"}}</button>
                     <button on:click={move |_|for k in visibility.selected(){visibility.toggle_visibility(k);}}>"Toggle visibility"</button>
+                    <button data-open="commands" command="show-popover" commandfor="palette">"Commands"</button>
+                    <button data-command="72">"Inspect input"</button>
+                    <button data-contrast="" on:click={move |_|contrast.update(|on| *on = !*on)}>"Contrast"</button>
                 </header>
                 <div class="body">
                     <div class="parts">child{parts}</div>
                     <div class="drawing">
-                        <h2>{move ||format!("{} selected",summary.selected().len())}</h2>
-                        <p>"Plate widths in millimetres · first three selected parts"</p>
+                        <h2 role="status">{move ||summary.summary()}</h2>
+                        child{plan}
+                        <p>"Widths in mm · first three selected parts"</p>
                         for key in items.selected().into_iter().take(3).collect::<Vec<_>>(){sheet.plate(key)}
                     </div>
                     <div class="inspector">child{grid}</div>
@@ -186,6 +209,19 @@ impl Sheet {
                 <footer role="status">{move ||status.get()}</footer>
             </div>
         }
+    }
+    fn summary(&self) -> String {
+        let keys = self.grid.selected();
+        let hidden = keys
+            .iter()
+            .filter(|&&k| self.parts.row(k).is_some_and(|p| p.hidden))
+            .count();
+        let width = match self.grid.state(WIDTH) {
+            PropertyValue::Mixed => "mixed widths".into(),
+            PropertyValue::Uniform(n) => format!("{n:.3} mm"),
+            PropertyValue::Unavailable => "width unavailable".into(),
+        };
+        format!("{} selected · {width} · {hidden} hidden", keys.len())
     }
     fn plate(&self, key: u64) -> View {
         let [size, text] = std::array::from_fn(|_| self.grid.clone());
@@ -197,13 +233,16 @@ impl Sheet {
                 let color=if hidden.row(key).is_some_and(|p|p.hidden){"transparent"}else{"#246179"};
                 format!("width:{}%;background:{color}",(w*5.).clamp(48.,100.))
             }}>
-                {move ||if parts.row(key).is_some_and(|p|p.hidden){format!("Plate {key} hidden")}
-                    else if let Some(w)=text.value(key,WIDTH){format!("Plate {key}   {w:.3} mm")}else{"Group".into()}}
+                {move ||{
+                    let Some(row)=parts.row(key) else{return String::new()};
+                    if row.hidden{format!("{} hidden",row.label)}
+                    else if let Some(w)=text.value(key,WIDTH){format!("{}   {w:.3} mm",row.label)}else{row.label}
+                }}
             </div>
         }
     }
 }
-fn root(a: &Sheet, b: &Sheet) -> (View, Dock) {
+fn root(a: &Sheet, b: &Sheet) -> (View, Dock, silvan::Commands) {
     let dock = Dock::new(
         vec![
             Panel::new(PanelId(1), "Assembly A", [650., 400.]),
@@ -212,6 +251,8 @@ fn root(a: &Sheet, b: &Sheet) -> (View, Dock) {
         DockLayout::new(vec![DockNode::tabs([PanelId(1), PanelId(2)])]),
     )
     .unwrap();
+    let commands = navigation::commands(a, b, &dock);
+    let palette = silvan::command_palette("palette", &commands);
     let (a, b) = (a.clone(), b.clone());
     let body = workspace(&dock, move |id| {
         if id == PanelId(1) {
@@ -220,7 +261,11 @@ fn root(a: &Sheet, b: &Sheet) -> (View, Dock) {
             b.panel()
         }
     });
-    (html! {<main>child{body}</main>}, dock)
+    (
+        html! {<main>child{body}child{palette}</main>},
+        dock,
+        commands,
+    )
 }
 fn find(v: &InputView<'_>, attr: &str, value: &str) -> NodeId {
     v.document
@@ -302,10 +347,38 @@ fn main() -> silvan::Result<()> {
         return Err("The benchmark requires devtools and accessibility.".into());
     }
     let smoke = args.iter().any(|s| s == "--smoke");
+    let input_smoke = args.iter().any(|s| s == "--input-smoke");
+    let monitor_smoke = args.iter().any(|s| s == "--monitor-smoke");
+    let mut initial_scale = 0.;
+    let replay = args.iter().any(|s| s == "--input-replay");
     let comma = args.iter().any(|s| s == "--comma");
-    let (a, b) = (Sheet::new(comma, &THREE), Sheet::new(comma, &[1000]));
-    let (ui, dock) = root(&a, &b);
-    let mut windows = app()?.windows::<()>()?;
+    #[cfg(not(feature = "accessibility"))]
+    if input_smoke || replay {
+        return Err("The input replay requires accessibility.".into());
+    }
+    let (a, b) = (
+        Sheet::new(
+            comma,
+            if input_smoke || replay {
+                &[1000]
+            } else {
+                &THREE
+            },
+        ),
+        Sheet::new(comma, &[1000]),
+    );
+    let (ui, dock, commands) = root(&a, &b);
+    #[cfg(feature = "accessibility")]
+    if replay {
+        let mut v = app()?.mount(|| ui)?;
+        navigation::setup(&mut v, &a, &b, commands)?;
+        return input_replay::run(&mut v, &a, &b);
+    }
+    let from_stdin = args.iter().any(|s| s == "--controller-stdin");
+    if from_stdin && input_smoke {
+        return Err("Input smoke uses its own controller stream.".into());
+    }
+    let mut windows = app()?.windows::<Message>()?;
     let mut phase = 0;
     let success = std::rc::Rc::new(std::cell::Cell::new(false));
     let done = success.clone();
@@ -314,6 +387,87 @@ fn main() -> silvan::Result<()> {
         || ui,
         move |event, v, h| {
             match event {
+                InputWindowEvent::Presented if monitor_smoke => {
+                    let scale = h.placement().unwrap().scale;
+                    if phase == 0 {
+                        let canvas = find(v, "class", "plan");
+                        let r = v.layout.visible_bounds(canvas).unwrap();
+                        for (step, dx) in [
+                            (silvan::PointerPhase::Down, 0.),
+                            (silvan::PointerPhase::Move, 18.),
+                        ] {
+                            v.handle_device(
+                                silvan::devices::DeviceInput::Pen(silvan::devices::PenSample {
+                                    id: 11,
+                                    phase: step,
+                                    position: [r.x + 50. + dx, r.y + 40.],
+                                    pressure: Some(0.5),
+                                    tilt: [None; 2],
+                                }),
+                                Modifiers::default(),
+                            )?;
+                        }
+                        assert_eq!(v.captured(), Some(canvas));
+                        assert_eq!(a.nav.pose.get().pan, [18., 0.]);
+                        initial_scale = scale;
+                        phase = 1;
+                        a.status.set("Monitor probe armed".into());
+                        return Ok(WindowAction::Refresh);
+                    }
+                    if phase == 1 && scale != initial_scale {
+                        assert!(v.captured().is_none() && !a.nav.active());
+                        assert_eq!(a.nav.pose.get(), Default::default());
+                        v.focus_node(find(v, "data-property-input", "1"))?;
+                        v.handle(InputEvent::Preedit("幅".into(), Some((0, 3))))?;
+                        assert!(v.ime_area().is_some());
+                        phase = 2;
+                        a.status.set("Monitor probe composing".into());
+                        return Ok(WindowAction::Refresh);
+                    }
+                    if phase == 2 && scale == initial_scale {
+                        let width = find(v, "data-property-input", "1");
+                        assert_eq!(v.focused(), Some(width));
+                        assert!(v.editor(width).unwrap().composing());
+                        let r = v.layout.visible_bounds(width).unwrap();
+                        let caret = v.ime_area().unwrap();
+                        assert!(
+                            caret.x >= r.x
+                                && caret.x <= r.x + r.width
+                                && caret.y + caret.height >= r.y
+                                && caret.y <= r.y + r.height
+                        );
+                        v.handle(InputEvent::CancelIme)?;
+                        assert_eq!((a.grid.revision(), b.grid.revision()), (0, 0));
+                        assert!(v.captured().is_none());
+                        a.status.set("Monitor probe passed".into());
+                        phase = 3;
+                        return Ok(WindowAction::Refresh);
+                    }
+                }
+                InputWindowEvent::Opened => {
+                    navigation::setup(v, &a, &b, commands.clone())?;
+                    if from_stdin {
+                        let w = h.clone();
+                        std::thread::spawn(move || controller::forward(std::io::stdin().lock(), w));
+                    }
+                    return Ok(WindowAction::Refresh);
+                }
+                #[cfg(feature = "accessibility")]
+                InputWindowEvent::Presented if input_smoke => {
+                    if phase == 0 {
+                        input_replay::run(v, &a, &b)?;
+                        let w = h.clone();
+                        std::thread::spawn(move || {
+                            controller::forward(controller::RECORDING.as_bytes(), w)
+                        });
+                        phase = 1;
+                        return Ok(WindowAction::Refresh);
+                    }
+                    if phase == 3 {
+                        done.set(true);
+                        return Ok(WindowAction::Close);
+                    }
+                }
                 InputWindowEvent::Presented if smoke && phase == 0 => {
                     phase = 1;
                     let id = find(v, "data-property-input", "1");
@@ -328,7 +482,35 @@ fn main() -> silvan::Result<()> {
                     h.request_close()?;
                     return Ok(WindowAction::Refresh);
                 }
-                InputWindowEvent::Message(()) => {
+                InputWindowEvent::Message(Message::Packet(packet)) => {
+                    if a.nav.trace {
+                        println!("axis {packet:?}");
+                    }
+                    let changed = v.handle_six_axis(packet)?;
+                    if input_smoke && a.nav.active() && a.nav.pose.get().rotation[2] > 0. {
+                        phase = 2;
+                    }
+                    if changed {
+                        return Ok(WindowAction::Refresh);
+                    }
+                }
+                InputWindowEvent::Message(Message::End) => {
+                    if input_smoke {
+                        assert_eq!(phase, 2);
+                        assert!(!v.device_capabilities().controller_connected);
+                        assert!(v.captured().is_none() && !a.nav.active());
+                        assert_eq!(a.nav.pose.get().rotation, [0.; 3]);
+                        assert!((a.nav.pose.get().pan[0] - 8.).abs() < 1e-4);
+                        assert_eq!(a.grid.revision(), 3);
+                        phase = 3;
+                        println!(
+                            "Controller worker disconnected during orbit. No capture or extra edit."
+                        );
+                    }
+                    v.handle_six_axis(silvan::devices::SixAxis::Disconnected)?;
+                    return Ok(WindowAction::Refresh);
+                }
+                InputWindowEvent::Message(Message::Close) => {
                     if let Some((index, sheet)) = [&a, &b]
                         .into_iter()
                         .enumerate()
@@ -371,9 +553,9 @@ fn main() -> silvan::Result<()> {
             Ok(WindowAction::Keep)
         },
     )?;
-    windows.on_close_requested(&h, || ())?;
+    windows.on_close_requested(&h, || Message::Close)?;
     windows.run()?;
-    if smoke {
+    if smoke || input_smoke {
         assert!(success.get())
     }
     Ok(())

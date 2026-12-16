@@ -83,6 +83,7 @@ pub(crate) struct Gesture {
 #[non_exhaustive]
 pub enum EventData {
     None,
+    Device(crate::devices::DeviceEvent),
     Pointer {
         pointer: Pointer,
         position: [f32; 2],

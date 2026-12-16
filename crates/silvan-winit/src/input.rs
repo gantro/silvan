@@ -218,6 +218,7 @@ pub(super) struct DesktopInput<'a> {
     pub view: InputView<'a>,
     clear: Option<Color>,
     pointer: DesktopPointer,
+    devices: crate::devices::NativeDevices,
     wheel: Option<(silvan_core::NodeId, WheelMotion)>,
     cursor_icon: Option<CursorIcon>,
     modifiers: ModifiersState,
@@ -231,6 +232,7 @@ impl<'a> DesktopInput<'a> {
             view,
             clear,
             pointer: DesktopPointer::default(),
+            devices: Default::default(),
             wheel: None,
             cursor_icon: Some(CursorIcon::Default),
             modifiers: ModifiersState::empty(),
@@ -387,7 +389,32 @@ impl<'a> DesktopInput<'a> {
         let scale = window.scale_factor();
         let logical = |p: [f64; 2]| p.map(|n| (n / scale) as f32);
         let modifiers = input_modifiers(self.modifiers);
+        if let Some(sample) = self.devices.translate(event, self.pointer.cursor, scale)
+            && let Some(changed) = self.view.handle_device(sample, modifiers)?
+        {
+            return self.after_input(changed);
+        }
+        if self.pointer.cursor.is_none()
+            && self.view.device_uses_cursor()
+            && matches!(
+                event,
+                WindowEvent::MouseInput {
+                    state: ElementState::Released,
+                    button: MouseButton::Back | MouseButton::Forward | MouseButton::Other(_),
+                    ..
+                } | WindowEvent::PinchGesture { .. }
+                    | WindowEvent::PanGesture { .. }
+            )
+        {
+            return self.view.cancel_device_input();
+        }
         let event = match event {
+            WindowEvent::Moved(_) => return self.view.cancel_device_input(),
+            WindowEvent::CursorLeft { .. } if self.view.device_uses_cursor() => {
+                self.pointer.cursor = None;
+                self.view.handle(InputEvent::Leave)?;
+                return self.view.cancel_device_input();
+            }
             WindowEvent::Focused(true) => {
                 let (width, overlay) = crate::scrollbar::metrics();
                 let motion_changed = self
@@ -402,6 +429,7 @@ impl<'a> DesktopInput<'a> {
                 InputEvent::WindowFocus
             }
             WindowEvent::Focused(false) => {
+                self.devices = Default::default();
                 self.modifiers = ModifiersState::empty();
                 self.alt_graph = false;
                 self.pointer.cursor = None;
@@ -409,6 +437,7 @@ impl<'a> DesktopInput<'a> {
             }
             WindowEvent::Resized(size) => return self.resize(size.to_logical::<f32>(scale).into()),
             WindowEvent::ScaleFactorChanged { .. } => {
+                self.view.cancel_input()?;
                 let s = window.inner_size();
                 InputEvent::Resize(logical([s.width.into(), s.height.into()]))
             }

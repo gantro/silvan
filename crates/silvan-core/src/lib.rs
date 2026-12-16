@@ -15,6 +15,7 @@ pub use commands::{
     KeyModifiers, Shortcut,
 };
 mod custom;
+pub mod devices;
 pub use custom::{CustomElement, MeasureConstraints, MeasureSpace};
 mod explorer;
 mod table;

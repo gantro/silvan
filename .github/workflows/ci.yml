@@ -42,6 +42,7 @@ jobs:
           ./tests/commands_uia.ps1 -Executable target/debug/examples/commands.exe
           ./tests/workspace_uia.ps1 -Executable target/debug/examples/workspace.exe
           ./tests/properties_uia.ps1 -Executable target/debug/examples/cad_workbench.exe
+          ./tests/devices_uia.ps1 -Executable target/debug/examples/cad_workbench.exe
           ./tests/assembly_uia.ps1 -Executable target/debug/examples/assembly.exe
           ./tests/tree_uia.ps1 -Executable target/debug/examples/viewport.exe
           ./tests/table_uia.ps1
@@ -78,6 +79,8 @@ jobs:
       - run: python tests/test_workspace.py
       - run: python tests/test_release.py
       - run: python tests/test_cad_bench.py
+      - run: cargo run --locked -p silvan --example cad_workbench -- --input-replay
+      - run: cargo test --locked -p silvan --example cad_workbench
       - run: python tools/verify_assets.py
       - run: cargo test --locked -p silvan --no-default-features --features macros --test virtual_list
       - name: Verify downstream compiled assets and the second-target build
@@ -108,6 +111,7 @@ jobs:
           cargo run --locked -p silvan --example commands -- --smoke
           cargo run --locked -p silvan --example workspace -- --smoke
           cargo run --locked -p silvan --example cad_workbench -- --smoke
+          cargo run --locked -p silvan --example cad_workbench -- --input-smoke
           SILVAN_GANTT_SMOKE=1 cargo run --locked -p silvan --example gantt
           cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
           cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke preview-first

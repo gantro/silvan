@@ -1,10 +1,10 @@
 # Silvan 0.6.0 development plan
 
-**M7 complete · 16 December 2026 · Baseline 0.5.0 at `9c0c4f1` · [M7 measurements](../benchmarks/cad-v0.6.0.md#m7-verification)**
+**M8 implemented · Physical pen and gesture acceptance open · 16 December 2026 · Baseline 0.5.0 at `9c0c4f1` · [M8 verification](#m8-input-and-accessibility)**
 
 A designer should be able to pan a drawing beside a large assembly tree, edit several parts in one operation, detach a second view, and recover from a failed save without losing work. The primary deliverable is a runnable **CAD workbench** built through Silvan’s public Rust API. Every milestone adds a testable part of that workflow.
 
-**Current decision.** Use the [virtual assembly explorer](collections.md#virtual-assembly-explorer) for large models, [indexed hit regions](canvas.md#cycling-and-directional-selection) for dense drawings and [live GPU views](canvas.md#adding-a-view-after-presentation) for independent cameras. Keep `tree()` for outlines that require persistent row IDs. Use one [command registry](input.md#commands-and-shortcuts) per window. The [workspace](input.md#docking-and-document-workspaces) and [property inspector](#m7-property-inspector) passed B6. Next is [M8 input and accessibility](#m8-input-and-accessibility).
+**Current decision.** Use the [virtual assembly explorer](collections.md#virtual-assembly-explorer) for large models, [indexed hit regions](canvas.md#cycling-and-directional-selection) for dense drawings and [live GPU views](canvas.md#adding-a-view-after-presentation) for independent cameras. Keep `tree()` for outlines that require persistent row IDs. Use one [command registry](input.md#commands-and-shortcuts) per window. The [workspace](input.md#docking-and-document-workspaces) and [property inspector](#m7-property-inspector) passed B6. The [M8 input replay](#m8-input-and-accessibility) passed. Keep M8 open for the physical pen and gesture tests before integrated qualification.
 
 ## What earns an A−
 
@@ -47,7 +47,7 @@ Estimates are **engineering weeks of effort**, including tests and documentation
 | [M5](#m5-commands-and-menus) | M0 | 4–6 | **Complete.** Rebindable commands, nested menus, toolbars and searchable palette |
 | [M6](#m6-docking-and-documents) | M1, M4, M5 | 7–11 | **Complete.** Keyboard docking, transactional detachment, document histories and versioned layouts |
 | [M7](#m7-property-inspector) | M2, M5 | 4–6 | **Complete.** Mixed-value editing with validation, units and single-step undo |
-| [M8](#m8-input-and-accessibility) | M2, M3, M5 | 3–5 | Device input adapters and accessible navigation across tools |
+| [M8](#m8-input-and-accessibility) | M2, M3, M5 | 3–5 | **Hardware checks open.** Device adapters and accessible navigation passed replay |
 | [M9](#m9-integrated-workbench) | M1–M8 | 4–6 | Complete two-document workbench, profiling and endurance report |
 | [M10](#m10-release-qualification) | M9 | 2–3 | Verified source kit, platform matrix and signed-off decision record |
 
@@ -58,7 +58,7 @@ Use the two-document workspace, inspector, explorer and canvas for M8 input and 
 | Review | Proceed when | If the check fails |
 | --- | --- | --- |
 | Scalability after M1–M3 | [B1–B4](../benchmarks/cad-v0.6.0.md#b1-update-work) **passed** on the [M3 reference build](#m3-picking-and-coordinate-precision). | Separate the original tree, virtual tree and canvas-only traces. Fix repeated work before increasing panel complexity. |
-| Desktop integration after M4–M8 | [B5 passed with docking on M6](../benchmarks/cad-v0.6.0.md#m6-verification). [B6 passed on M7](../benchmarks/cad-v0.6.0.md#m7-verification). Complete the M8 input replay. A failed detach leaves the original editor usable. | Exercise registration failure and focus transfer independently. Keep the last working single-window layout available during development. |
+| Desktop integration after M4–M8 | [B5 passed with docking on M6](../benchmarks/cad-v0.6.0.md#m6-verification). [B6 passed on M7](../benchmarks/cad-v0.6.0.md#m7-verification). M8 passed replay. Verify physical pen and gesture input. A failed detach leaves the original editor usable. | Exercise registration failure and focus transfer independently. Keep the last working single-window layout available during development. |
 | Candidate freeze before M9 | Public API, fixtures, benchmark limits and the hardware matrix have been reviewed. | Re-estimate outstanding work and publish a preview if needed. Defer the independent pilot, vendor-specific device packages and cosmetic customization first. |
 | Release decision after M10 | [B7–B9](../benchmarks/cad-v0.6.0.md#b7-desktop-workbench) and every A− row have evidence. | Keep the failed row open with its reproducer and owner. Rerun the affected workflow and integrated suite after the fix. |
 
@@ -396,12 +396,48 @@ Run `cargo run --locked --release -p silvan --example workspace`. Add `-- --layo
 
 **Owners** · Winit, core input and accessibility, facade · **Artifact** · Recorded device traces, a capability inspector and a keyboard-only workbench walkthrough.
 
-- [ ] Add an opt-in path for extra mouse buttons, pen pressure and tilt, native trackpad zoom and pan, and two-contact gestures. Distinguish unavailable data from a zero reading. Avoid duplicate synthesized mouse actions. Preserve every freehand sample and coalesce only eligible absolute moves.
-- [ ] Provide a documented adapter for six-axis controllers such as SpaceMouse. Route motion through the focused view, expose dead zones and cancellation, and demonstrate disconnect during orbit. Keep device SDKs optional and outside core.
-- [ ] Verify capture, focus loss, modal interruption, monitor changes, tool switching and device unplug. Supply ordinary mouse and keyboard equivalents. Validate tab order, focus visibility, high-contrast styling, reduced motion and accessible actions across the new controls.
-- [ ] Exercise IME preedit, cancellation, commit, candidate placement and undo in rename, command search and dimension editors. Keep accessible selection, property errors and a textual model summary synchronized without announcing every pointer move.
+- [x] Add an opt-in path for extra mouse buttons, pen pressure and tilt, native trackpad zoom and pan, and two-contact gestures. Distinguish unavailable data from a zero reading. Avoid duplicate synthesized mouse actions. Preserve every freehand sample and coalesce only eligible absolute moves.
+- [x] Provide a documented adapter for six-axis controllers such as SpaceMouse. Route motion through the focused view, expose dead zones and cancellation, and demonstrate disconnect during orbit. Keep device SDKs optional and outside core.
+- [x] Verify capture, focus loss, modal interruption, monitor changes, tool switching and device unplug. Supply ordinary mouse and keyboard equivalents. Validate tab order, focus visibility, high-contrast styling, reduced motion and accessible actions across the new controls.
+- [x] Exercise IME preedit, cancellation, commit, candidate placement and undo in rename, command search and dimension editors. Keep accessible selection, property errors and a textual model summary synchronized without announcing every pointer move.
+- [ ] **Physical acceptance.** Exercise a pressure and tilt capable pen, native gesture input and two real contacts. Record device, driver, platform, observed channels, cancellation and duplicate-action checks before claiming hardware support.
 
 **Accept when** replayed traces deterministically end with no stuck button, live capture, double activation or extra transaction. Complete the same edit by keyboard alone. Exercise pen and native gestures on physical supported devices. Demonstrate the six-axis adapter with a recorded stream and a missing-device fallback. Require physical verification before claiming support for a named controller or platform. Record unsupported combinations explicitly.
+
+**M8 implementation verified on 16 December 2026 with build `82fd8771c9ba+bc44212ba5722d4c`. Physical acceptance remains open.** The suffix identifies the working source and benchmark inputs. Ten independent release processes produced the same ordered input trace and final state. See the [replay record](../benchmarks/cad-v0.6.0.md#m8-input-verification), [raw traces](../benchmarks/results/v0.6.0/m8/windows-dx12/devices.json) and [native checks](../benchmarks/results/v0.6.0/m8/windows-dx12/native.txt).
+
+| Check | Observed result |
+| --- | --- |
+| Input ownership | The [input tests](../tests/input/devices.rs) and [workbench](../examples/cad_workbench/input_replay.rs) retained all 480 moves in order, delivered one extra-button activation and left zero held buttons, captures or extra edits. A second contact canceled the single-contact tool. Absolute mouse pan allowed batching. Pen and relative motion bypassed it. |
+| Controller | The [adapter](../examples/cad_workbench/controller.rs) supplied eight recorded virtual packets, including a late packet after disconnect. The window worker interrupted orbit, restored the previous camera and left the idle view unchanged. A missing controller exposed keyboard and button alternatives. |
+| Interruption and access | Escape, blur, modal entry, focus transfer, retirement and explicit cancellation passed. [Windows UI Automation](../tests/devices_uia.ps1) exercised camera controls, contrast, the capability inspector and the selection summary. On two physical displays the test moved its window from 144 to 96 to 144 DPI. The synthetic stroke canceled on departure. Width retained focus, composition and an in-field candidate rectangle on return. |
+| Keyboard edit | The [walkthrough](../examples/README.md#keyboard-only-workbench) selected 1000, 1002 and 1004 from a single selection, rejected `1 mm + 2 deg` and applied `1/2 in + 2 mm`. Undo restored 10, 10.2 and 10.4 mm. Redo restored 14.7 mm. A finished at revision 3 with one undo entry and Width focused. B stayed at revision 0. |
+| Text and semantics | Three IME replays per process exercised preedit, cancellation, commit, candidate geometry and undo in command search, rename and width. AccessKit reported the selected keys, error and updated model summary. Moving the pen left the live messages unchanged. Keyboard focus had a visible outline and reduced motion required no animation. |
+
+The changes cover the event vocabulary in `silvan-schema`, routing and cancellation in `silvan-core`, the [native adapter](../crates/silvan-winit/src/devices.rs) in `silvan-winit`, and the `silvan::devices` facade. The [input guide](input.md#extended-device-input) describes the opt-in contract and [controller stream](input.md#six-axis-controllers).
+
+#### M8 device coverage
+
+| Combination | Evidence and remaining work |
+| --- | --- |
+| Windows 11, DX12, two displays | Native presentation, UI Automation and mixed-DPI window moves passed. Keyboard and composition sequences were injected through the input API. Only US English was configured. A visible native Japanese candidate window and spoken Narrator feedback remain unverified. |
+| Pen, touch and trackpad | Windows reported zero digitizer flags and zero maximum contacts. No matching digitizer HID was found. The Windows pen history and mask conversion, Winit gesture translation and two-contact logic have automated coverage. Physical pressure, tilt, synthesized mouse suppression and native gestures remain unverified. Winit 0.30.13 exposes desktop pinch on macOS and can expose desktop pan through pixel scroll. A conventional line wheel gives no native gesture information. |
+| Six-axis and additional buttons | Software traces only. No standard multi-axis HID was identified. No named controller, vendor driver or physical extra-button mapping is qualified. |
+| Linux and macOS | Cross-compilation only. No physical input, screen reader or compositor qualification. There is no native tilt provider in these adapters. |
+
+For hardware acceptance, run the workbench with `-- --trace-input` and capture the output with device, OS, driver, backend and scale. Draw and cancel a pressure ramp, release outside the viewport, switch tool and unplug during motion. Check that missing axes stay absent, measured zeros remain present, one physical action yields one result and capture ends. Pan and pinch with real contacts and a native trackpad. Check **Inspect input**, the final camera, selection and undo depth against the replay. Keep unsupported channels explicit. M9 owns the combined B7 frame timings and endurance work.
+
+#### M8 verification commands
+
+- `cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings` and `cargo test --locked --workspace` passed. The workspace ran 322 tests. The two ignored grid resize profiles passed separately in release mode. Rustdoc passed with warnings denied.
+- `cargo test --locked -p silvan-winit --lib` passed 15 tests. The [five device tests](../tests/input/devices.rs) passed with only macros and accessibility. The standalone example parser test rejected malformed and nonfinite packets. The isolated accessibility, input, table and Gantt run passed 148 tests. The macros-only counter, CSS and input run passed 172. Canvas passed 49, GPU pixels 3 and text pixels 6.
+- Minimal and headless checks passed. The workbench compiled with only desktop, macros, canvas and raster text. `cargo check --locked -p silvan --example cad_workbench --target x86_64-unknown-linux-gnu --target aarch64-apple-darwin --target i686-pc-windows-msvc` passed.
+- `python tools/cad/freeze.py --output target/m8-inputs.json` matched the frozen workload and fixtures. All 21 Silvan feature combinations remained intact. The five Windows profiles that include desktop also enable `Win32_UI_Input` and `Win32_UI_Input_Pointer` in the existing `windows-sys` dependency. Package versions and the lockfile stayed unchanged.
+- `python tools/baseline/api.py --output target/m8-api.json` reported 262 public paths. The new module is `devices`. `InputView`, `EventData` and `EventName` gained device APIs. All 261 M7 paths and their feature combinations remain available.
+- `python tests/test_workspace.py`, `python tests/test_cad_bench.py` and `python tests/test_release.py` passed 14, 60 and 12 tests. Asset verification passed. `python tools/verify_consumers.py --only examples` checked 25 external facade targets and the standalone desktop probe. `python tools/package_release.py --offline` passed. The ten archive hashes and workbench sources matched.
+- `python benchmarks/devices.py --validate benchmarks/results/v0.6.0/m8/windows-dx12/devices.json` independently checks the recorded digests, pen order and pressure, editor traces, controller events and final state. The [native commands](../benchmarks/cad-v0.6.0.md#m8-input-verification) include both decimal modes, the recorded worker stream and the two-display probe.
+
+**[B6 regression checks](../benchmarks/cad-v0.6.0.md#m8-regression-checks)** passed in every process with the updated workbench. The slower locale measured 1.0298 ms p95 for an edit and 1.6318 ms for a 100-part commit, against 4 and 16 ms limits. All 40 delayed validations passed. A 6.1% increase in the five-pair submenu comparison did not persist across 15 more pairs. Keep both series for B9.
 
 ## M9. Integrated workbench
 

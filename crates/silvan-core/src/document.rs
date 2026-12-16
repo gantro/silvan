@@ -336,6 +336,7 @@ pub struct Document {
     listeners: HashMap<NodeId, Vec<Listener>>,
     next_listener: u64,
     pub(crate) gesture: Option<crate::events::Gesture>,
+    pub(crate) device: Option<crate::devices::Session>,
     pub(crate) custom: HashMap<NodeId, Rc<dyn crate::CustomElement>>,
     pub(crate) trees: HashMap<NodeId, crate::Tree>,
     pub(crate) docks: HashMap<NodeId, crate::dock::Dock>,
@@ -383,6 +384,7 @@ impl Default for Document {
             listeners: HashMap::new(),
             next_listener: 0,
             gesture: None,
+            device: None,
             custom: HashMap::new(),
             tables: HashMap::new(),
             trees: HashMap::new(),
@@ -761,9 +763,12 @@ impl Document {
         true
     }
     pub(crate) fn listens_on_path(&self, target: NodeId, kind: &str) -> bool {
-        std::iter::successors(Some(target), |&id| self.node(id)?.parent()).any(|id| {
+        self.listener_on_path(target, kind).is_some()
+    }
+    pub(crate) fn listener_on_path(&self, target: NodeId, kind: &str) -> Option<NodeId> {
+        std::iter::successors(Some(target), |&id| self.node(id)?.parent()).find(|id| {
             self.listeners
-                .get(&id)
+                .get(id)
                 .is_some_and(|listeners| listeners.iter().any(|l| l.kind == kind))
         })
     }
@@ -937,6 +942,12 @@ impl Document {
 
     fn remove_subtree(&mut self, root: NodeId) {
         // Dispatch before retiring the listeners, including for a keyed eviction.
+        if let Some(session) = &self.device
+            && std::iter::successors(Some(session.target), |&id| self.node(id)?.parent())
+                .any(|id| id == root)
+        {
+            untracked(|| self.cancel_device());
+        }
         if let Some(gesture) = self.gesture
             && std::iter::successors(Some(gesture.target), |&id| self.node(id)?.parent())
                 .any(|id| id == root)

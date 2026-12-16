@@ -20,6 +20,8 @@ PAN = {f"{kind}.{size}": {"p95": p95, "p99": p99}
 SIZES = {"workbench": [1080, 660], "pan": [1680, 720], "inspector_px": [480, 720],
          "canvas": [800, 720], "parts": [1000, 1099], "properties": 200, "page": 8}
 SOURCES = ("examples/cad_workbench/main.rs", "examples/cad_workbench/bench.rs",
+           "examples/cad_workbench/navigation.rs", "examples/cad_workbench/controller.rs",
+           "examples/cad_workbench/input_replay.rs",
            "examples/cad_workbench/units.rs", "benchmarks/properties.py")
 
 

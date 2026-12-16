@@ -10,6 +10,8 @@ mod commands;
 mod contracts;
 #[path = "input/controls.rs"]
 mod controls;
+#[path = "input/devices.rs"]
+mod devices;
 #[path = "input/dock.rs"]
 mod dock;
 #[path = "input/explorer.rs"]

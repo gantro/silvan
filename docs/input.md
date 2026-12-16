@@ -224,6 +224,24 @@ let app = App::new().frame_latency(FrameLatency::One);
 
 Windows inherit the builder setting and retain their own choice across surface and device recovery. A driver can clamp the requested depth. One frame in flight can reduce queuing but may stall the UI thread during acquisition. Compare the [native timing probe](../benchmarks/README.md#desktop-frame-pacing) on the target hardware.
 
+### Extended device input
+
+Attach `on:device` to a focusable drawing surface. The innermost matching listener on the hit path becomes the target. Capture and bubble listeners still run. Extract `EventData::Device(event)` and handle `silvan::devices::DeviceEvent` as in the [workbench camera](../examples/cad_workbench/navigation.rs). Other surfaces keep ordinary mouse, touch and wheel behavior.
+
+- `Sample` carries an extra button, pen, single contact or trackpad packet. Positions use logical window pixels. Use `e.canvas_position()` for the local canvas coordinates of a spatial sample. Pressure spans 0 to 1. Tilt has separate X and Y values in degrees. Each channel can be `None`. A reported zero is meaningful.
+- The second contact cancels the single-contact tool. `Transform` begins with the two stable contact IDs, then reports center, relative pan and the new distance divided by the old distance. Lifting either contact ends the transform. A coincident pair yields neutral zoom. Native trackpad zoom uses the same multiplicative convention. A pixel wheel can supply pan without identifying the physical device. Line wheels retain ordinary scrolling.
+- Stage the original camera or stroke on Down, apply deltas in delivery order and commit once on Up. On `Cancel`, roll back. A trackpad Move without a Down is a discrete update. Never coalesce relative motion, contact updates or freehand samples. Reserve `LatestPerFrame` for absolute mouse tools based on the original grab position. The OS may already have combined samples before delivery.
+- Escape, blur, modal entry, capture loss and target retirement abort active gestures. Call `view.cancel_input()?` before changing tools or replacing coordinate systems. The Winit host cancels capture on scale changes or device removal. A custom host should call `handle_device` before translating to the legacy path. Only `None` permits fallback. Suppress promoted mouse packets at the native source. On Windows, the adapter checks the pointer promotion signature and queries pen validity masks when available.
+- `device_capabilities()` reports channels observed in the view and the current controller connection. Use **Inspect input** after a gesture to refresh the workbench status. A dash means no observation. Pen, trackpad and hardware-specific claims require a physical run. Generic touch data never implies a pen.
+
+### Six-axis controllers
+
+A host adapter owns the SDK, discovery, calibration and conversion to six normalized axes. Send `SixAxis::Connected`, then `SixAxis::Motion([x,y,z,rx,ry,rz])` in source order through the window handle. Send `Disconnected` on removal. Call `view.handle_six_axis(packet)?` on the UI thread and refresh when it returns true. Route the device to the active window only. Silvan dispatches to the focused `on:device` surface in that window. Editor focus, blur or an open modal prevents motion reaching the underlying canvas.
+
+Each value must be finite and in −1 to 1. `set_dead_zones([0.1; 6])` selects a 10% dead zone on every axis. The default is 5%. Remaining travel is rescaled linearly. A neutral report ends motion. A disconnect cancels an unfinished orbit. Subsequent packets are ignored until the next connection.
+
+The [sample adapter](../examples/cad_workbench/controller.rs) accepts an optional line stream with `--controller-stdin`. Send `connect`, a line of six space-separated numbers per sample and `disconnect`. EOF or malformed data also disconnects. Focus **Assembly view** before sending motion. With no device, use arrows to pan, + and − to zoom, brackets to orbit and Home to fit. The replay uses a virtual controller. There is no vendor dependency or verified named controller.
+
 ### Commands and shortcuts
 
 Use one `Commands` registry per window. Register an action once, pass the same registry to the command widgets and call `view.set_commands(commands.clone())?` after mounting or during `InputWindowEvent::Opened`. The [command studio](../examples/commands/main.rs) connects every route to the same drawing state.

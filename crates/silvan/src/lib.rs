@@ -39,6 +39,7 @@
 mod app;
 mod keys;
 pub use silvan_core::EditorTransfer;
+pub use silvan_core::devices;
 pub use silvan_core::dock;
 pub use silvan_core::properties;
 #[cfg(feature = "macros")]

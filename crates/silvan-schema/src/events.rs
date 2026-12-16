@@ -21,6 +21,7 @@ events! {
     FOCUS => "focus", BLUR => "blur", KEY_DOWN => "keydown", KEY_UP => "keyup",
     POINTER_DOWN => "pointerdown", POINTER_UP => "pointerup", POINTER_MOVE => "pointermove",
     POINTER_CANCEL => "pointercancel", WHEEL => "wheel",
+    DEVICE => "device",
     AUX_DOWN => "auxdown", AUX_MOVE => "auxmove", AUX_UP => "auxup", AUX_CANCEL => "auxcancel",
     CANCEL => "cancel", CLOSE => "close", COMPOSITION_START => "compositionstart",
     COMPOSITION_UPDATE => "compositionupdate", COMPOSITION_END => "compositionend",

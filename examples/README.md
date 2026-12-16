@@ -63,6 +63,15 @@ Run `cargo run --locked --release -p silvan --example cad_workbench`. Each assem
 
 Add `-- --comma` to declare a decimal comma and try `0,5 in + 2 mm`. Add `-- --smoke` to run the two-document acceptance replay and close automatically. See the [workbench](cad_workbench/main.rs), [length policy](cad_workbench/units.rs) and [property editing guide](../docs/input.md#property-edits-and-history).
 
+### Keyboard-only workbench
+
+1. Tab to **Commands** and press Enter. Search for **Fit view** or **Inspect input**. Escape returns to the opener. The next two stops are **Inspect input** and **Contrast**. Activate the latter for white text on black with yellow keyboard focus.
+2. Tab into **Assembly**. Press Home, Down and Enter to select only plate 1000. F2 renames it. Escape cancels composition first, then rename. To extend the selection, press Down twice and Primary+Space, then repeat. Primary is Ctrl on Windows and Linux and Command on macOS. Confirm the summary reads **3 selected · mixed widths · 0 hidden**.
+3. Tab to **Assembly view**. The arrow keys pan, + and − zoom, [ and ] orbit and Home fits. Mouse users can drag to pan, wheel to zoom and click the camera buttons. Escape cancels a drag. The buttons also provide accessible actions. Motion is immediate even when the desktop requests reduced motion.
+4. Tab through Pan, Zoom, Orbit and Fit, then the inspector pager, column width and Dimensions header to **Width (mm)**. Type `1 mm + 2 deg` and press Enter. The field keeps the invalid draft. Press Primary+A, type `1/2 in + 2 mm`, and press Enter. The summary changes to 14.700 mm. Undo with Primary+Z and redo with Primary+Y. The same field keeps focus. Assembly B has independent selection and history.
+
+Run `cargo run --locked --release -p silvan --example cad_workbench -- --input-replay` for the [automated walkthrough](cad_workbench/input_replay.rs). It starts with one part and uses keyboard events for selection and editing. Use `--input-smoke` for the native window and worker disconnect, or `--trace-input` for a live log of the viewport packets. [Extended input](../docs/input.md#extended-device-input) and the [controller guide](../docs/input.md#six-axis-controllers) describe capabilities and fallback behavior.
+
 ## Docking workspace
 
 Run `cargo run --locked -p silvan --example workspace`. The eight drawing tabs share two document histories. Edit a part name, switch between its views and try **Zoom**. **Split view** moves B Plan into its own group. Drag a tab to preview its destination, then release to move it or press Escape to cancel. On a tab, Alt+Left and Alt+Right reorder it. Alt+Up and Alt+Down move it between groups. On a divider, use the matching arrows to resize and hold Shift for single-pixel steps.

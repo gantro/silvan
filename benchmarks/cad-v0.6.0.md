@@ -1,6 +1,6 @@
 # Silvan 0.6.0 CAD benchmark specification
 
-**Measured baseline and acceptance tests for the [development plan](../docs/roadmap-v0.6.0.md).** The initial assessment and the [M0 replay](#m0-baseline-replay) are separate measurements of 0.5.0. [B1 passed on the M1 build](#m1-verification). [B2 and B3 passed on M2](#m2-verification). [B4 passed on M3](#m3-verification) and [B5 passed on M4](#m4-verification). [The command tests in B6 passed on M5](#m5-verification). [Docking and restore passed on M6](#m6-verification). [All B6 workloads passed on M7](#m7-verification). All nine gates require qualification on the release candidate. The existing [release budgets](budgets.json) remain in force.
+**Measured baseline and acceptance tests for the [development plan](../docs/roadmap-v0.6.0.md).** The initial assessment and the [M0 replay](#m0-baseline-replay) are separate measurements of 0.5.0. [B1 passed on the M1 build](#m1-verification). [B2 and B3 passed on M2](#m2-verification). [B4 passed on M3](#m3-verification) and [B5 passed on M4](#m4-verification). [The command tests in B6 passed on M5](#m5-verification). [Docking and restore passed on M6](#m6-verification). [All B6 workloads passed on M7](#m7-verification). The [M8 replay](#m8-input-verification) passed with physical device checks open. All nine gates require qualification on the release candidate. The existing [release budgets](budgets.json) remain in force.
 
 ## Observed on 0.5.0
 
@@ -752,6 +752,76 @@ Run with the trusted M6 source archive and its adjacent `SHA256SUMS` on the refe
 
 ```sh
 python tools/cad/compare_inspector.py target/m6-kit/dist/silvan-0.5.0/silvan-0.5.0-source.zip --display "1680x1050 59 Hz at 150%, RTX 4060 DX12 driver 32.0.16.1088, CPU workload at 1x" --output target/paired.json
+```
+
+### M8 input verification
+
+**The input replay passed on 16 December 2026 with build `82fd8771c9ba+bc44212ba5722d4c`. Physical pen and gesture coverage is still open.** M8 checks delivery, editing and recovery. The combined frame and latency measurements in B7 belong to the integrated workbench in M9.
+
+The [driver](devices.py) launched the [workbench replay](../examples/cad_workbench/input_replay.rs) five times per decimal setting. Each run used a new release process, default features with devtools and headless, the embedded Inter font, two 10,000-part documents, 200 properties each and a 1,080 × 660 logical window at 1×. The host ran Windows 11 build 26300 on a Ryzen 5 5600X in Balanced mode with rustc 1.100.1. OS caches were warm. These are correctness traces without presentation, warmups or timing thresholds.
+
+| Assertion per process | Result |
+| --- | --- |
+| Keyboard-only mixed edit | Selected 1000, 1002 and 1004, rejected the angle expression, applied 14.7 mm, restored 10, 10.2 and 10.4 mm and reapplied 14.7 mm. One undo entry and zero redo entries remained. Revisions were 3 and 0. |
+| IME, focus and feedback | Search, rename and width passed cancellation, preedit, commit and undo. Logical candidate rectangles stayed inside the editors. AccessKit exposed all selected rows and the validation error. Live messages stayed unchanged across the stroke. |
+| Pen and mouse | All 480 moves arrived in order with the expected pressure ramp, measured zero X tilt and unavailable Y tilt. Repeating an extra-button press and release invoked one action. An absolute mouse drag permitted coalescing. Escape restored the camera. |
+| Gestures | The second contact canceled the first tool. Increasing separation from 8 to 16 px panned 4 px and zoomed 2×. Trackpad packets reversed both changes. |
+| Controller | Eight normalized virtual reports included a dead-zone sample, six-axis motion, neutral, orbit, disconnect and a late packet. Disconnect rolled back only the active motion. No held buttons, live captures or extra model edits remained. |
+
+The [raw report](results/v0.6.0/m8/windows-dx12/devices.json) retains the ordered events once per locale and SHA-256 digests from every process. All ten matched. The [native run](results/v0.6.0/m8/windows-dx12/native.txt) used the RTX 4060 and DX12 driver 32.0.16.1088. Both locales passed both workbench smoke modes. The worker routed the [recorded software stream](../examples/cad_workbench/controller.rs) through the actual window queue. [UI Automation](../tests/devices_uia.ps1) invoked the camera controls and verified the model summary. Moving the test window between the 3,840 × 2,160 and 1,680 × 1,050 displays produced a 144 → 96 → 144 DPI sequence. The pen and composition packets were synthetic. See [device coverage](../docs/roadmap-v0.6.0.md#m8-device-coverage) for the unverified hardware paths.
+
+```sh
+python benchmarks/devices.py --output target/devices.json
+python benchmarks/devices.py --validate benchmarks/results/v0.6.0/m8/windows-dx12/devices.json
+cargo test --locked -p silvan-winit --lib
+cargo test --locked -p silvan --no-default-features --features macros,accessibility --test input devices::
+cargo run --locked --release -p silvan --example cad_workbench --features devtools,headless -- --input-smoke
+```
+
+Repeat with `--input-smoke --comma`, `--smoke` and `--smoke --comma`. On Windows run `./tests/properties_uia.ps1 -Executable target/release/examples/cad_workbench.exe` and `./tests/devices_uia.ps1 -Executable target/release/examples/cad_workbench.exe -Monitors`. Omit `-Monitors` on single-display systems. The monitor probe requires two displays with different scale factors.
+
+#### M8 regression checks
+
+All B6 ceilings passed in five of five processes. These are median within-run percentiles in milliseconds. Each CPU input case used 32 warmups and 256 samples. Native window creation used a separate process and clock. The [properties replay](results/v0.6.0/m8/windows-dx12/properties.json) now includes the two mounted canvases, commands, navigation buttons and model summary. An applied change redraws the selected plates. This increases the work measured against the same 4 and 16 ms budgets. See the [command](results/v0.6.0/m8/windows-dx12/commands.json) and [docking](results/v0.6.0/m8/windows-dx12/docking.json) reports for the unchanged controls.
+
+| Workload | p50 | p95 | p99 | p95 limit | Runs passing |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Edit, point | 0.6669 | 1.0298 | 1.1207 | 4 | 5 |
+| Edit, comma | 0.6593 | 0.8143 | 0.9352 | 4 | 5 |
+| Apply, point | 1.0222 | 1.6318 | 1.7015 | 16 | 5 |
+| Apply, comma | 1.0107 | 1.1844 | 1.3690 | 16 | 5 |
+| Reject locked part, point | 0.7492 | 1.1660 | 1.2227 | 16 | 5 |
+| Reject locked part, comma | 0.7446 | 0.8746 | 1.0176 | 16 | 5 |
+| Shortcut dispatch | 0.0241 | 0.0398 | 0.0442 | 1 | 5 |
+| Palette filter | 0.8403 | 1.4654 | 1.5302 | 8 | 5 |
+| Nested menu | 0.6144 | 1.0802 | 1.1070 | 8 | 5 |
+| Splitter motion | 0.8362 | 1.1017 | 1.4219 | 8 | 5 |
+| Splitter release | 0.8319 | 1.1359 | 1.3895 | 8 | 5 |
+| Restore layout | 3.4286 | 5.5585 | 5.9654 | 50 | 5 |
+| Native open to presentation | 19.7478 | 22.2525 | 23.1304 | Separate clock | — |
+
+All 40 delayed validation trials discarded the stale reply and applied the current request once. Median end-to-end completion was 501.5049 ms including the 500 ms delay, with a range of 500.8258–502.4040 ms. Across the B2 pan runs at 0, 1k, 10k and 100k hidden leaves, with and without accessibility, the largest median p95 was 0.0071 ms and the largest median p99 was 0.0076 ms. All p95 and p99 limits held.
+
+In the separate milestone runs, shortcut dispatch, filtering and submenu p95 rose above the 5% investigation threshold. The [alternating replay](results/v0.6.0/m8/windows-dx12/paired.json) used the [same comparison procedure](#m7-paired-command-and-docking-checks) with a checked M7 source archive. These are CPU times.
+
+| Workload | M7 median p95 ms | M8 median p95 ms | M7 p95 range ms | M8 p95 range ms | Ceiling ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Shortcut dispatch | 0.0290 | 0.0260 | 0.0248–0.0394 | 0.0254–0.0293 | 1 |
+| Palette filter | 0.9464 | 0.9577 | 0.9267–0.9822 | 0.9101–1.0028 | 8 |
+| Nested menu | 0.7145 | 0.7581 | 0.6588–0.7849 | 0.7069–0.9834 | 8 |
+| Splitter motion | 1.0145 | 1.0142 | 0.9376–1.3705 | 0.9940–1.1528 | 8 |
+| Splitter release | 1.0164 | 1.0150 | 0.9507–1.3295 | 0.9878–1.2296 | 8 |
+| Restore layout | 3.7077 | 3.7723 | 3.5323–5.6977 | 3.5294–3.7981 | 50 |
+
+The five pairs reproduced an increase for nested menus alone, from 0.7145 to 0.7581 ms p95. That is 43.6 µs or 6.1%. The p95 ranges overlap. At p50 the change was 0.5959 to 0.6047 ms. The clock covers ArrowRight, focus transfer, layout and scene construction. No extended input or native delivery runs inside that clock.
+
+A [15-pair repeat](results/v0.6.0/m8/windows-dx12/command-repeat.json) isolated commands using the same checked executables, alternating launch order with M8 first in eight pairs. The M8 submenu p95 was higher in three of 15 pairs. Its median fell from 0.7582 ms on M7 to 0.7273 ms on M8. Dispatch measured 0.0282 and 0.0280 ms respectively, filtering 0.9433 and 0.9751 ms. All 30 processes met all three budgets. No increase above 5% persisted in the longer series. Retain the shorter result for B9 and repeat on the release candidate. The data do not identify a single cause for the variation.
+
+Use the [M7 commands](#m7-verification) with the current display configuration, separate output paths and DX12. For the comparison on the reference machine, keep the M7 source ZIP beside its checksum file and run the following command from the workspace root.
+
+```sh
+python tools/cad/compare_inspector.py --candidate m8 target/m7-kit/dist/silvan-0.5.0/silvan-0.5.0-source.zip --display "3840x2160 150%, 1680x1050 100%, RTX 4060 DX12 32.0.16.1088, CPU 1x" --output target/m8-pairs.json
+python tools/cad/repeat_commands.py target/m8-pairs.json --output target/m8-command-repeat.json
 ```
 
 ## B7. Desktop workbench

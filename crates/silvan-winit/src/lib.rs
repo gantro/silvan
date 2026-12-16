@@ -2,6 +2,7 @@
 //!
 //! Schedule frames for windows with pending work and keep surface state per window.
 
+mod devices;
 mod files;
 mod input;
 mod motion_preference;

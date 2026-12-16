@@ -18,8 +18,54 @@ import commands
 import docking
 import properties
 import compare_inspector
+import repeat_commands
+import devices
 
 RESULTS = ROOT / "benchmarks/results/v0.6.0/9c0c4f1/windows-dx12"
+
+
+class DeviceChecks(unittest.TestCase):
+    def report(self, name="devices"):
+        path = RESULTS.parents[1] / f"m8/windows-dx12/{name}.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_input_build_regression_reports(self):
+        revision = self.report()["revision"]
+        for runner in (commands, docking, properties):
+            report = self.report(runner.__name__)
+            self.assertEqual(report["revision"], revision)
+            self.assertTrue(report["reference"])
+            self.assertEqual(runner.evaluate(report), report["summary"])
+            self.assertEqual(report["summary"]["failures"], [])
+        pairs = self.report("paired")
+        self.assertEqual(pairs["revision"], revision)
+        self.assertEqual(pairs["candidate"], "m8")
+        self.assertEqual(compare_inspector.audit(pairs), pairs["summary"])
+        repeat = self.report("command-repeat")
+        self.assertEqual(repeat["revision"], revision)
+        self.assertEqual(repeat_commands.evaluate(repeat), repeat["summary"])
+        for case in repeat["summary"].values():
+            self.assertEqual(case["m8"]["passes"], 15)
+        hashes = pairs["executables_sha256"]
+        hashes["m8"]["commands"] = hashes["m7"]["commands"]
+        with self.assertRaisesRegex(ValueError, "distinct builds"):
+            compare_inspector.audit(pairs)
+
+    def test_recorded_input(self):
+        report = self.report()
+        self.assertEqual(devices.audit(report), report["summary"])
+        report["runs"][3]["point"] = report["runs"][3]["point"][1:]
+        with self.assertRaisesRegex(ValueError, "trace mismatch"):
+            devices.audit(report)
+
+    def test_reject_reordered_stroke_with_consistent_digests(self):
+        report = self.report()
+        trace = report["traces"]["comma"]
+        trace[32], trace[33] = trace[33], trace[32]
+        for run in report["runs"]:
+            run["comma"] = devices.digest(trace)
+        with self.assertRaisesRegex(ValueError, "pen order"):
+            devices.audit(report)
 
 
 class PropertyChecks(unittest.TestCase):

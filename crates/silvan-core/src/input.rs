@@ -10,6 +10,7 @@ use std::collections::HashMap;
 #[cfg(feature = "accessibility")]
 mod accessibility;
 mod commands;
+mod device;
 mod transfer;
 pub use transfer::EditorTransfer;
 mod explorer;
@@ -104,6 +105,7 @@ pub struct InputView<'a> {
     mouse_position: Option<[f32; 2]>,
     modifiers: Modifiers,
     buttons: [bool; 3],
+    devices: crate::devices::State,
     auxiliary: Option<(NodeId, [f32; 2])>,
     capture: Option<Capture>,
     scrollbar_drag: Option<(Pointer, NodeId, usize, f32)>,
@@ -151,6 +153,7 @@ impl<'a> InputView<'a> {
             mouse_position: None,
             modifiers: Modifiers::default(),
             buttons: [false; 3],
+            devices: Default::default(),
             auxiliary: None,
             capture: None,
             scrollbar_drag: None,
@@ -209,6 +212,7 @@ impl<'a> InputView<'a> {
             .map(|c| c.target)
             .or_else(|| self.auxiliary.map(|(id, _)| id))
             .or_else(|| self.scrollbar_drag.map(|(_, id, _, _)| id))
+            .or_else(|| self.document.device.as_ref().map(|session| session.target))
     }
     pub fn modal(&self) -> Option<NodeId> {
         self.dialogs.last().map(|p| p.0)
@@ -420,6 +424,7 @@ impl<'a> InputView<'a> {
         if target == self.focused() {
             return;
         }
+        self.document.cancel_device();
         self.router.cancel();
         if let Some(panel) = self.active_popup()
             && self.focused().is_some_and(|id| self.inside(panel, id))
@@ -1407,6 +1412,7 @@ impl<'a> InputView<'a> {
                 }
             }
             InputEvent::WindowBlur => {
+                self.devices.blurred = true;
                 self.router.cancel();
                 self.dismiss_popup();
                 if self.focused().is_some() {
@@ -1418,6 +1424,7 @@ impl<'a> InputView<'a> {
                 self.state.hovered = None;
             }
             InputEvent::WindowFocus => {
+                self.devices.blurred = false;
                 if let Some(id) = self.restore_focus.take() {
                     self.focus(Some(id));
                 } else {
