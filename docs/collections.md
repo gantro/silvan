@@ -157,6 +157,32 @@ application keys and state with fresh DOM identities.
 The [part inspector](../examples/README.md#part-inspector) uses this
 controller for canvas picking, keyboard activation and accessible selection.
 
+## Virtual assembly explorer
+
+Use `Explorer::new(items)?` with the same unique `TreeItem` keys as the small tree. Mount `explorer("Assembly", &parts)` in a parent with a definite height. The controller works without optional features. The view requires `macros`. Use one controller per document view. The [assembly example](../examples/assembly/main.rs) includes background search, a delayed child provider and application approval of proposed moves.
+
+The scrollport uses 24 px rows and three rows of overscan on each side. Only the current window has DOM identities. Reacquire a handle with `view.explorer_row(root, key)` after scrolling. Overlapping rows keep their IDs. Eviction retires the old handlers and editor. The controller retains the draft text, cursor, selection, range anchor, icon and visibility by key. Rename swaps the button for a native text input. The editor’s undo history and IME preedit belong to that mount.
+
+| Operation | Controls |
+| --- | --- |
+| Enter or leave the explorer | Tab or Shift+Tab |
+| Move the cursor without changing selection | Up, Down, Home, End, Page Up or Page Down |
+| Open or enter a branch, close it or return to its parent | Right and Left, or click the disclosure sign |
+| Select or toggle a part | Enter, Space or click. Hold Ctrl (Command on macOS) to toggle |
+| Extend or add a range | Shift with a navigation key or click. Add Ctrl or Command to preserve the existing set |
+| Rename | F2, then Enter to save a nonblank name or Escape to discard |
+| Toggle model visibility | V or click the square. Hidden objects keep their rows |
+| Request a move | Drag onto a destination row or use Ctrl/Command+X, navigate and Ctrl/Command+V |
+| Request sibling reorder | Alt+Up or Alt+Down |
+
+`selected()` returns model preorder, including hidden selections. Shift uses the projected order. A missing or hidden anchor falls back to the previous cursor. `row_index(key)` and `key_at(index)` translate between application keys and visible indices. `reveal(key)` scrolls and opens ancestors without taking focus. `view.focus_explorer(root, key)?` also materializes the row and transfers focus. If the focused row scrolls away the scrollport holds focus until its cursor is visible again. AccessKit reports depth, selection, expansion and logical sibling position even when the parent is outside the mounted window.
+
+### Loading, filtering and moving
+
+- Mark a childless record with `set_unloaded(key)`. On expansion, drain `take_load()` on the UI thread. Send each ticket to a worker and return it with `Result<Vec<TreeItem>, String>`. Call `complete_load(ticket, result)?` on the UI thread. A failure leaves a retryable branch. Duplicate keys reject the update before publication. A reply for another controller, collapsed path, replaced forest or closed view returns `Ok(false)`. Unmount cancels requests. Use `close()` if the application closes its document before unmounting.
+- For large forests send `parts.search(query)` to a worker, call `run()` there and return the result to `apply_filter` on the UI thread. The newest request wins. The filter includes case-insensitive substring matches and their ancestors. Clearing it restores the unfiltered disclosure state. Use synchronous `set_filter` for small models. Reissue an in-flight query after replacing or editing its source data.
+- Drain `take_move()` and call `apply_move(request, allow)` with an application policy. Destination indices count siblings after removal. `None` denotes the forest root. Invalid indices, unknown keys, cycles, unavailable destinations, stale requests and policy rejection leave the forest intact. To replace the entire order, call `replace(items)?`. After controller edits outside event callbacks, refresh the owning input view.
+
 ## Fixed-height lists
 
 `virtual_list` returns a scrolling view and its controller. Bind a separate controller to each mounted list. The controller follows normal wheel, touch, focus-reveal and resize updates. Scrolling preserves IDs in overlapping rows. Leaving the mounted range releases a row's handlers, effects and local editor state. Keep persistent row data in the application model. Rows are keyed by index and each row must occupy the declared height, including spacing.

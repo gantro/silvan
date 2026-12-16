@@ -29,6 +29,14 @@ cargo run --locked --release -p silvan --features headless --example dashboard -
 
 [Dashboard](dashboard/main.rs) · [Input and data](dashboard/model.rs) · [Chart and markers](dashboard/chart.rs) · [WGPU passes](dashboard/surfaces.rs) · [Shaders](dashboard/wind.wgsl) · [Canvas API](../docs/canvas.md)
 
+## Assembly explorer
+
+Run `cargo run --locked --release -p silvan --example assembly` to browse 100,000 loaded parts in 1,000 groups. Expand **Supplier library** to request a delayed child. Type `Part 999-99` in the filter to find the last part and its parent.
+
+Tab into the tree. Right opens a group, arrows move the cursor and Shift extends selection. Press F2 to rename a part, then Enter to commit or Escape to cancel. Press V to toggle visibility. Drag a part onto another row or use Ctrl+X and Ctrl+V (Command on macOS) to request a move. The example protects the supplier branch. See [the controller and keyboard guide](../docs/collections.md#virtual-assembly-explorer).
+
+Add `-- --smoke` to check stale worker replies, materialize the final part, select it by keyboard and close automatically. The [example source](assembly/main.rs) uses only the public facade.
+
 ## Part inspector
 
 ```sh

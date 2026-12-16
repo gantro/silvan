@@ -90,6 +90,9 @@ impl InputView<'_> {
         if self.popup.is_none() && self.popup_key(target, key, m.shift)? {
             return Ok(());
         }
+        if self.explorer_key(target, key, m, repeat) {
+            return Ok(());
+        }
         if !m.shortcut
             && !m.alt
             && !m.shift

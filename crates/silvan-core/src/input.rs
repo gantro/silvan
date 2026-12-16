@@ -9,6 +9,7 @@ use silvan_text::editor::{Edit, Editor};
 use std::collections::HashMap;
 #[cfg(feature = "accessibility")]
 mod accessibility;
+mod explorer;
 mod keyboard;
 mod paint;
 mod pointer;
@@ -65,6 +66,7 @@ struct Capture {
     target: NodeId,
     option: Option<NodeId>,
     initial_range: Option<f64>,
+    explorer_cursor: Option<u64>,
     origin: [f32; 2],
     last: [f32; 2],
     panning: bool,
@@ -112,6 +114,7 @@ pub struct InputView<'a> {
     focus_value: Option<String>,
     restore_focus: Option<NodeId>,
     focused_tree: Option<NodeId>,
+    focused_explorer: Option<NodeId>,
     clipboard: Option<ClipboardWrite>,
     #[cfg(feature = "accessibility")]
     semantics: accessibility::SemanticIds,
@@ -156,6 +159,7 @@ impl<'a> InputView<'a> {
             focus_value: None,
             restore_focus: None,
             focused_tree: None,
+            focused_explorer: None,
             clipboard: None,
             #[cfg(feature = "accessibility")]
             semantics: Default::default(),
@@ -427,6 +431,14 @@ impl<'a> InputView<'a> {
         }
         self.space_down = None;
         self.popup = None;
+        self.focused_explorer = target.and_then(|id| {
+            if self.document.explorers.contains_key(&id) {
+                return Some(id);
+            }
+            let (root, key) = self.explorer_item(id)?;
+            self.document.explorers[&root].set_cursor(key);
+            Some(root)
+        });
         self.focused_tree = target.and_then(|id| {
             if self.document.trees.contains_key(&id) {
                 return Some(id);
@@ -452,7 +464,9 @@ impl<'a> InputView<'a> {
             self.focus(self.modal());
             return;
         }
-        let current = tabs.iter().position(|&id| Some(id) == self.focused());
+        let current = tabs
+            .iter()
+            .position(|&id| Some(id) == self.focused_explorer.or(self.focused()));
         let next = if backwards {
             current.map_or(n - 1, |i| (i + n - 1) % n)
         } else {
@@ -524,6 +538,7 @@ impl<'a> InputView<'a> {
                 && self.popup.is_none()
                 && old_modal == self.modal()
                 && self.lists.is_empty()
+                && !self.document.explorers.values().any(|m| m.pending())
                 && self.document.tables.is_empty()
                 && !self
                     .document
@@ -588,6 +603,7 @@ impl<'a> InputView<'a> {
                 true
             });
             rows_changed |= self.refresh_tables();
+            rows_changed |= self.refresh_explorers();
             rows_changed |= self.reveal_tree_items();
             if rows_changed {
                 continue;
@@ -611,6 +627,7 @@ impl<'a> InputView<'a> {
                 self.focus(restore);
             }
             self.recover_tree_focus();
+            self.recover_explorer_focus();
             if self.focused().is_some_and(|id| !self.focusable(id)) {
                 self.focus(None);
             }
@@ -881,6 +898,9 @@ impl<'a> InputView<'a> {
             return;
         }
         self.document.set_attr(id, "value", Some(value.clone()));
+        if let Some((root, key)) = self.explorer_item(id) {
+            self.document.explorers[&root].set_draft(key, value.clone());
+        }
         self.notify_value(id, value, change);
     }
     fn notify_value(&mut self, id: NodeId, value: String, change: bool) {
@@ -917,13 +937,22 @@ impl<'a> InputView<'a> {
         }
     }
     fn activate(&mut self, id: NodeId) -> Result<(), String> {
-        self.activate_from(id, id)
+        self.activate_from(id, id, None, None)
     }
-    fn activate_from(&mut self, id: NodeId, source: NodeId) -> Result<(), String> {
+    fn activate_from(
+        &mut self,
+        id: NodeId,
+        source: NodeId,
+        point: Option<[f32; 2]>,
+        prior_cursor: Option<u64>,
+    ) -> Result<(), String> {
         if !self.eligible(id) || !self.document.dispatch(source, "click", EventData::None) {
             return Ok(());
         }
         if !self.inside(id, source) && !self.document.dispatch(id, "click", EventData::None) {
+            return Ok(());
+        }
+        if self.activate_explorer(id, point, prior_cursor) {
             return Ok(());
         }
         if let Some((root, key)) = self.tree_item(id) {

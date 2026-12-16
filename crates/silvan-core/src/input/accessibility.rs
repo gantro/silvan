@@ -225,13 +225,19 @@ impl InputView<'_> {
         let kind = self.widget(id);
         let validation = self.document.validation.get(&id);
         let tree_item = self.tree_item(id);
+        let explorer = self.explorer_item(id);
         if let Some((root, key)) = tree_item
             && !self.document.trees[&root].is_visible(key)
         {
             return vec![];
         }
         let role = match kind {
-            _ if self.document.trees.contains_key(&id) => Role::Tree,
+            _ if self.document.trees.contains_key(&id)
+                || self.document.explorers.contains_key(&id) =>
+            {
+                Role::Tree
+            }
+            Widget::Button if explorer.is_some() => Role::TreeItem,
             _ if tree_item.is_some() => Role::TreeItem,
             Widget::Text if let Some(field) = validation => {
                 if field.numeric().is_some() {
@@ -272,6 +278,32 @@ impl InputView<'_> {
             },
         };
         let mut n = Node::new(role);
+        if let Some((root, key)) = explorer {
+            let model = &self.document.explorers[&root];
+            let Some(row) = model.row(key) else {
+                return vec![];
+            };
+            n.set_level(row.level - 1);
+            n.set_position_in_set(row.position);
+            n.set_size_of_set(row.siblings);
+            n.set_selected(model.is_selected(key));
+            if role == Role::TreeItem {
+                if row.branch {
+                    n.set_expanded(row.expanded);
+                    n.add_action(if row.expanded {
+                        Action::Collapse
+                    } else {
+                        Action::Expand
+                    });
+                }
+                let status = match row.children {
+                    crate::ChildState::Loading(_) => "Loading".to_string(),
+                    crate::ChildState::Failed(e) => format!("Failed: {e}"),
+                    _ => if row.hidden { "Hidden" } else { "Visible" }.into(),
+                };
+                n.set_description(status);
+            }
+        }
         // AccessKit uses zero-based levels for both tree items and headings.
         if let Some((root, key)) = tree_item {
             let tree = &self.document.trees[&root];
@@ -623,6 +655,27 @@ impl InputView<'_> {
                     n.add_action(Action::Click);
                 }
             }
+            Widget::Other if self.document.explorers.contains_key(&id) => {
+                n.set_multiselectable();
+                let mut rows = vec![];
+                self.document_children(id, &mut rows);
+                let mut indices: HashMap<u64, usize> = HashMap::new();
+                for row in rows {
+                    let Some((_, k)) = self.explorer_item(row) else {
+                        continue;
+                    };
+                    let Some(&aid) = self.access_nodes(row, scale, out, labels).first() else {
+                        continue;
+                    };
+                    let parent = self.document.explorers[&id].row(k).and_then(|r| r.parent);
+                    if let Some(index) = parent.and_then(|p| indices.get(&p)) {
+                        out[*index].1.push_child(aid);
+                    } else {
+                        children.push(aid);
+                    }
+                    indices.insert(k, out.len() - 1);
+                }
+            }
             Widget::Other if role == Role::Tree => {
                 // Layout uses flat keyed rows, while assistive navigation
                 // follows the nested outline. Positions are zero-based in AccessKit.
@@ -727,6 +780,15 @@ impl InputView<'_> {
             return Ok(false);
         }
         match (request.action, &request.data) {
+            (Action::Expand | Action::Collapse, _)
+                if let Some((root, key)) = self.explorer_item(id) =>
+            {
+                if !self.document.explorers[&root]
+                    .set_expanded(key, request.action == Action::Expand)
+                {
+                    return Ok(false);
+                }
+            }
             (Action::Expand | Action::Collapse, _)
                 if let Some((root, key)) = self.tree_item(id) =>
             {

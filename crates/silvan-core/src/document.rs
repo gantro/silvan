@@ -83,6 +83,23 @@ impl Binding {
                     });
                 }
             }
+            // Explorer rows are flat, infallible facade templates. Retire
+            // departures first so a jump never mounts two windows at once.
+            if doc
+                .node(fragment)
+                .and_then(Node::parent)
+                .is_some_and(|p| doc.explorers.contains_key(&p))
+            {
+                mounted.retain(|key, id| {
+                    if wanted.contains_key(key) {
+                        return true;
+                    }
+                    if doc.node(*id).is_some() {
+                        doc.remove_subtree(*id);
+                    }
+                    false
+                });
+            }
             // A new child's own template can fail. Stage its root detached so
             // the old order, effects and live controls survive a nested rejection.
             let mut order = Vec::with_capacity(keys.len());
@@ -134,6 +151,7 @@ pub struct View {
     custom: Option<Rc<dyn crate::CustomElement>>,
     table: Option<crate::VirtualTable>,
     tree: Option<crate::Tree>,
+    explorer: Option<crate::Explorer>,
     validation: Option<crate::ValidatedInput>,
 }
 
@@ -151,6 +169,7 @@ impl View {
             custom: None,
             table: None,
             tree: None,
+            explorer: None,
             validation: None,
         }
     }
@@ -165,6 +184,7 @@ impl View {
             || self.validation.is_some()
             || self.table.is_some()
             || self.tree.is_some()
+            || self.explorer.is_some()
             || template.nodes.len() != 1
             || !matches!(template.nodes[0].kind, TemplateKind::Element(i)
                 if !matches!(template.strings[i], "input" | "select" | "textarea" | "option" | "img" | "canvas"))
@@ -187,6 +207,11 @@ impl View {
         self.tree = Some(tree);
         self
     }
+    #[doc(hidden)]
+    pub fn with_explorer(mut self, explorer: crate::Explorer) -> Self {
+        self.explorer = Some(explorer);
+        self
+    }
     pub fn template(&self) -> &'static DomTemplate {
         self.template
     }
@@ -203,6 +228,7 @@ impl View {
             || self.custom.is_some()
             || self.table.is_some()
             || self.tree.is_some()
+            || self.explorer.is_some()
             || template.nodes.len() != 1
             || !matches!(template.nodes[0].kind, TemplateKind::Element(i) if template.strings[i] == "input")
         {
@@ -304,6 +330,7 @@ pub struct Document {
     pub(crate) gesture: Option<crate::events::Gesture>,
     pub(crate) custom: HashMap<NodeId, Rc<dyn crate::CustomElement>>,
     pub(crate) trees: HashMap<NodeId, crate::Tree>,
+    pub(crate) explorers: HashMap<NodeId, crate::explorer::Mount>,
     pub(crate) tables: HashMap<NodeId, crate::VirtualTable>,
     pub(crate) validation: HashMap<NodeId, crate::ValidatedInput>,
     pending: Rc<Queue>,
@@ -350,6 +377,7 @@ impl Default for Document {
             custom: HashMap::new(),
             tables: HashMap::new(),
             trees: HashMap::new(),
+            explorers: HashMap::new(),
             validation: HashMap::new(),
             pending: Rc::default(),
             conflicts: VecDeque::new(),
@@ -488,6 +516,12 @@ impl Document {
         }
         if let Some(tree) = view.tree {
             mount.doc.trees.insert(root, tree);
+        }
+        if let Some(model) = view.explorer {
+            mount
+                .doc
+                .explorers
+                .insert(root, crate::explorer::Mount(model));
         }
         if let Some(table) = view.table {
             mount.doc.tables.insert(root, table);
@@ -920,6 +954,7 @@ impl Document {
             self.custom.remove(&id);
             self.tables.remove(&id);
             self.trees.remove(&id);
+            self.explorers.remove(&id);
             self.validation.remove(&id);
             self.selections.remove(&id);
             self.pending_radios.remove(&id);

@@ -129,6 +129,11 @@ path = "../../examples/drafting/export.rs"
 required-features = ["canvas", "headless"]
 
 [[example]]
+name = "assembly"
+path = "../../examples/assembly/main.rs"
+required-features = ["desktop", "macros", "raster-text"]
+
+[[example]]
 name = "viewport"
 path = "../../examples/viewport/main.rs"
 required-features = ["canvas", "desktop", "macros"]

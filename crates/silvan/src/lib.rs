@@ -106,6 +106,13 @@ pub use silvan_core::{Tree, TreeItem, TreeSnapshot};
 #[cfg(feature = "macros")]
 pub use tree::tree;
 #[cfg(feature = "macros")]
+mod explorer;
+#[cfg(feature = "macros")]
+pub use explorer::explorer;
+pub use silvan_core::{
+    ChildState, Explorer, ExplorerLoad, ExplorerMatches, ExplorerMove, ExplorerRow, ExplorerSearch,
+};
+#[cfg(feature = "macros")]
 mod virtual_table;
 pub use silvan_core::{RowWindow, VirtualList};
 #[cfg(feature = "macros")]

@@ -347,6 +347,7 @@ impl InputView<'_> {
                         target: select,
                         option: Some(opt),
                         initial_range: None,
+                        explorer_cursor: None,
                         origin: p,
                         last: p,
                         panning: false,
@@ -367,10 +368,16 @@ impl InputView<'_> {
                 if !claimed {
                     self.custom_pointer(id, pointer, phase, p);
                 }
+                // Focus follows the press, while Shift selection on release
+                // needs the old cursor if there is no surviving anchor.
+                let explorer_cursor = self
+                    .explorer_item(id)
+                    .and_then(|(root, _)| self.document.explorers[&root].cursor());
                 self.focus(Some(id));
                 self.capture = Some(Capture {
                     pointer,
                     target: id,
+                    explorer_cursor,
                     option: None,
                     initial_range: (self.widget(id) == Widget::Range).then(|| self.range(id).3),
                     origin: p,
@@ -455,7 +462,17 @@ impl InputView<'_> {
                     {
                         self.select(c.target, opt);
                     } else if hit == Some(c.target) {
-                        self.activate_from(c.target, actual.unwrap_or(c.target))?;
+                        self.activate_from(
+                            c.target,
+                            actual.unwrap_or(c.target),
+                            Some(p),
+                            c.explorer_cursor,
+                        )?;
+                    } else if pointer == Pointer::Mouse
+                        && let Some(to) = hit
+                        && (p[0] - c.origin[0]).hypot(p[1] - c.origin[1]) >= 6.
+                    {
+                        self.explorer_drop(c.target, to);
                     }
                     if let Some(initial) = c.initial_range
                         && self.range(c.target).3 != initial

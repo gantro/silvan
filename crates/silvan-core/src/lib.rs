@@ -11,8 +11,12 @@ pub mod canvas;
 mod cascade;
 mod custom;
 pub use custom::{CustomElement, MeasureConstraints, MeasureSpace};
+mod explorer;
 mod table;
 mod tree;
+pub use explorer::{
+    ChildState, Explorer, ExplorerLoad, ExplorerMatches, ExplorerMove, ExplorerRow, ExplorerSearch,
+};
 pub use tree::{Tree, TreeItem, TreeSnapshot};
 mod validation;
 pub use table::{SortDirection, TablePosition, TableViewport, VirtualTable};

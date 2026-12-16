@@ -8,6 +8,8 @@ use std::{cell::RefCell, rc::Rc};
 mod contracts;
 #[path = "input/controls.rs"]
 mod controls;
+#[path = "input/explorer.rs"]
+mod explorer;
 #[path = "input/history.rs"]
 mod history;
 #[path = "input/long_notes.rs"]

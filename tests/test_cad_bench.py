@@ -11,6 +11,7 @@ from cad import BUDGETS
 from collect import parse
 from validate import evaluate, exceeds, percentiles
 import update
+import assembly
 
 RESULTS = ROOT / "benchmarks/results/v0.6.0/9c0c4f1/windows-dx12"
 
@@ -169,6 +170,54 @@ class BoundedUpdates(unittest.TestCase):
         self.run["replay"]["comparisons"] -= 1
         with self.assertRaisesRegex(ValueError, "incomplete"):
             update.evaluate(self.raw)
+
+
+class AssemblyChecks(unittest.TestCase):
+    def setUp(self):
+        evidence = RESULTS.parents[1] / "m2/windows-dx12/assembly.json"
+        self.raw = json.loads(evidence.read_text(encoding="utf-8"))
+        self.first = self.raw["runs"][0]
+
+    def test_recompute_reference(self):
+        self.assertTrue(self.raw["reference"])
+        self.assertEqual(assembly.evaluate(self.raw), self.raw["summary"])
+
+    def test_missing_accessibility_or_filter(self):
+        for key in ("pan_access.100000", "expand_access.10000", "tenth.100000"):
+            with self.subTest(key=key):
+                times = self.first["series"].pop(key)
+                with self.assertRaisesRegex(ValueError, "missing case"):
+                    assembly.evaluate(self.raw)
+                self.first["series"][key] = times
+
+    def test_working_set(self):
+        for counts in [[39, 100], [37, 513], [30, 34]]:
+            self.first["peak"]["100000_access"] = counts
+            with self.assertRaisesRegex(ValueError, "peak"):
+                assembly.evaluate(self.raw)
+
+    def test_missed_tail_and_slice(self):
+        for run in self.raw["runs"][:2]:
+            run["series"]["pan.10000"][-3:] = [9_000_000]*3
+        self.first["series"]["search_ui.100000"][0] = 8_000_001
+        failures = assembly.evaluate(self.raw)["failures"]
+        self.assertIn("pan.10000 p99 exceeds 8 ms", failures)
+        self.assertIn("search_ui.100000 max exceeds 8 ms", failures)
+
+    def test_missing_cold_trial(self):
+        self.raw["cold_100k"].pop()
+        with self.assertRaisesRegex(ValueError, "missing trials"):
+            assembly.evaluate(self.raw)
+
+    def test_unusable_sample(self):
+        self.first["series"]["jump.10000"][0] = math.nan
+        with self.assertRaisesRegex(ValueError, "invalid sample"):
+            assembly.evaluate(self.raw)
+
+    def test_reference_hardware(self):
+        self.raw["machine"]["cpu"] = "unqualified"
+        with self.assertRaisesRegex(ValueError, "wrong reference"):
+            assembly.evaluate(self.raw)
 
 
 if __name__ == "__main__":

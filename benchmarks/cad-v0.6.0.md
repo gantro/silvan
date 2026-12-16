@@ -1,6 +1,6 @@
 # Silvan 0.6.0 CAD benchmark specification
 
-**Measured baseline and acceptance tests for the [development plan](../docs/roadmap-v0.6.0.md).** The initial assessment and the [M0 replay](#m0-baseline-replay) are separate measurements of 0.5.0. [B1 passed on the M1 build](#m1-verification). B2–B9 still require qualification on the release candidate. The existing [release budgets](budgets.json) remain in force.
+**Measured baseline and acceptance tests for the [development plan](../docs/roadmap-v0.6.0.md).** The initial assessment and the [M0 replay](#m0-baseline-replay) are separate measurements of 0.5.0. [B1 passed on the M1 build](#m1-verification). [B2 and B3 passed on M2](#m2-verification). B4–B9 still require qualification on the release candidate. The existing [release budgets](budgets.json) remain in force.
 
 ## Observed on 0.5.0
 
@@ -208,6 +208,87 @@ Time expansion and collapse separately. For scrolling, open enough groups for co
 
 Repeat selection, disclosure and scroll with accessibility updates enabled. Verify keys, range anchors, selected count, focus, scroll offsets and announced positions against a simple reference model. Record cold mount and model construction separately. At 100k the median time from an already constructed forest to a usable first list must be ≤ 250 ms. Lazy worker I/O has its own clock.
 
+### M2 verification
+
+**B2 and B3 passed on 15 December 2026.** The [raw data and per-run percentiles](results/v0.6.0/m2/windows-dx12/assembly.json) cover build `413fd55c2c8a+df71170f8656fbf3`. Windows 11 build 26300, Ryzen 5 5600X, RTX 4060 DX12 driver 32.0.16.1088, Rust 1.100.1, release, default features plus `devtools` and `headless`, Inter at 1×. The host retained its OS and driver caches. All five independent processes met every applicable limit. No timing threshold changed.
+
+Run the [explorer benchmark](assembly.py) from the workspace root with cached dependencies. Run the frozen client separately to compare like-for-like behavior on the original widget.
+
+```sh
+python benchmarks/assembly.py --reference --backend dx12 --output target/assembly.json
+python benchmarks/assembly.py --validate benchmarks/results/v0.6.0/m2/windows-dx12/assembly.json
+python benchmarks/cad.py --paired --reference --backend dx12 --output target/cad.json
+```
+
+The [adapter](../tools/cad/assembly.rs) adds a case to a temporary copy of the [frozen client](../tools/cad/probe.rs). It replaces `Tree::new` and `tree` with `Explorer::new` and `explorer`, reacquires temporary row IDs by key and checks the mounted window. The 0–10k inputs keep Working, Base, Cap, groups 10–109 and leaves starting at 1000. At 100k the last ten of 1,000 group keys use 110990–110999 to avoid collisions with the unchanged part keys. The larger case has 100 children per group. The original tree remains a separate compatibility control.
+
+Each process performed 32 warmups followed by 256 measured actions per size, operation and accessibility mode. The tables show medians of nearest-rank run percentiles in ms. All 51,200 measured actions were checked outside the timers. CPU intervals end at display-list construction. The accessibility variant includes checking for changes and generating the AccessKit update when needed. The DX12 adapter is identified outside the timed loop. GPU execution, presentation and native screen-reader latency are outside B2 and B3.
+
+#### B2 results
+
+| Hidden leaves | p95 | p99 | AccessKit p95 | AccessKit p99 | p95 / p99 limits |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 0.0023 | 0.0024 | 0.0023 | 0.0024 | 2 / 4 |
+| 1,000 | 0.0032 | 0.0046 | 0.0049 | 0.0052 | 2 / 4 |
+| 10,000 | 0.0032 | 0.0049 | 0.0032 | 0.0032 | 4 / 8 |
+| 100,000 | 0.0032 | 0.0032 | 0.0032 | 0.0033 | 5 / 10 |
+
+The 1,200 × 720 view included the 400 px explorer and 800 px drawing with the same 10,000 rectangles. Each step moved one pixel and reversed at 100 px. The accessibility run held the pointer at (120, 54) and published the initial semantic tree. All 11,520 steps including warmups changed the instance transform, placed the expected cell under its probe point and kept the same 33 row IDs at offset zero. There were no layout projection visits.
+
+#### B3 results
+
+| Action | 10k p95 | 10k AccessKit | 100k p95 | 100k AccessKit | Limits 10k / 100k |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Select Base or Cap | 0.3041 | 0.3484 | 0.2979 | 0.4185 | 8 / 10 |
+| Expand 100 children | 1.6171 | 1.5961 | 1.5798 | 1.6155 | 16 / 20 |
+| Collapse 100 children | 1.5202 | 1.5615 | 1.5388 | 1.6602 | 16 / 20 |
+| Scroll one row, including reversals | 0.8279 | 0.8898 | 0.8569 | 0.9572 | 4 / 5 |
+| Fractional scroll in the same range | 0.1841 | 0.2604 | 0.1830 | 0.2461 | 4 / 5 |
+| Jump between first and last | 2.2339 | 2.1392 | 2.0519 | 2.1461 | 4 / 5 |
+| Reveal distant key and focus | 2.2050 | — | 2.9376 | — | 12 / 20 |
+| Filter to one match | 0.2819 | — | 1.1355 | — | 50 / 100 |
+| Filter to 10% of leaves | 2.4248 | — | 5.7070 | — | 50 / 100 |
+| Filter to no matches | 0.3673 | — | 2.5081 | — | 50 / 100 |
+
+A dash means the protocol did not request a separate accessibility timing for that action. The replay opened eight groups for scrolling. It compared mounted keys with an independent preorder, checked every mounted row’s bounds and scroll offset, and verified the cursor, anchor, selection, expansion and announced logical positions. Fractional moves between 2.5 and 9.5 px preserved all row handles. At both sizes the peak was **37 rows and 41 DOM nodes** including the root, keyed fragment and two spacers. Departing rows retire before replacements mount. The rename editor replaces one row. The limits are 38 rows and 512 nodes.
+
+The search clock starts when the accepted query is passed to the controller. There is no debounce. It includes dispatch, worker execution, result delivery, application and the first correct list. The worker alternated the last part’s full name, `0-` and `Absent`. Search dispatch and result application took at most 3.5088 ms at 10k and 0.2320 ms at 100k. From worker return through display-list construction the longest intervals were 6.8655 and 3.5535 ms. Both stayed under the 8 ms UI slice ceiling. The driver waits for each result between slices. The [desktop example](../examples/assembly/main.rs) delivers results through a window message.
+
+| Loaded leaves | Model construction median | First list median | Forest payload bytes | Lowercase search bytes |
+| --- | ---: | ---: | ---: | ---: |
+| 10,000 | 2.1364 ms | 1.7627 ms | 2,185,598 | 98,804 |
+| 100,000 | 23.7015 ms | 1.8291 ms | 17,727,086 | 1,087,904 |
+
+The table covers first use in the five workload processes. In ten additional fresh 100k processes, construction took **24.0441 ms median**, 24.8564 ms maximum. The already built forest reached its first usable list in **2.4064 ms median**, 2.6793 ms maximum, against 250 ms. Font and application setup sit between these two clocks. Storage estimates use record and map capacities plus owned label and lowercase buffers. They exclude allocator overhead, the projection, application state and transient worker snapshots. The delayed provider’s 350 ms simulated I/O is exercised separately in the desktop smoke test.
+
+#### Compatibility and regression checks
+
+The [B1 replay](results/v0.6.0/m2/windows-dx12/update.json) passed 50,000 steps and 8,500 checkpoints. Doubling the observers took at most 2.0003× the dependency work. With the original tree and a focused editor, pan and selection took 0.0317 and 24.6713 ms p95.
+
+The original widget mounts every part. Five alternating pairs of the frozen client passed the correctness checks. The timing check returned a failure for three of ten limits. Results below are median p95 in ms. Compare the [0.5.0 report](results/v0.6.0/m2/windows-dx12/cad.baseline.json) and [raw samples](results/v0.6.0/m2/windows-dx12/cad.baseline.samples.json) with the [M2 report](results/v0.6.0/m2/windows-dx12/cad.json) and [raw samples](results/v0.6.0/m2/windows-dx12/cad.samples.json).
+
+| Frozen client | 0.5.0 | M2 | Decision |
+| --- | ---: | ---: | --- |
+| Pan beside 10k leaves | 42.6610 | 0.0082 | Passed 4 ms |
+| Select at 10k | 101.8003 | 19.6258 | Missed 8 ms. Use the explorer for large trees |
+| Toggle at 10k | 1,146.6712 | 228.2916 | Missed 16 ms. Use the explorer for large trees |
+| Flush at 10k | 60.7470 | 2.2553 | Diagnostic only |
+| Pick at 3 px among 10k circles | 3.7071 | 3.7123 | Missed 0.5 ms. Keep open for M3 |
+
+The [DX12 release suite](results/v0.6.0/m2/windows-dx12/release.json) passed with 199 metrics and 12 editor samples. The 100k list peaked at 52 nodes and 566,737 retained heap bytes. Canvas draws stayed at 32 and idle submissions at zero. Static first paint took 663.9695 ms and the gallery binary occupied 13,442,048 bytes. The [legacy replay](results/v0.6.0/m2/windows-dx12/legacy.json) passed five CPU and five two-window trials covering 250 native presentations. The full release qualification, including clean and incremental build timings, remains scheduled for M10.
+
+#### Short operations with and without counters
+
+In the frozen run, flushing a selection with zero hidden leaves rose from 14.4 to 17.7 µs p95. Exact square and circle picks rose from 1.6 to 1.8 µs and 1.5 to 2.2 µs. All three exceeded the 5% investigation threshold. To check the impact of profiling, run `python tools/cad/controls.py --output target/controls.json`. The [diagnostic](../tools/cad/controls.py) extends a temporary copy of those cases to 32 warmups and 256 checked samples, with five pairs per feature configuration. It preserves the selection and picking clocks. An [initial run](results/v0.6.0/m2/windows-dx12/controls.json) overlapped other checks. The [isolated repeat](results/v0.6.0/m2/windows-dx12/controls.quiet.json) after all builds and tests finished gave these median p95 values in µs.
+
+| Operation | 0.5.0 with counters | M2 with counters | 0.5.0 without | M2 without |
+| --- | ---: | ---: | ---: | ---: |
+| Select and flush, zero hidden leaves | 14.2 | 19.4 | 21.9 | 14.4 |
+| Exact square pick | 1.6 | 1.7 | 1.6 | 1.5 |
+| Exact circle pick | 1.5 | 1.6 | 1.6 | 1.6 |
+
+The profiled flush stage alone rose from 13.6 to 18.3 µs. The selection write went from 0.6 to 1.1 µs. The profiled build counts dependency work on each edge and records cleanup time. Without `devtools` none of the three combined intervals regressed in this series. The unprofiled baseline flush varied from 14.1 to 29.6 µs across runs, so the observed difference does not establish a speedup. The profiled exact picks differ by 0.1 µs with overlapping ranges. Keep the profiled costs visible for B9 and recheck exact picks alongside the M3 changes. These diagnostic results do not supersede any reference timing.
+
 ## B4. Geometry and precision
 
 Use the original circle grid and a 100k grid of 1,000 columns by 100 rows. Test 0, 3 and 6 logical px tolerance separately. Include center hits, near-edge hits and misses. Time the first index build separately from warm queries, and report peak index memory.
@@ -298,4 +379,4 @@ Any existing budget violation fails qualification. For an unaffected metric that
 | Milestone exit | Five paired reference runs where comparable, raw traces, timing distributions and a written decision on any missed target |
 | Final candidate | B1–B9, cold-start series, full endurance session, physical platform matrix and extracted source-kit walkthrough |
 
-The [M0 runner](#reproduce-or-audit) covers the original assessment and paired control runs. The [B1 runner](#m1-verification) covers bounded updates. Add the remaining workloads and limits with their owning milestones. Preserve the historical profile so that future results can still be compared with 0.5.0.
+The [M0 runner](#reproduce-or-audit) covers the original assessment and paired control runs. The [B1 runner](#m1-verification) covers bounded updates. The [explorer runner](#m2-verification) covers B2 and B3. Add the remaining workloads and limits with their owning milestones. Preserve the historical profile so that future results can still be compared with 0.5.0.

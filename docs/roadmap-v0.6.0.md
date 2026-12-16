@@ -1,10 +1,10 @@
 # Silvan 0.6.0 development plan
 
-**M1 complete · 15 December 2026 · Baseline 0.5.0 at `9c0c4f1` · [M1 measurements](../benchmarks/cad-v0.6.0.md#m1-verification)**
+**M2 complete · 15 December 2026 · Baseline 0.5.0 at `9c0c4f1` · [M2 measurements](../benchmarks/cad-v0.6.0.md#m2-verification)**
 
 A designer should be able to pan a drawing beside a large assembly tree, edit several parts in one operation, detach a second view, and recover from a failed save without losing work. The primary deliverable is a runnable **CAD workbench** built through Silvan’s public Rust API. Every milestone adds a testable part of that workflow.
 
-**Current decision.** M1 removed the full refresh from camera-only frames on the original 10,000-leaf assembly. The [focused-editor replay](../benchmarks/cad-v0.6.0.md#m1-verification) measured 0.0276 ms p95 for pan and 21.8519 ms p95 for selection. Selection still exceeds its 8 ms target. M2 should now bound the mounted rows while retaining the existing small-tree identity contract. The [initial assessment](../benchmarks/cad-v0.6.0.md#observed-on-050) and [M0 replay](../benchmarks/cad-v0.6.0.md#m0-baseline-replay) remain the historical controls.
+**Current decision.** Use the [virtual assembly explorer](collections.md#virtual-assembly-explorer) for large models. Keep `tree()` for outlines that require persistent row IDs. [B2 and B3 passed](../benchmarks/cad-v0.6.0.md#m2-verification) through 100,000 loaded leaves with a peak of 37 mounted rows. M3’s remaining 3 px picking cost is the next measured interaction bottleneck. The [M0 compatibility fixture](../benchmarks/cad-v0.6.0.md#m0-baseline-replay) and [M1 bounded update work](#m1-bounded-update-work) remain regression controls.
 
 ## What earns an A−
 
@@ -35,13 +35,13 @@ Keep Rust 1.95 and current default features. Keep core and compiler independent 
 
 ## Delivery sequence
 
-Estimates are **engineering weeks of effort**, including tests and documentation. They assume familiarity with the codebase, existing desktop infrastructure and access to test hardware. They exclude waiting for equipment and the optional pilot. The original estimate was 42–65 weeks. The remaining M2–M10 estimates sum to 37–57 engineering weeks. Re-estimate after M2. Calendar time depends on staffing and overlap.
+Estimates are **engineering weeks of effort**, including tests and documentation. They assume familiarity with the codebase, existing desktop infrastructure and access to test hardware. They exclude waiting for equipment and the optional pilot. The original estimate was 42–65 weeks. The remaining M3–M10 estimates sum to 32–49 engineering weeks. Re-estimate after M4. Calendar time depends on staffing and overlap.
 
 | Milestone | Depends on | Effort | Demonstrable result |
 | --- | --- | ---: | --- |
 | [M0](#m0-baseline-and-test-fixtures) | 0.5.0 | 2–3 | **Complete.** Reproducible baseline, frozen consumer and failing performance checks |
 | [M1](#m1-bounded-update-work) | M0 | 3–5 | **Complete.** Responsive canvas inside a multi-panel document |
-| [M2](#m2-assembly-tree) | M1 | 5–8 | Virtualized, accessible, multi-select assembly explorer |
+| [M2](#m2-assembly-tree) | M1 | 5–8 | **Complete.** Virtualized, accessible, multi-select assembly explorer |
 | [M3](#m3-picking-and-coordinate-precision) | M0 | 4–6 | Dense vector picking, area queries and large-coordinate demonstration |
 | [M4](#m4-live-gpu-viewports) | M0 | 4–6 | Independent GPU views created and retired during a session |
 | [M5](#m5-commands-and-menus) | M0 | 4–6 | Rebindable commands, nested menus, toolbars and searchable palette |
@@ -154,12 +154,38 @@ Track the repeated increases in the zero-hidden-leaf flush (+4.4 µs) and exact 
 
 **Owners** · Core collections and input, facade · **Artifact** · An explorer over 100,000 loaded leaves with a delayed child provider.
 
-- [ ] Separate the keyed forest, projected visible order and mounted row window. Reuse [list and table virtualization](collections.md#fixed-height-lists). Keep a key-to-row map, overscan and a stable scroll anchor. Avoid rebuilding the entire forest for a single disclosure.
-- [ ] Support independent cursor, selection set and range anchor, Ctrl/Command toggle, Shift range, keyboard reveal, filter with ancestors, reorder, rename, icons and visibility toggles. Expose drag-and-drop and keyboard reparent requests. Reject cycles, duplicate keys and invalid application moves atomically.
-- [ ] Model unloaded, loading, ready and failed children. Apply worker results on the UI thread by document, parent key and request generation. Ignore obsolete replies after collapse, replacement or close. Keep drafts and view state keyed outside recyclable nodes.
-- [ ] Expose depth, sibling position, set size, expansion, selection and focus to AccessKit. Materialize an offscreen target before focusing it. Test filtering and collapse with hidden selections, removed anchors, partially visible rows and active rename.
+- [x] Separate the keyed forest, projected visible order and mounted row window. Reuse [list and table virtualization](collections.md#fixed-height-lists). Keep a key-to-row map, overscan and a stable scroll anchor. Avoid rebuilding the entire forest for a single disclosure.
+- [x] Support independent cursor, selection set and range anchor, Ctrl/Command toggle, Shift range, keyboard reveal, filter with ancestors, reorder, rename, icons and visibility toggles. Expose drag-and-drop and keyboard reparent requests. Reject cycles, duplicate keys and invalid application moves atomically.
+- [x] Model unloaded, loading, ready and failed children. Apply worker results on the UI thread by document, parent key and request generation. Ignore obsolete replies after collapse, replacement or close. Keep drafts and view state keyed outside recyclable nodes.
+- [x] Expose depth, sibling position, set size, expansion, selection and focus to AccessKit. Materialize an offscreen target before focusing it. Test filtering and collapse with hidden selections, removed anchors, partially visible rows and active rename.
 
 **Accept when** B2–B3 pass, keyboard and pointer range operations yield identical ordered keys, a late child cannot resurrect a removed branch, and recycled rows never retain the previous part’s state. Run the current [tree tests](../tests/input/tree.rs) unchanged for the original API. Confirm the new explorer remains operable without a pointer.
+
+**B2 and B3 passed on 15 December 2026** with build `413fd55c2c8a+df71170f8656fbf3`. Run `cargo run --locked --release -p silvan --example assembly` for the [100,000-part explorer](../examples/README.md#assembly-explorer). The [benchmark protocol and results](../benchmarks/cad-v0.6.0.md#m2-verification) include separate accessibility timings, storage estimates, cold starts and a [machine-readable report](../benchmarks/results/v0.6.0/m2/windows-dx12/assembly.json).
+
+| Acceptance check | Observed outcome |
+| --- | --- |
+| B2 · Pan beside the explorer | At 0, 1k, 10k and 100k leaves, all five processes met both p95 and p99 limits with and without an accessibility subscriber. All 11,520 pans kept the original 33 mounted row IDs and the expected grid cell under the probe. |
+| B3 · Window and startup | The peak was 37 mounted rows and 41 DOM nodes against ceilings of 38 and 512. Fractional scroll kept the same IDs. Across ten fresh 100k processes model construction took 24.0441 ms median. The first list then took 2.4064 ms median, below 250 ms. |
+| B3 · Interaction and filtering | At 100k the p95 times were 0.2979 ms to select, 1.5798 to expand, 1.5388 to collapse, 0.8569 to scroll one row and 2.9376 to reveal and focus a distant part. A 10% filter took 5.7070 ms. The longest UI slice across both sizes was 6.8655 ms against 8 ms. |
+| Selection, moves and focus | The [input tests](../tests/input/explorer.rs) matched ordered pointer and keyboard ranges, including the case without a surviving anchor. Drag and keyboard requests identified the same move. Invalid destinations, cycles, stale requests, duplicate keys and application vetoes preserved the live forest. |
+| Eviction and late results | Scrolling away from an active rename and filtering it out kept the draft, icon and visibility attached to their key. A partial top row kept its position across disclosure above it. The tests rejected wrong-document, superseded, collapsed, removed and closed-view replies. The native smoke test discarded an obsolete reply before displaying a delayed child and selecting the last part by keyboard. |
+| AccessKit | The replay checked depth, sibling position, set size, selection, expansion and focus. The 1.5× test materialized the distant row before focusing it. [Windows UI Automation](../tests/assembly_uia.ps1) exercised selection, collapse, focus recovery, remount, delayed loading and search. |
+
+**Implementation.** The [controller](../crates/silvan-core/src/explorer.rs) indexes preorder by key, skips collapsed subtrees by their end position and splices the changed visible range. The [facade](../crates/silvan/src/explorer.rs) uses one control per mounted record and two spacers. A single native text input replaces the renamed row. The [guide](collections.md#virtual-assembly-explorer) describes the UI-thread and worker contracts, keyboard controls and the application’s move policy.
+
+**Limits.** Keys are the durable identity in the explorer. A row that leaves overscan loses its DOM ID, undo history and IME preedit. A draft’s text survives on the controller. Reparenting and installing child batches stage and validate the full forest. Disclosure touches the affected range and updates positions in the visible suffix. Search runs on a worker in the example. No timings here qualify end-to-end desktop pacing, provider latency or a fully expanded 100,000-row scroll run.
+
+**Compatibility.** All five [original tree tests](../tests/input/tree.rs) ran unchanged, alongside nine new explorer tests. The [B1 rerun](../benchmarks/results/v0.6.0/m2/windows-dx12/update.json) passed. The [paired control](../benchmarks/cad-v0.6.0.md#compatibility-and-regression-checks) passed correctness and seven of ten timing limits. At 10k leaves the persistent tree still needed 19.6258 ms p95 for selection and 228.2916 ms for toggling, above 8 and 16 ms. The virtual explorer met both limits. A 3 px circle pick took 3.7123 ms against 0.5 ms. M3 owns this miss. Keep the original tests and timing limits in place.
+
+**Verification on the reference host**
+
+- The workspace passed 283 tests. Both ignored grid profiles passed separately in release mode. The isolated macros, accessibility, canvas, GPU and text runs passed 71, 125, 40, 3 and 6 tests respectively. The no-default, headless and minimal desktop example builds passed.
+- Rust formatting, workspace and downstream Clippy with warnings denied, 14 workspace checks, 32 benchmark validator tests, 12 release tests and the asset audit passed. Offline packaging verified the extracted source kit, nine crates and an archive-only consumer. All ten hashes matched. The manifests remain at 0.5.0.
+- The [DX12 release suite](../benchmarks/results/v0.6.0/m2/windows-dx12/release.json) passed with 199 metrics and 12 editor samples. The [legacy replay](../benchmarks/results/v0.6.0/m2/windows-dx12/legacy.json) passed five CPU and five two-window trials. Windows passed the assembly smoke test and the assembly, original tree and general input UI Automation checks.
+- The assembly and viewport examples and desktop probe cross-checked for x86-64 Linux and Apple Silicon macOS. Only Windows ran on physical hardware here. [Desktop CI](../.github/workflows/ci.yml) includes the new assembly smoke test. Physical Linux and macOS checks remain open for release qualification.
+
+**B9 follow-up.** The [longer control series](../benchmarks/cad-v0.6.0.md#short-operations-with-and-without-counters) repeated the small flush and exact-pick increases with profiling enabled. Without `devtools`, all three medians matched or improved on 0.5.0. Keep monitoring the profiled costs and revisit exact picks in M3.
 
 ## M3. Picking and coordinate precision
 

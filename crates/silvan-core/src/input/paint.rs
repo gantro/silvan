@@ -197,6 +197,11 @@ impl InputView<'_> {
                     let label = label.replace(['\r', '\n'], " ");
                     let mut area = self.layout.content_box(id, r);
                     out.push(PaintCommand::PushClip(area));
+                    if let Some((root, key)) = self.explorer_item(id)
+                        && let Some(row) = self.document.explorers[&root].row(key)
+                    {
+                        explorer::decorate(&row, &mut area, color, out);
+                    }
                     if kind == Widget::Select {
                         let rtl = style.word(P::Direction) == Some("rtl");
                         let slot = size.min(area.width);
