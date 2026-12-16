@@ -99,9 +99,17 @@ pub mod prelude {
 }
 
 #[cfg(feature = "macros")]
+mod commands;
+#[cfg(feature = "macros")]
+pub use commands::{MenuItem, Toolbar, command_menu, command_palette, command_toolbar};
+#[cfg(feature = "macros")]
 mod tree;
 #[cfg(feature = "macros")]
 mod virtual_list;
+pub use silvan_core::{
+    Command, CommandError, CommandId, CommandResult, CommandScope, Commands, KeyInput,
+    KeyModifiers, Shortcut,
+};
 pub use silvan_core::{Tree, TreeItem, TreeSnapshot};
 #[cfg(feature = "macros")]
 pub use tree::tree;

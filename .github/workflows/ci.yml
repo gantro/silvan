@@ -38,7 +38,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: |
-          cargo build --locked -p silvan --example input_gallery --example editor_preview --example note_index --example viewport --example assembly
+          cargo build --locked -p silvan --example input_gallery --example editor_preview --example note_index --example viewport --example assembly --example commands
+          ./tests/commands_uia.ps1 -Executable target/debug/examples/commands.exe
           ./tests/assembly_uia.ps1 -Executable target/debug/examples/assembly.exe
           ./tests/tree_uia.ps1 -Executable target/debug/examples/viewport.exe
           ./tests/table_uia.ps1
@@ -102,6 +103,7 @@ jobs:
           cargo run --locked -p silvan --example picking -- --smoke
           cargo run --locked -p silvan --example live_views --features devtools,headless -- --smoke
           cargo run --locked -p silvan --example assembly -- --smoke
+          cargo run --locked -p silvan --example commands -- --smoke
           SILVAN_GANTT_SMOKE=1 cargo run --locked -p silvan --example gantt
           cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
           cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke preview-first
@@ -117,6 +119,7 @@ jobs:
           WGPU_BACKEND=gl xvfb-run -a cargo run --locked -p silvan --example viewport -- --smoke
           WGPU_BACKEND=gl xvfb-run -a cargo run --locked -p silvan --example picking -- --smoke
           WGPU_BACKEND=gl xvfb-run -a cargo run --locked -p silvan --example assembly -- --smoke
+          WGPU_BACKEND=gl xvfb-run -a cargo run --locked -p silvan --example commands -- --smoke
           WGPU_BACKEND=gl SILVAN_GANTT_SMOKE=1 xvfb-run -a cargo run --locked -p silvan --example gantt
           WGPU_BACKEND=gl xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
           WGPU_BACKEND=gl xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke preview-first
@@ -144,6 +147,7 @@ jobs:
           xvfb-run -a cargo run --locked -p silvan --example picking -- --smoke
           xvfb-run -a cargo run --locked -p silvan --example live_views --features devtools,headless -- --smoke
           xvfb-run -a cargo run --locked -p silvan --example assembly -- --smoke
+          xvfb-run -a cargo run --locked -p silvan --example commands -- --smoke
           SILVAN_GANTT_SMOKE=1 xvfb-run -a cargo run --locked -p silvan --example gantt
           xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
           xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke preview-first

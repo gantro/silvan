@@ -9,6 +9,7 @@ use silvan_text::editor::{Edit, Editor};
 use std::collections::HashMap;
 #[cfg(feature = "accessibility")]
 mod accessibility;
+mod commands;
 mod explorer;
 mod keyboard;
 mod paint;
@@ -40,6 +41,8 @@ pub enum InputEvent {
         modifiers: Modifiers,
         text: Option<String>,
     },
+    /// Keyboard input with native key identity and distinct modifiers.
+    Keyboard(crate::KeyInput),
     Commit(String),
     Preedit(String, Option<(usize, usize)>),
     CancelIme,
@@ -103,6 +106,8 @@ pub struct InputView<'a> {
     capture: Option<Capture>,
     scrollbar_drag: Option<(Pointer, NodeId, usize, f32)>,
     space_down: Option<NodeId>,
+    router: crate::commands::Router,
+    popup_return: Option<NodeId>,
     dialogs: Vec<(NodeId, Option<NodeId>)>,
     popup: Option<NodeId>,
     highlight: Option<NodeId>,
@@ -148,6 +153,8 @@ impl<'a> InputView<'a> {
             capture: None,
             scrollbar_drag: None,
             space_down: None,
+            router: Default::default(),
+            popup_return: None,
             dialogs: vec![],
             popup: None,
             highlight: None,
@@ -323,7 +330,9 @@ impl<'a> InputView<'a> {
             && self.modal().is_none_or(|m| self.inside(m, id))
     }
     fn disabled(&self, id: NodeId) -> bool {
-        self.attr(id, "disabled").is_some()
+        self.command_id(id)
+            .is_some_and(|key| !self.router.commands.available(key, self.modal()))
+            || self.attr(id, "disabled").is_some()
             || crate::cascade::disabled_control(&self.document, id)
             || self.attr(id, "aria-disabled") == Some("true")
     }
@@ -409,11 +418,12 @@ impl<'a> InputView<'a> {
         if target == self.focused() {
             return;
         }
+        self.router.cancel();
         if let Some(panel) = self.active_popup()
             && self.focused().is_some_and(|id| self.inside(panel, id))
             && !target.is_some_and(|id| self.inside(panel, id))
         {
-            self.layout.popup = None;
+            self.layout.popups.clear();
         }
         if let Some(old) = self.state.focused.take() {
             self.end_typing(old);
@@ -608,11 +618,13 @@ impl<'a> InputView<'a> {
             if rows_changed {
                 continue;
             }
-            if let Some(popup) = self.layout.popup
-                && (!self.focusable(popup.anchor) || self.layout.bounds(popup.panel).is_none())
+            if self
+                .layout
+                .popups
+                .iter()
+                .any(|p| !self.focusable(p.anchor) || self.layout.bounds(p.panel).is_none())
             {
-                self.layout.popup = None;
-                self.focus(Some(popup.anchor));
+                self.dismiss_popup();
                 continue;
             }
             if let Some(modal) = self.modal()
@@ -629,7 +641,15 @@ impl<'a> InputView<'a> {
             self.recover_tree_focus();
             self.recover_explorer_focus();
             if self.focused().is_some_and(|id| !self.focusable(id)) {
-                self.focus(None);
+                if let Some(panel) = self.active_popup() {
+                    self.focus_panel(panel);
+                } else if self.focused() == self.popup_return {
+                    // A command may remove its opener during this same dispatch.
+                    let fallback = self.tabs().first().copied().or(self.modal());
+                    self.focus(fallback);
+                } else {
+                    self.focus(None);
+                }
             }
             if let Some(id) = self.focused()
                 && self.attr(id, "readonly").is_some()
@@ -660,6 +680,7 @@ impl<'a> InputView<'a> {
                 break;
             }
         }
+        self.popup_return = None;
         if let Some(select) = self.popup {
             if self.widget(select) != Widget::Select || !self.focusable(select) {
                 self.popup = None;
@@ -952,6 +973,10 @@ impl<'a> InputView<'a> {
         if !self.inside(id, source) && !self.document.dispatch(id, "click", EventData::None) {
             return Ok(());
         }
+        if let Some(command) = self.command_id(id) {
+            self.invoke_command(command);
+            return Ok(());
+        }
         if self.activate_explorer(id, point, prior_cursor) {
             return Ok(());
         }
@@ -968,7 +993,8 @@ impl<'a> InputView<'a> {
             }
             return Ok(());
         }
-        if self.attr(id, "role") == Some("menuitem")
+        if matches!(self.attr(id, "role"), Some("menuitem" | "menuitemcheckbox"))
+            && self.popup_target(id).is_none()
             && self
                 .active_popup()
                 .is_some_and(|panel| self.inside(panel, id))
@@ -1257,7 +1283,10 @@ impl<'a> InputView<'a> {
             .is_none_or(|id| self.tag(id) == Some("canvas"));
         let editing = matches!(
             &event,
-            InputEvent::Key { pressed: true, .. } | InputEvent::Commit(_) | InputEvent::Preedit(..)
+            InputEvent::Key { pressed: true, .. }
+                | InputEvent::Keyboard(crate::KeyInput { pressed: true, .. })
+                | InputEvent::Commit(_)
+                | InputEvent::Preedit(..)
         );
         match event {
             InputEvent::Pointer {
@@ -1313,6 +1342,7 @@ impl<'a> InputView<'a> {
                 }
             }
             InputEvent::WindowBlur => {
+                self.router.cancel();
                 self.dismiss_popup();
                 if self.focused().is_some() {
                     self.restore_focus = self.focused();
@@ -1337,23 +1367,19 @@ impl<'a> InputView<'a> {
                 modifiers,
                 text,
             } => {
-                // Shortcut chords do not indicate keyboard navigation.
-                if pressed
-                    && !modifiers.shortcut
-                    && !modifiers.alt
-                    && !matches!(
-                        key.as_str(),
-                        "Control" | "Alt" | "AltGraph" | "Meta" | "Super"
-                    )
-                {
-                    self.layout.keyboard_focus = true;
-                }
-                if pressed && key == "Escape" && self.captured().is_some() {
-                    self.cancel_capture();
-                } else {
-                    self.key(&key, pressed, repeat, modifiers, text.as_deref())?
-                }
+                self.key(
+                    &crate::KeyInput {
+                        key,
+                        pressed,
+                        repeat,
+                        modifiers: modifiers.into(),
+                        physical: None,
+                        text,
+                    },
+                    modifiers,
+                )?;
             }
+            InputEvent::Keyboard(input) => self.key(&input, input.modifiers.legacy())?,
             InputEvent::Commit(s) => {
                 if let Some(id) = self.focused().filter(|id| self.editors.contains_key(id)) {
                     if self.editors[&id].composing() {
@@ -1365,6 +1391,7 @@ impl<'a> InputView<'a> {
                 }
             }
             InputEvent::Preedit(s, c) => {
+                self.router.cancel();
                 if let Some(id) = self.focused().filter(|_| self.accepts_ime()) {
                     let cursor = c.map(|(a, b)| {
                         let offset = |n: usize| {

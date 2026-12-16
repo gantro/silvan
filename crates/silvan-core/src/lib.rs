@@ -9,6 +9,11 @@ mod box_style;
 #[cfg(feature = "canvas")]
 pub mod canvas;
 mod cascade;
+mod commands;
+pub use commands::{
+    Command, CommandError, CommandId, CommandResult, CommandScope, Commands, KeyInput,
+    KeyModifiers, Shortcut,
+};
 mod custom;
 pub use custom::{CustomElement, MeasureConstraints, MeasureSpace};
 mod explorer;

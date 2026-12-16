@@ -773,7 +773,7 @@ impl Document {
         kind: EventName,
         data: EventData,
     ) -> Option<DispatchOutcome> {
-        self.deliver(target, kind.as_str(), data, EventContext::default())
+        self.deliver(target, kind.as_str(), data, EventContext::default(), None)
             .map(|(outcome, _)| outcome)
     }
     pub(crate) fn dispatch_at(
@@ -783,7 +783,7 @@ impl Document {
         data: EventData,
         context: EventContext,
     ) -> bool {
-        self.deliver(target, kind, data, context)
+        self.deliver(target, kind, data, context, None)
             .is_some_and(|(o, _)| !o.default_prevented)
     }
 
@@ -793,6 +793,7 @@ impl Document {
         kind: &'static str,
         data: EventData,
         context: EventContext,
+        keyboard: Option<&crate::KeyInput>,
     ) -> Option<(DispatchOutcome, Option<crate::events::CaptureRequest>)> {
         self.node(target)?;
         if self.listeners.is_empty() && (kind != "click" || self.handlers.is_empty()) {
@@ -807,6 +808,8 @@ impl Document {
             phase: Phase::Target,
             data,
             context,
+            physical: keyboard.and_then(|k| k.physical.clone()),
+            key_modifiers: keyboard.map(|k| k.modifiers),
             prevented: false,
             stopped: false,
         };

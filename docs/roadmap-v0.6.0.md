@@ -1,10 +1,10 @@
 # Silvan 0.6.0 development plan
 
-**M4 complete · 16 December 2026 · Baseline 0.5.0 at `9c0c4f1` · [M4 measurements](../benchmarks/cad-v0.6.0.md#m4-verification)**
+**M5 complete · 16 December 2026 · Baseline 0.5.0 at `9c0c4f1` · [M5 measurements](../benchmarks/cad-v0.6.0.md#m5-verification)**
 
 A designer should be able to pan a drawing beside a large assembly tree, edit several parts in one operation, detach a second view, and recover from a failed save without losing work. The primary deliverable is a runnable **CAD workbench** built through Silvan’s public Rust API. Every milestone adds a testable part of that workflow.
 
-**Current decision.** Use the [virtual assembly explorer](collections.md#virtual-assembly-explorer) for large models, [indexed hit regions](canvas.md#cycling-and-directional-selection) for dense drawings and [live GPU views](canvas.md#adding-a-view-after-presentation) for independent cameras. Keep `tree()` for outlines that require persistent row IDs. [M4 passed](#m4-live-gpu-viewports). Next is [M5](#m5-commands-and-menus), covering commands, shortcuts and menus.
+**Current decision.** Use the [virtual assembly explorer](collections.md#virtual-assembly-explorer) for large models, [indexed hit regions](canvas.md#cycling-and-directional-selection) for dense drawings and [live GPU views](canvas.md#adding-a-view-after-presentation) for independent cameras. Keep `tree()` for outlines that require persistent row IDs. [M5 passed](#m5-commands-and-menus). Use one [command registry](input.md#commands-and-shortcuts) per window. Next is [M6](#m6-docking-and-documents), covering docking and document workspaces.
 
 ## What earns an A−
 
@@ -35,7 +35,7 @@ Keep Rust 1.95 and current default features. Keep core and compiler independent 
 
 ## Delivery sequence
 
-Estimates are **engineering weeks of effort**, including tests and documentation. They assume familiarity with the codebase, existing desktop infrastructure and access to test hardware. They exclude waiting for equipment and the optional pilot. The original estimate was 42–65 weeks. The M4 review leaves 24–37 engineering weeks for M5–M10. The live viewport contract is in place. Window placement, focus and layout restoration remain in the M6 estimate. Calendar time depends on staffing and overlap.
+Estimates are **engineering weeks of effort**, including tests and documentation. They assume familiarity with the codebase, existing desktop infrastructure and access to test hardware. They exclude waiting for equipment and the optional pilot. The original estimate was 42–65 weeks. The M5 review leaves 20–31 engineering weeks for M6–M10. The command registry and live views are available for docking. Window placement, focus transfer and layout restoration remain in M6. Calendar time depends on staffing and overlap.
 
 | Milestone | Depends on | Effort | Demonstrable result |
 | --- | --- | ---: | --- |
@@ -44,14 +44,14 @@ Estimates are **engineering weeks of effort**, including tests and documentation
 | [M2](#m2-assembly-tree) | M1 | 5–8 | **Complete.** Virtualized, accessible, multi-select assembly explorer |
 | [M3](#m3-picking-and-coordinate-precision) | M0 | 4–6 | **Complete.** Indexed point picks, directional marquees and a rebased drawing |
 | [M4](#m4-live-gpu-viewports) | M0 | 4–6 | **Complete.** Independent GPU views created and retired during a session |
-| [M5](#m5-commands-and-menus) | M0 | 4–6 | Rebindable commands, nested menus, toolbars and searchable palette |
+| [M5](#m5-commands-and-menus) | M0 | 4–6 | **Complete.** Rebindable commands, nested menus, toolbars and searchable palette |
 | [M6](#m6-docking-and-documents) | M1, M4, M5 | 7–11 | Keyboard-operable docking, window detachment and saved layouts |
 | [M7](#m7-property-inspector) | M2, M5 | 4–6 | Mixed-value editing with validation, units and single-step undo |
 | [M8](#m8-input-and-accessibility) | M2, M3, M5 | 3–5 | Device input adapters and accessible navigation across tools |
 | [M9](#m9-integrated-workbench) | M1–M8 | 4–6 | Complete two-document workbench, profiling and endurance report |
 | [M10](#m10-release-qualification) | M9 | 2–3 | Verified source kit, platform matrix and signed-off decision record |
 
-Desktop can start M5, followed by M6 once commands are in place. Core can start M7 alongside M5. Arrange access to the outstanding [test equipment](#desktop-baseline-and-m10-equipment) and test accessibility with each widget. M8 can begin with the explorer and canvas, then M9 verifies it in the completed docking layout.
+Desktop can start M6. Core can develop M7 alongside docking. Arrange access to the outstanding [test equipment](#desktop-baseline-and-m10-equipment) and test accessibility with each widget. M8 can begin with the explorer and canvas, then M9 verifies it in the completed docking layout.
 
 ### Delivery checkpoints
 
@@ -276,12 +276,44 @@ Run the [two-camera example](../examples/README.md#live-gpu-views) with `cargo r
 
 **Owners** · Core events and input, facade, Winit · **Artifact** · A command palette, nested menu, context menu and configurable toolbar invoking the same handlers.
 
-- [ ] Define command IDs, labels, enabled and checked states, default accelerators, user overrides, registration lifetime and a typed invocation result. Detect conflicting bindings at registration and remap time. Include multi-key chords, timeout and Escape cancellation.
-- [ ] Define shortcut scope. Respect modal boundaries, active composition, editor-local shortcuts and active tool cancellation before document and application fallback. Preserve distinct modifiers and key identity where available. Handle AltGr and platform Command mappings.
-- [ ] Implement keyboard traversal of submenus, disabled items, dismissal and focus restoration. Build a searchable palette, toolbar overflow, reorderable buttons, tooltips, status feedback and a restore-defaults action. Expose names, state, shortcuts and focus through AccessKit.
-- [ ] Test text undo versus model undo, command removal during dispatch, close during a chord, key repeat, hidden commands, and shortcuts changed while a menu is open.
+- [x] Define command IDs, labels, enabled and checked states, default accelerators, user overrides, registration lifetime and a typed invocation result. Detect conflicting bindings at registration and remap time. Include multi-key chords, timeout and Escape cancellation.
+- [x] Define shortcut scope. Respect modal boundaries, active composition, editor-local shortcuts and active tool cancellation before document and application fallback. Preserve distinct modifiers and key identity where available. Handle AltGr and platform Command mappings.
+- [x] Implement keyboard traversal of submenus, disabled items, dismissal and focus restoration. Build a searchable palette, toolbar overflow, reorderable buttons, tooltips, status feedback and a restore-defaults action. Expose names, state, shortcuts and focus through AccessKit.
+- [x] Test text undo versus model undo, command removal during dispatch, close during a chord, key repeat, hidden commands, and shortcuts changed while a menu is open.
 
 **Accept when** every enabled route invokes the same action exactly once. A disabled or out-of-scope action never fires. Closing a nested menu or palette returns focus to a live opener or the documented fallback. A conflicting remap preserves the last usable keymap. Meet the command targets in B6.
+
+**Command targets passed on 16 December 2026** with build `2cddbdade491+3fd1e8b519801ba0`. The suffix identifies the working source and benchmark inputs. See the [B6 method and distributions](../benchmarks/cad-v0.6.0.md#m5-verification) and [raw report](../benchmarks/results/v0.6.0/m5/windows-dx12/commands.json). All five reference processes met each p95 limit. The remaining B6 workloads cover docking and properties.
+
+| Workload with 1,000 registered commands | Median p95 | Limit | Observations |
+| --- | ---: | ---: | ---: |
+| Shortcut through handler and refresh | 0.0486 ms | 1 ms | 1,280 |
+| Filter, refresh and scene | 1.4716 ms | 8 ms | 1,280 |
+| Open submenu, refresh and scene | 1.0628 ms | 8 ms | 1,280 |
+
+**Try it.** Run `cargo run --locked -p silvan --example commands`. In the [example](../examples/commands/main.rs), **View → Display**, the plan’s context menu, the palette, the toolbar and Ctrl+G (Command+G on macOS) change the same grid state. Use **More** to change the binding or restore defaults. The [input guide](input.md#commands-and-shortcuts) describes registration lifetime, shortcut priority and focus recovery.
+
+| Acceptance check | Evidence |
+| --- | --- |
+| Each enabled route invokes once | The [input tests](../tests/input/commands.rs) count calls through the nested menu, keyboard and pointer context menus, palette, toolbar, overflow, shortcut, direct API and AccessKit. The benchmark counted exactly 1,440 calls including warmups, with zero extra calls on repeat or chord cancellation. |
+| Disabled, hidden and out-of-scope commands stay inactive | The [core router](../crates/silvan-core/src/commands.rs) and [input dispatch](../crates/silvan-core/src/input/commands.rs) check eligibility at invocation. Tests cover dialog isolation, tool cancellation, document and application fallback, text versus model undo, IME, AltGr, distinct modifiers and physical keys. A listener or handler can remove a registration during dispatch. |
+| Chords and keymap changes are safe | Shared prefixes work. Conflicting registration or remapping leaves the prior map usable. A remap updates an open submenu without changing focus. Timeout, Escape, a mismatched suffix, window blur and closing a view cancel a pending chord. Extending the timeout cannot revive an expired chord. |
+| Dismissal and recovery preserve focus | Left and Escape unwind a submenu. Activation returns to the original opener. Removal during dispatch and removal while a menu or palette is open both exercise the fallback to the first eligible tab stop outside the stack. With none, focus returns to the active modal or clears. |
+| Configurable, accessible controls | The [facade widgets](../crates/silvan/src/commands.rs) share labels, checked state, shortcuts and feedback. Tests exercise toolbar reorder, capacity, overflow, restore, keyboard paging and composition. [Windows UI Automation](../tests/commands_uia.ps1) verified submenu expansion, disabled state, focus, a shared toggle, palette filtering and activation. |
+
+**Scope.** The [Winit adapter](../crates/silvan-winit/src/input.rs) preserves logical and physical identity when available. The host supplies toolbar capacity and saves any overrides it wants to keep across sessions. M6 owns workspace persistence. M8 and M10 retain the physical keyboard, IME and assistive technology matrix. The CPU benchmark excludes native delivery and presentation. The [desktop smoke test](../.github/workflows/ci.yml) exercises the actual window.
+
+**Verification completed 16 December 2026**
+
+- `cargo test --locked --workspace` passed 303 tests, including the ten [command integration tests](../tests/input/commands.rs) and the native modifier mapping unit test. The two ignored grid profiles passed separately in release mode. The [feature checks](#existing-verification-commands) passed with macros, accessibility, headless rendering, no defaults and reduced desktop features. Formatting and all-target, all-feature Clippy passed with warnings denied.
+- `cargo run --locked --release -p silvan --example commands --features devtools,headless -- --smoke` and `./tests/commands_uia.ps1 -Executable target/release/examples/commands.exe` passed on Windows 11 DX12 at 150% scale. The overflow remap and restore actions both returned focus to **More**. The existing assembly, viewport tree and input gallery UI Automation tests passed.
+- The isolated runs passed 71 macro and layout tests, 135 accessibility and input tests, 49 canvas tests, three GPU pixel tests and six text pixel tests. Default features plus headless passed 185 integration tests. Python passed 14 workspace, 50 benchmark and 12 release checks. The asset and license audit passed.
+- The command example, related examples and desktop probe passed cross-compilation checks for x86-64 Linux and Apple Silicon macOS. Only Windows ran natively. The frozen fixtures and all 21 resolved dependency profiles matched the baseline. The source inventory includes the new examples and facade manifest entry. `python tools/verify_consumers.py` checked 23 external facade targets, the standalone desktop probe and all 14 individual features directly and through a peer dependency.
+- `python tools/baseline/api.py --output target/m5-api.json` found 253 public paths across 21 profiles. All 224 baseline paths remain available in their original profiles. The inventory includes earlier milestones’ signature changes. M5 adds command types, widgets, routing methods and a `Keyboard` variant to the non-exhaustive `InputEvent`. The original `Key` input remains available.
+- `python tools/package_release.py --offline` verified the extracted kit, nine crate archives and an archive-only consumer. All ten hashes matched. The source kit includes the example, benchmark workload and integration tests. Package versions remain at 0.5.0 pending release qualification.
+- The [release and compatibility checks](../benchmarks/cad-v0.6.0.md#m5-regression-checks) verified 199 release metrics, 12 editor samples, 250 presentations and 200 dynamic window cycles. B1, B4 and B5 passed. Live view registration through presentation measured 17.5225 ms p95 against 100 ms.
+
+**Open regression checks.** The [frozen tree](../benchmarks/results/v0.6.0/m5/windows-dx12/cad.json) still missed the 10k selection and toggle targets at 21.2945 and 305.1165 ms p95. The virtual explorer measured 0.3194 ms for selection and 1.5293 ms for expansion. One [10k explorer filter frame](../benchmarks/results/v0.6.0/m5/windows-dx12/assembly.json) took 8.2745 ms against an 8 ms maximum. The [independent replay](../benchmarks/results/v0.6.0/m5/windows-dx12/assembly-repeat.json) passed with a 4.8896 ms maximum. Preserve the initial miss for qualification. The [profiled small-tree flush](../benchmarks/cad-v0.6.0.md#m5-short-operation-repeat) also needs B9 follow-up. These checks are separate from the M5 command criteria. No limits changed.
 
 ## M6. Docking and documents
 
@@ -354,6 +386,7 @@ Run from the workspace root. The API comparison and freeze check below establish
 python tools/baseline/api.py --against tools/baseline/api-0.5.0.json
 python tools/cad/freeze.py
 python tests/test_cad_bench.py
+python benchmarks/commands.py --reference --validate benchmarks/results/v0.6.0/m5/windows-dx12/commands.json
 python benchmarks/update.py --validate benchmarks/results/v0.6.0/m1/windows-dx12/update.json
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings

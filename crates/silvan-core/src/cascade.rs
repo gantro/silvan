@@ -20,7 +20,7 @@ fn action_path(
     top_layer: [Option<NodeId>; 2],
 ) -> impl Iterator<Item = NodeId> {
     std::iter::successors(target, move |&id| {
-        if top_layer.contains(&Some(id)) {
+        if top_layer.contains(&Some(id)) || doc.node(id)?.attribute("popover").is_some() {
             return None;
         }
         doc.node(id)?.parent()

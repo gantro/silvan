@@ -26,24 +26,44 @@ pub(super) fn next_item(
 }
 
 impl InputView<'_> {
-    pub(super) fn key(
-        &mut self,
-        key: &str,
-        pressed: bool,
-        repeat: bool,
-        m: Modifiers,
-        text: Option<&str>,
-    ) -> Result<(), String> {
+    pub(super) fn key(&mut self, input: &crate::KeyInput, m: Modifiers) -> Result<(), String> {
+        let (key, pressed, repeat, text) = (
+            input.key.as_str(),
+            input.pressed,
+            input.repeat,
+            input.text.as_deref(),
+        );
+        if pressed
+            && !m.shortcut
+            && !m.alt
+            && !matches!(key, "Control" | "Alt" | "AltGraph" | "Meta" | "Super")
+        {
+            self.layout.keyboard_focus = true;
+        }
+        if pressed && key == "Escape" && self.captured().is_some() {
+            self.cancel_capture();
+            self.router.cancel();
+            return Ok(());
+        }
         let target = self.focused().unwrap_or(self.root);
-        if !self.document.dispatch(
-            target,
-            if pressed { "keydown" } else { "keyup" },
-            EventData::Key {
-                key: key.into(),
-                modifiers: m,
-                repeat,
-            },
-        ) {
+        if !self
+            .document
+            .deliver(
+                target,
+                if pressed { "keydown" } else { "keyup" },
+                EventData::Key {
+                    key: key.into(),
+                    modifiers: m,
+                    repeat,
+                },
+                EventContext::default(),
+                Some(input),
+            )
+            .is_some_and(|(outcome, _)| !outcome.default_prevented)
+        {
+            if pressed {
+                self.router.cancel();
+            }
             if !pressed && key == " " {
                 self.space_down = None;
             }
@@ -55,39 +75,41 @@ impl InputView<'_> {
             }
             return Ok(());
         }
+        if self.editors.get(&target).is_some_and(Editor::composing) {
+            self.router.cancel();
+            if key == "Escape" {
+                self.cancel_composition(target);
+            }
+            return Ok(());
+        }
+        if self.chord_pending() && key == "Escape" {
+            self.router.cancel();
+            return Ok(());
+        }
         if let Some(field) = self.document.validation.get(&target)
             && self.focused() == Some(target)
+            && self.attr(target, "readonly").is_none()
         {
-            if self.editors[&target].composing()
-                && matches!(key, "Enter" | "Escape" | "ArrowUp" | "ArrowDown")
-            {
-                if key == "Escape" {
-                    self.cancel_composition(target);
+            match key {
+                "Escape" if field.draft() != field.value() => {
+                    let value = field.value();
+                    self.edit(target, Edit::SetValue(&value));
+                    return Ok(());
                 }
-                return Ok(());
-            }
-            if self.attr(target, "readonly").is_none() {
-                match key {
-                    "Escape" if field.draft() != field.value() => {
-                        let value = field.value();
-                        self.edit(target, Edit::SetValue(&value));
-                        return Ok(());
-                    }
-                    "Enter" => {
-                        self.commit_field(target);
-                        return Ok(());
-                    }
-                    "ArrowUp" | "ArrowDown"
-                        if field.numeric().is_some() && !m.shortcut && !m.alt && !m.shift =>
-                    {
-                        self.step_field(target, key == "ArrowUp");
-                        return Ok(());
-                    }
-                    _ => {}
+                "Enter" => {
+                    self.commit_field(target);
+                    return Ok(());
                 }
+                "ArrowUp" | "ArrowDown"
+                    if field.numeric().is_some() && !m.shortcut && !m.alt && !m.shift =>
+                {
+                    self.step_field(target, key == "ArrowUp");
+                    return Ok(());
+                }
+                _ => {}
             }
         }
-        if self.popup.is_none() && self.popup_key(target, key, m.shift)? {
+        if self.popup.is_none() && self.popup_key(target, key, m.shift, repeat)? {
             return Ok(());
         }
         if self.explorer_key(target, key, m, repeat) {
@@ -109,15 +131,23 @@ impl InputView<'_> {
             return Ok(());
         }
         if key == "Escape" {
-            if self.editors.get(&target).is_some_and(Editor::composing) {
-                self.cancel_composition(target);
-            } else if self.popup.take().is_none()
-                && !self.dismiss_popup()
-                && let Some(d) = self.modal()
-                && self.document.dispatch(d, "cancel", EventData::None)
-            {
-                self.close_modal()?;
+            if repeat || self.popup.take().is_some() || self.pop_panel() {
+                return Ok(());
             }
+            if let Some(d) = self.modal() {
+                if !self.shortcut(input, target)
+                    && self.document.dispatch(d, "cancel", EventData::None)
+                {
+                    self.close_modal()?;
+                }
+                return Ok(());
+            }
+        }
+        if !repeat
+            && (key == "ContextMenu" || (m.shift && key == "F10"))
+            && let Some((opener, panel)) = self.context_menu(target)
+        {
+            self.show_popup(opener, panel)?;
             return Ok(());
         }
         if m.shortcut && key.eq_ignore_ascii_case("c") && !self.editors.contains_key(&target) {
@@ -133,14 +163,20 @@ impl InputView<'_> {
                 return Ok(());
             }
         }
+        // Preserve activation of the selected item even if an application
+        // binds Enter or Space to an unrelated global action.
+        let activation = matches!(key, "Enter" | " ")
+            && !m.alt
+            && !m.shortcut
+            && (self.active_popup().is_some() || self.command_id(target).is_some());
+        if (self.chord_pending() || !activation) && self.shortcut(input, target) {
+            return Ok(());
+        }
         if self.focused() != Some(target) || !self.focusable(target) {
             return Ok(());
         }
         let widget = self.widget(target);
         if matches!(widget, Widget::Text | Widget::Password | Widget::Multiline) {
-            if self.editors[&target].composing() {
-                return Ok(());
-            }
             if m.shortcut {
                 match key.to_ascii_lowercase().as_str() {
                     "a" => self.editors.get_mut(&target).unwrap().select(0, usize::MAX),

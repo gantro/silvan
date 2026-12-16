@@ -199,7 +199,7 @@ impl LayoutTree<'_> {
             || old.env.reduced_motion != self.reduced_motion
             || old.env.scheme != self.theme()
             || old.modal != self.modal
-            || old.popup != self.popup
+            || old.popup != self.popups.last().copied()
             || old.scrollbar_width != self.scrollbar_width
             || old.overlay_bars != self.overlay_bars
             || self.timeline.active()

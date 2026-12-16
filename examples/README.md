@@ -52,6 +52,14 @@ Tab to the drawing. Enter cycles parts, the arrow keys pan, + and − zoom and
 Home resets the view. Add `-- --smoke` to check both marquee directions and
 overlap cycling in a native window. See [canvas selection](../docs/canvas.md#cycling-and-directional-selection).
 
+## Command studio
+
+Run `cargo run --locked -p silvan --example commands`. Open **View → Display** or right-click the plan and choose **Show grid**. The toolbar, menu and searchable palette share the same check state. The disabled **Lock selection** is skipped by keyboard navigation.
+
+Use Ctrl+P to search, Ctrl+G to toggle the grid and Ctrl+K followed by F to fit the part. Substitute Command on macOS. Alt+Left and Alt+Right reorder visible toolbar buttons. Under **More**, bind the grid to F6 or restore the original bindings and button order.
+
+Add `-- --smoke` to exercise nested menus, the palette and focus restoration, then close automatically. See the [source](commands/main.rs) and [command routing guide](../docs/input.md#commands-and-shortcuts).
+
 ## Assembly explorer
 
 Run `cargo run --locked --release -p silvan --example assembly` to browse 100,000 loaded parts in 1,000 groups. Expand **Supplier library** to request a delayed child. Type `Part 999-99` in the filter to find the last part and its parent.

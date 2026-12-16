@@ -224,11 +224,50 @@ let app = App::new().frame_latency(FrameLatency::One);
 
 Windows inherit the builder setting and retain their own choice across surface and device recovery. A driver can clamp the requested depth. One frame in flight can reduce queuing but may stall the UI thread during acquisition. Compare the [native timing probe](../benchmarks/README.md#desktop-frame-pacing) on the target hardware.
 
+### Commands and shortcuts
+
+Use one `Commands` registry per window. Register an action once, pass the same registry to the command widgets and call `view.set_commands(commands.clone())?` after mounting or during `InputWindowEvent::Opened`. The [command studio](../examples/commands/main.rs) connects every route to the same drawing state.
+
+```rust
+use silvan::{Command, CommandError, CommandId, CommandScope, Commands};
+
+fn install_grid(commands: &Commands) -> Result<(), CommandError> {
+    let grid = CommandId(1);
+    let mut entry = Command::new(grid, "Show grid", CommandScope::Document)
+        .with_shortcut("Primary+G".parse()?);
+    entry.description = "Toggle construction lines".into();
+    entry.checked = Some(false);
+    commands.register(entry, move |view| {
+        let commands = view.commands();
+        let visible = commands.get(grid).unwrap().checked != Some(true);
+        commands.set_checked(grid, Some(visible)).unwrap();
+        commands.set_status(if visible { "Grid visible" } else { "Grid hidden" });
+    })
+}
+```
+
+Clones share registrations. Call `remove(id)` to retire an action. The last registry handle releases the remaining handlers. Use `view.commands()` inside a handler to avoid retaining its own registry. A handler can remove itself during dispatch. Checked state belongs to the application, so all controls can reflect the same model change after a successful edit.
+
+Use `view.invoke_command(id)` for a programmatic action. Its `CommandResult` distinguishes invocation, missing registration, disabled state, hidden state and inactive scope. Follow direct edits with `view.try_refresh()?`. Input dispatch refreshes automatically. The last routing result is available through `view.last_command()`. For a custom button set `data-command` to the numeric ID. The default click action runs the handler after listeners unless a listener prevents the default. Avoid wiring a second invocation to that click.
+
+Bindings are space-separated strokes such as `Primary+K F`. Primary means Command on macOS and Ctrl elsewhere. Ctrl, Meta (Command), Alt and Shift are distinct. Use `Space` and `Plus` for literal keys. A physical stroke such as `Alt+@KeyY` takes precedence over the logical character in the same scope when the host provides a physical key. Winit sends `InputEvent::Keyboard`. Listeners can read `key_modifiers()` and `physical_key()`. Synthetic hosts can still use `InputEvent::Key` with the platform shortcut flag.
+
+- Active composition and AltGr text suppress accelerators. Text entry, selection, clipboard, undo and redo stay in the editor. Capture cancellation, pending chord cancellation and popup dismissal take precedence over ordinary Escape bindings.
+- A modal accepts only `CommandScope::Modal(dialog_id)` commands. Otherwise resolution checks the active tool, the active document, then the application. Documents start active and tools inactive. Use `set_document_active` and `set_tool_active` as the context changes. A matched disabled or hidden binding blocks fallback to the same key in a lower scope.
+- Registration checks both the current map and the map used by restore. A duplicate ID, a same-scope collision or a complete shortcut that prefixes another is rejected. Chords can share incomplete prefixes. `remap(id, Some(shortcut))` checks before replacing the old binding. `None` unbinds it. `restore_defaults()` restores registered accelerators. Save overrides in application preferences if they should survive restart.
+- Each view owns its pending chord. An unmatched suffix, Escape, a focus or registry change, blur or closing the window cancels it. Repeats never invoke commands. The one-second interval between strokes is configurable with `set_chord_timeout`. Expiry is checked on query or input, without scheduling idle frames.
+
 ### Menus and anchored popups
 
 A button with `command="show-popover"` and `commandfor="file-menu"` opens the element with that ID and a `popover` attribute. Use a named `<menu popover="" aria-label="File">` with `<button role="menuitem">` children for commands. Use a `<div popover="">` for a panel with ordinary controls. An application can also call `view.show_popup(opener, panel)` and `view.close_popup()`.
 
 The popup is positioned in logical pixels at the visible opener. It can open above the opener and shift inside the viewport. Pointer hit testing and accessibility use its displayed bounds. Opening moves focus into the panel. In a menu, Up and Down cycle through enabled commands and Home and End jump to the first and last. Enter or Space activates one command. Escape restores the opener. Tab leaves a menu or moves between controls in a general popup. An outside press dismisses the panel. A menu item can use `disabled` or a reactive `aria-disabled="true"`. AccessKit exposes the menu name, focused item, disabled state and opener's expansion state.
+
+Use `command_menu` with `MenuItem::Command` and `MenuItem::Submenu`. Mount panels as siblings with unique IDs. Right opens the selected submenu. Left or Escape closes one level. Activation closes the stack. If the original opener disappears or becomes ineligible, focus goes to the first tabbable control outside the stack, then the active modal, otherwise no control. Set `data-context-menu="file-menu"` on a focusable element for secondary-click, Shift+F10 and the context-menu key. A host can position the panel explicitly with `show_popup_at`.
+
+`command_palette` searches labels and descriptions case-insensitively. Hidden entries are omitted. Each page mounts at most eight results. From search, use Down or Up to reach the first or last enabled match, Enter to invoke the first enabled match, and Tab to reach paging buttons. The mounted palette retains its query between openings.
+
+`command_toolbar` takes a `Toolbar` and an overflow panel ID. Set its visible button count with `set_capacity`, for example when a panel resizes. Remaining commands appear under **More**. Alt+Left and Alt+Right move buttons within the visible row. Use `move_button` with a zero-based position to move entries across the overflow boundary. `Toolbar::restore_defaults` resets order and capacity. Hover or focus shows the command description and current shortcut. Successful invocations post the label to a status line unless the handler supplies more specific feedback. AccessKit exposes focus, disabled and checked states, labels, shortcuts, tooltips and status updates.
 
 ### Deferring a window close
 

@@ -1,6 +1,6 @@
 # Silvan 0.6.0 CAD benchmark specification
 
-**Measured baseline and acceptance tests for the [development plan](../docs/roadmap-v0.6.0.md).** The initial assessment and the [M0 replay](#m0-baseline-replay) are separate measurements of 0.5.0. [B1 passed on the M1 build](#m1-verification). [B2 and B3 passed on M2](#m2-verification). [B4 passed on M3](#m3-verification) and [B5 passed on M4](#m4-verification). All nine gates require qualification on the release candidate. The existing [release budgets](budgets.json) remain in force.
+**Measured baseline and acceptance tests for the [development plan](../docs/roadmap-v0.6.0.md).** The initial assessment and the [M0 replay](#m0-baseline-replay) are separate measurements of 0.5.0. [B1 passed on the M1 build](#m1-verification). [B2 and B3 passed on M2](#m2-verification). [B4 passed on M3](#m3-verification) and [B5 passed on M4](#m4-verification). [The command tests in B6 passed on M5](#m5-verification). All nine gates require qualification on the release candidate. The existing [release budgets](budgets.json) remain in force.
 
 ## Observed on 0.5.0
 
@@ -573,6 +573,62 @@ The profiled M3-to-M4 stage measurements put most of the increase in `try_flush`
 
 Repeat with a non-English decimal locale and a mixed-value selection. Exclude external CAD solver and disk time from these UI targets. Inject a 500 ms worker delay separately and continue panning against B2 while the result is pending. Discard stale revisions and report the end-to-end completion time.
 
+### M5 verification
+
+The command portion of B6 passed on 16 December 2026 with build `2cddbdade491+3fd1e8b519801ba0`. The suffix identifies the working source and benchmark inputs. [Raw samples, hashes, trace and distributions](results/v0.6.0/m5/windows-dx12/commands.json) are retained with the [runner](commands.py) and [Rust workload](../examples/commands/bench.rs). Docking, restoration and property editing belong to M6 and M7.
+
+| Command workload | p50 ms | p95 ms | p99 ms | Run p95 range in ms | Limit ms | Runs passing |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| Dispatch | 0.0246 | 0.0486 | 0.0550 | 0.0250–0.0503 | 1 | 5/5 |
+| Filter and build scene | 0.9433 | 1.4716 | 1.5267 | 0.9290–1.4906 | 8 | 5/5 |
+| Open submenu and build scene | 0.7202 | 1.0628 | 1.1189 | 0.7207–1.1140 | 8 | 5/5 |
+
+**Protocol.** Windows 11 build 26300, Ryzen 5 5600X, Balanced power, RTX 4060 DX12 driver 32.0.16.1088, 1680 × 1050 at 59 Hz and 150% desktop scale. Rust 1.100.1, release, default features plus `devtools,headless`, Inter. The CPU fixture mounts the [command studio](../examples/commands/main.rs) controls in an 840 × 650 logical view at 1×. No native event queue, physical target, GPU, accessibility publication or presentation participates in these intervals. The hardware desktop check is separate. Five fresh processes kept OS caches warm. Each process warmed up each case 32 times, then recorded 256 samples. The table reports medians of per-process nearest-rank percentiles. Each case had to pass in at least four runs and at the median. All correctness checks include warmups.
+
+- **Dispatch.** The registry contains 1,000 commands with distinct accelerators. Primary+G invokes ID 999. The handler only checks the ID and increments a counter. Timing includes key delivery, routing, the handler and input refresh. Each iteration then sends auto-repeat and cancels a shared chord prefix with Escape. Each process recorded exactly 288 invocations. No repeats or canceled chords fired.
+- **Filter.** Entering Greek `δ` and pressing Backspace alternate between 10 and 1,000 matches. The search scans every entry and mounts up to eight keyed results. Timing includes editor input, the update and scene construction. Outside the timer, the probe checks the query and focus, then verifies that Down skips disabled ID 0 and selects ID 100 or 1 as appropriate.
+- **Submenu.** Right opens an eight-item child of an already open menu. Timing ends after scene construction. The probe verifies the focused command, wraps from ID 1 to 7, returns to the parent with Left and checks the original opener on dismissal. Scene destruction, result checks and trace output are outside the timed scene operations.
+
+Run from the workspace root with cached dependencies. Omit `--reference` on other machines to report local distributions without enforcing Windows limits.
+
+```sh
+python benchmarks/commands.py --reference --display "1680x1050 59 Hz at 150%, RTX 4060 DX12 driver 32.0.16.1088, CPU workload at 1x" --output target/commands.json
+python benchmarks/commands.py --reference --validate benchmarks/results/v0.6.0/m5/windows-dx12/commands.json
+python tests/test_cad_bench.py
+```
+
+#### M5 regression checks
+
+Five alternating pairs of the frozen client passed correctness. See the [0.5.0 report](results/v0.6.0/m5/windows-dx12/cad.baseline.json) and [raw samples](results/v0.6.0/m5/windows-dx12/cad.baseline.samples.json) alongside the [M5 report](results/v0.6.0/m5/windows-dx12/cad.json) and [raw samples](results/v0.6.0/m5/windows-dx12/cad.samples.json). The candidate passed eight of ten limits. At 10k leaves the persistent tree still missed the 8 ms selection and 16 ms toggle targets, so the comparison returned a timing failure. Pan passed at 0.0081 ms p95. The [B1 replay](results/v0.6.0/m5/windows-dx12/update.json) passed, with a maximum work ratio of 2.0003× per doubling.
+
+| 10k leaves, p95 in ms | Selection | Branch toggle or expansion | Collapse |
+| --- | ---: | ---: | ---: |
+| 0.5.0 persistent tree | 106.9469 | 1,291.5951 | Combined with expansion |
+| M5 persistent tree | 21.2945 | 305.1165 | Combined with expansion |
+| M5 virtual explorer | 0.3194 | 1.5293 | 1.5693 |
+
+The [first B2–B3 series](results/v0.6.0/m5/windows-dx12/assembly.json) passed correctness, pan, selection, traversal and scrolling. One of 3,840 measured 10k filter frames exceeded the 8 ms maximum. Process 3, zero-based frame 70, applied the 24th measured `0-` query matching 10% of parts. The frame took 8.2745 ms. The larger of dispatch and application was 0.0062 ms. The end-to-end interval including the worker was 8.8419 ms. The recorded clocks do not isolate the cause of the spike. The 10k filter frame median p95 was 1.9022 ms.
+
+An [independent five-process repeat](results/v0.6.0/m5/windows-dx12/assembly-repeat.json) on the same build passed all limits. Filter frame maxima were 4.8896 ms at 10k and 3.5639 ms at 100k. Keep the initial miss open for B9 and repeat the maximum check during release qualification. These are explorer filter timings. The B6 palette has a separate workload and p95 limit.
+
+The [B4 geometry replay](results/v0.6.0/m5/windows-dx12/geometry.json) passed all 20 timing limits as well as the precision and recovery checks. The [B5 live viewport replay](results/v0.6.0/m5/windows-dx12/live_views.json) passed all five runs with a median p95 of 17.5225 ms against the 100 ms limit.
+
+The [DX12 release suite](results/v0.6.0/m5/windows-dx12/release.json) passed 199 metrics and 12 editor samples. The original list retained 567,249 bytes with 52 live nodes. Canvas draws stayed at 32 and idle submissions at zero. Static first paint took 700.6262 ms. The gallery executable occupied 13,554,688 bytes. The [legacy replay](results/v0.6.0/m5/windows-dx12/legacy.json) passed five CPU and five two-window trials with 250 presentations. Both close orders, 200 dynamic window cycles and the recovery failure passed in the [editor replay](results/v0.6.0/m5/windows-dx12/runtime.json). The idle peer submitted no frames.
+
+Reproduce with the commands for [B1 and the paired frozen client](#m1-verification), [B2 and B3](#m2-verification), [B4](#m3-verification), [B5](#m4-verification) and [B9](#b9-regression-controls). Use separate output paths for each run. The release suite used `--offline`. The editor and short-operation checks used `python tools/baseline/runtime.py --output target/runtime.json` and `python tools/cad/controls.py --output target/controls.json` with `WGPU_BACKEND=dx12`.
+
+#### M5 short-operation repeat
+
+The frozen selection and flush without hidden leaves rose from 14.0 µs to 17.3 µs p95 with profiling. The [independent replay](results/v0.6.0/m5/windows-dx12/controls.json) repeated the profiled increase. It ran five alternating pairs with 32 warmups and 256 samples per process using the [short-operation driver](../tools/cad/controls.py). Each cell is the median of five p95s in µs.
+
+| Operation | 0.5.0 profiled | M5 profiled | 0.5.0 normal | M5 normal |
+| --- | ---: | ---: | ---: | ---: |
+| Selection and flush | 14.2 | 27.1 | 22.5 | 14.4 |
+| Exact square pick | 1.6 | 1.3 | 1.5 | 1.3 |
+| Exact circle pick | 1.7 | 1.3 | 1.4 | 1.4 |
+
+The profiled flush stage alone increased from 13.6 to 25.5 µs p95. The corresponding unprofiled stage fell from 21.6 to 13.5 µs. The extra 12.9 µs in the profiled operation can affect developer measurements. The repeat showed no slowdown in normal builds. This workload ends before scene creation and does not dispatch commands. Keep the [M4 instrumentation follow-up](#m4-short-operation-repeat) open for B9.
+
 ## B7. Desktop workbench
 
 Use the [full workbench](../docs/roadmap-v0.6.0.md#workbench-acceptance-scenario) with 10k assembly leaves, the 10k retained drawing, a 200-property grid and a second panel containing a depth-tested WGPU scene of 10,000 instanced boxes. M0 froze the [mesh and shader](../tools/cad/boxes.wgsl) and [camera, visible count and overlay replay](../tools/cad/workbench.json). Both WGSL entry points passed Naga validation. Rendering and timing the combined scene remain open. Use a deterministic 0.5.0 substitute where a new widget is unavailable and label that result separately. Keep one independent document idle. Run with access adapters active.
@@ -621,4 +677,4 @@ Any existing budget violation fails qualification. For an unaffected metric that
 | Milestone exit | Five paired reference runs where comparable, raw traces, timing distributions and a written decision on any missed target |
 | Final candidate | B1–B9, cold-start series, full endurance session, physical platform matrix and extracted source-kit walkthrough |
 
-The [M0 runner](#reproduce-or-audit) covers the original assessment and paired control runs. The [B1 runner](#m1-verification) covers bounded updates. The [explorer runner](#m2-verification) covers B2 and B3. The [geometry runner](#m3-verification) covers B4. The [live view runner](#m4-verification) covers B5. Add the remaining workloads and limits with their owning milestones. Preserve the historical profile so that future results can still be compared with 0.5.0.
+The [M0 runner](#reproduce-or-audit) covers the original assessment and paired control runs. The [B1 runner](#m1-verification) covers bounded updates. The [explorer runner](#m2-verification) covers B2 and B3. The [geometry runner](#m3-verification) covers B4. The [live view runner](#m4-verification) covers B5. The [command runner](#m5-verification) covers shortcuts, search and menus in B6. Add the remaining workloads and limits with their owning milestones. Preserve the historical profile so that future results can still be compared with 0.5.0.

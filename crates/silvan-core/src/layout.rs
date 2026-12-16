@@ -94,6 +94,7 @@ struct Placed {
 pub(crate) struct AnchoredPopup {
     pub anchor: NodeId,
     pub panel: NodeId,
+    pub position: Option<[f32; 2]>,
 }
 #[derive(Default)]
 struct StylePass {
@@ -191,7 +192,7 @@ pub struct LayoutTree<'a> {
     placed: Vec<Placed>,
     order: stacking::Order,
     pub(crate) modal: Option<NodeId>,
-    pub(crate) popup: Option<AnchoredPopup>,
+    pub(crate) popups: Vec<AnchoredPopup>,
     #[cfg(any(feature = "animations", feature = "canvas"))]
     timeline: crate::transition::StyleTimeline,
 }
@@ -235,7 +236,7 @@ impl<'a> LayoutTree<'a> {
             overlay_bars: true,
             order: Default::default(),
             modal: None,
-            popup: None,
+            popups: Vec::new(),
             #[cfg(any(feature = "animations", feature = "canvas"))]
             timeline: Default::default(),
         }
@@ -449,7 +450,7 @@ impl<'a> LayoutTree<'a> {
                     self.place();
                 }
             }
-            if self.modal == Some(p) || self.popup.is_some_and(|popup| popup.panel == p) {
+            if self.modal == Some(p) || self.popup_open(p) {
                 break;
             }
             child = p;
@@ -626,7 +627,7 @@ impl<'a> LayoutTree<'a> {
         }
         // HTML labels also designate their control, without propagating
         // hover or activation through the control's separate ancestry.
-        let top_layer = [self.modal, self.popup.map(|p| p.panel)];
+        let top_layer = [self.modal, self.popups.last().map(|p| p.panel)];
         let labeled = |target| crate::cascade::labeled_target(doc, root, target, top_layer);
         let env = StyleEnv {
             root: true,
@@ -651,7 +652,7 @@ impl<'a> LayoutTree<'a> {
             scrollbar_width: self.scrollbar_width,
             overlay_bars: self.overlay_bars,
             modal: self.modal,
-            popup: self.popup,
+            popup: self.popups.last().copied(),
         };
         // Layout-only clients can update a drawing without an InputView.
         #[cfg(feature = "canvas")]
@@ -905,7 +906,7 @@ impl<'a> LayoutTree<'a> {
         node.apply_table_gutter(&mut geometry);
         self.tree
             .apply_calc(node.key, &style, &mut geometry, node.mirror_gutter);
-        let active_popover = self.popup.is_some_and(|p| p.panel == id);
+        let active_popover = self.popups.iter().any(|p| p.panel == id);
         if dom.attribute("popover").is_some() {
             geometry.position = tf::Position::Absolute;
             if !active_popover && self.modal != Some(id) {
@@ -1305,6 +1306,10 @@ impl<'a> LayoutTree<'a> {
         self.position_boxes();
         self.order = stacking::Order::new(self, &self.placed);
     }
+    pub(crate) fn popup_open(&self, id: NodeId) -> bool {
+        self.popups.iter().any(|p| p.panel == id)
+    }
+
     fn position_boxes(&mut self) {
         #[cfg(feature = "canvas")]
         self.recording.clear();
@@ -1334,25 +1339,49 @@ impl<'a> LayoutTree<'a> {
                 &mut placed,
             );
         }
-        if let Some(popup) = self.popup
-            && let Some(node) = self.nodes.get(&popup.panel)
-            && let Some(anchor) = placed.iter().find(|p| p.id == popup.anchor)
-            && !anchor.space.visible(anchor.region).is_empty()
-            && std::iter::successors(Some(popup.panel), |id| self.nodes[id].parent).all(|id| {
-                self.tree.style(self.nodes[&id].key).unwrap().display != tf::Display::None
-            })
-        {
+        // Each submenu is positioned relative to the already placed parent.
+        for (depth, popup) in self.popups.iter().enumerate() {
+            let Some(node) = self.nodes.get(&popup.panel) else {
+                break;
+            };
+            let Some(anchor) = placed.iter().find(|p| p.id == popup.anchor) else {
+                break;
+            };
             let r = anchor.space.visible(anchor.region);
+            if r.is_empty()
+                || std::iter::successors(Some(popup.panel), |id| self.nodes[id].parent).any(|id| {
+                    self.tree.style(self.nodes[&id].key).unwrap().display == tf::Display::None
+                })
+            {
+                break;
+            }
             let layout = self.tree.layout(node.key).unwrap();
             let [w, h] = self.viewport;
-            let below = r.y + r.height;
-            let y = if h - below >= layout.size.height || h - below >= r.y {
-                below
+            let [x, y] = if let Some(p) = popup.position {
+                p
+            } else if depth > 0 {
+                let right = r.x + r.width;
+                [
+                    if w - right >= layout.size.width || w - right >= r.x {
+                        right
+                    } else {
+                        r.x - layout.size.width
+                    },
+                    r.y,
+                ]
             } else {
-                r.y - layout.size.height
+                let below = r.y + r.height;
+                [
+                    r.x,
+                    if h - below >= layout.size.height || h - below >= r.y {
+                        below
+                    } else {
+                        r.y - layout.size.height
+                    },
+                ]
             };
             let base = [
-                r.x.clamp(0., (w - layout.size.width).max(0.)) - layout.location.x,
+                x.clamp(0., (w - layout.size.width).max(0.)) - layout.location.x,
                 y.clamp(0., (h - layout.size.height).max(0.)) - layout.location.y,
             ];
             self.place_node(
@@ -1588,9 +1617,7 @@ impl<'a> LayoutTree<'a> {
                     origin = [next[0] + pos.x, next[1] + pos.y];
                 }
                 Item::EndRow => origin = next,
-                Item::Box(c)
-                    if self.modal != Some(c) && !self.popup.is_some_and(|p| p.panel == c) =>
-                {
+                Item::Box(c) if self.modal != Some(c) && !self.popup_open(c) => {
                     if let Some(pin) = self.pinned_rows.get(&id) {
                         let first = c == pin.first;
                         let mut cell_origin = origin;
@@ -1783,7 +1810,7 @@ impl<'a> LayoutTree<'a> {
                     delta = [rest.x as f32, rest.y as f32];
                 }
             }
-            if self.modal == Some(id) || self.popup.is_some_and(|p| p.panel == id) {
+            if self.modal == Some(id) || self.popup_open(id) {
                 break;
             }
             target = self.nodes[&id].parent;

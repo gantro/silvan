@@ -114,10 +114,20 @@ pub struct DomEvent {
     pub phase: Phase,
     pub data: EventData,
     pub(crate) context: EventContext,
+    pub(crate) physical: Option<String>,
+    pub(crate) key_modifiers: Option<crate::KeyModifiers>,
     pub(crate) prevented: bool,
     pub(crate) stopped: bool,
 }
 impl DomEvent {
+    /// Native physical key identity when supplied by the keyboard host.
+    pub fn physical_key(&self) -> Option<&str> {
+        self.physical.as_deref()
+    }
+    /// Distinguishes Control, Meta and AltGraph even when the legacy shortcut flag is clear.
+    pub fn key_modifiers(&self) -> Option<crate::KeyModifiers> {
+        self.key_modifiers
+    }
     /// The button that changed on mouse down or up. Moves, cancellation,
     /// wheel and touch events return `None`.
     pub fn button(&self) -> Option<MouseButton> {

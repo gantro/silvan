@@ -252,6 +252,9 @@ impl InputView<'_> {
             Widget::Check => Role::CheckBox,
             Widget::Radio => Role::RadioButton,
             Widget::Range => Role::Slider,
+            Widget::Button if self.attr(id, "role") == Some("menuitemcheckbox") => {
+                Role::MenuItemCheckBox
+            }
             Widget::Button if self.attr(id, "role") == Some("menuitem") => Role::MenuItem,
             Widget::Button => Role::Button,
             Widget::Select => Role::ComboBox,
@@ -268,6 +271,9 @@ impl InputView<'_> {
                 Some("canvas") => Role::Canvas,
                 Some("dialog") => Role::Dialog,
                 Some("menu") => Role::Menu,
+                _ if self.attr(id, "role") == Some("toolbar") => Role::Toolbar,
+                _ if self.attr(id, "role") == Some("tooltip") => Role::Tooltip,
+                _ if self.attr(id, "role") == Some("status") => Role::Status,
                 _ if dom.attribute("popover").is_some() => Role::Dialog,
                 Some("option") => Role::ListBoxOption,
                 Some("h1" | "h2" | "h3" | "h4" | "h5" | "h6") => Role::Heading,
@@ -375,7 +381,12 @@ impl InputView<'_> {
         if label.is_empty()
             && matches!(
                 role,
-                Role::ColumnHeader | Role::RowHeader | Role::GridCell | Role::Cell
+                Role::ColumnHeader
+                    | Role::RowHeader
+                    | Role::GridCell
+                    | Role::Cell
+                    | Role::Tooltip
+                    | Role::Status
             )
         {
             label = self.text_content(id);
@@ -383,8 +394,28 @@ impl InputView<'_> {
         if !label.is_empty() {
             n.set_label(label);
         }
+        if role == Role::Status {
+            n.set_live(accesskit::Live::Polite);
+        }
         if let Some(text) = dom.text() {
             n.set_value(text);
+        }
+        if let Some(key) = self.attr(id, "aria-keyshortcuts").filter(|s| !s.is_empty()) {
+            n.set_keyboard_shortcut(key);
+        }
+        if let Some(tip) = self.attr(id, "title").filter(|s| !s.is_empty()) {
+            n.set_tooltip(tip);
+        }
+        if let Some(value) = self
+            .attr(id, "aria-checked")
+            .or_else(|| self.attr(id, "aria-pressed"))
+            .filter(|s| matches!(*s, "true" | "false"))
+        {
+            n.set_toggled(if value == "true" {
+                Toggled::True
+            } else {
+                Toggled::False
+            });
         }
         let enabled = !self.disabled(id);
         if !enabled {
@@ -578,7 +609,11 @@ impl InputView<'_> {
             }
             Widget::Button => {
                 if let Some(panel) = self.popup_target(id) {
-                    let open = self.active_popup() == Some(panel);
+                    let open = self
+                        .layout
+                        .popups
+                        .iter()
+                        .any(|p| p.anchor == id && p.panel == panel);
                     n.set_expanded(open);
                     n.set_has_popup(if self.tag(panel) == Some("menu") {
                         accesskit::HasPopup::Menu
@@ -803,8 +838,17 @@ impl InputView<'_> {
                 if request.action == Action::Expand {
                     return self.show_popup(id, panel);
                 }
-                return if self.active_popup() == Some(panel) {
-                    self.close_popup()
+                return if self
+                    .layout
+                    .popups
+                    .iter()
+                    .any(|p| p.anchor == id && p.panel == panel)
+                {
+                    while self.layout.popup_open(panel) {
+                        self.pop_panel();
+                    }
+                    self.refresh()?;
+                    Ok(true)
                 } else {
                     Ok(false)
                 };
@@ -821,7 +865,7 @@ impl InputView<'_> {
             {
                 if self
                     .popup_target(id)
-                    .is_some_and(|p| self.active_popup() == Some(p))
+                    .is_some_and(|p| self.layout.popup_open(p))
                 {
                     return self.close_popup();
                 }

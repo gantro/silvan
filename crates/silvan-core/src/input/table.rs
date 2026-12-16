@@ -11,7 +11,7 @@ impl InputView<'_> {
             || self.captured().is_some()
             || self.popup.is_some()
             || self.modal().is_some()
-            || self.layout.popup.is_some()
+            || self.active_popup().is_some()
         {
             return None;
         }

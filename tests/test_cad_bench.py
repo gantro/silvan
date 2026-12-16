@@ -14,8 +14,45 @@ import update
 import assembly
 import geometry
 import live_views
+import commands
 
 RESULTS = ROOT / "benchmarks/results/v0.6.0/9c0c4f1/windows-dx12"
+
+
+class CommandChecks(unittest.TestCase):
+    def command_report(self):
+        path = RESULTS.parents[1] / "m5/windows-dx12/commands.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_command_evidence(self):
+        report = self.command_report()
+        self.assertTrue(report["reference"])
+        self.assertEqual(report["summary"], commands.evaluate(report))
+        self.assertEqual(report["summary"]["failures"], [])
+
+    def test_commands_reject_incomplete_or_invalid_replays(self):
+        for case, value in [("dispatch", 0), ("submenu", True), ("filter", math.nan)]:
+            report = self.command_report()
+            report["runs"][3][case][0] = value
+            with self.assertRaisesRegex(ValueError, case):
+                commands.evaluate(report)
+        report = self.command_report()
+        report["runs"][2]["checks"][1] += 1
+        with self.assertRaisesRegex(ValueError, "action count"):
+            commands.evaluate(report)
+        report = self.command_report()
+        report["runs"][0]["filter"].pop()
+        with self.assertRaisesRegex(ValueError, "filter"):
+            commands.evaluate(report)
+
+    def test_commands_require_four_passing_runs_per_case(self):
+        report = self.command_report()
+        for name, limit in commands.LIMITS.items():
+            for i in range(5):
+                report["runs"][i][name] = [limit * 1_000_000 + int(i < 2)] * 256
+        self.assertEqual(len(commands.evaluate(report)["failures"]), 3)
+        report["runs"][0] = report["runs"][4]
+        self.assertEqual(commands.evaluate(report)["failures"], [])
 
 
 class CadBench(unittest.TestCase):

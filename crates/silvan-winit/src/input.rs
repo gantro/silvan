@@ -1,11 +1,11 @@
 use crate::{InputWindowEvent, InputWindows, WindowAction};
-use silvan_core::Error;
 use silvan_core::{Color, InputEvent, InputView, Modifiers, Pointer, PointerAction, PointerInput};
+use silvan_core::{Error, KeyInput, KeyModifiers};
 use std::time::{Duration, Instant};
 use winit::{
     dpi::{LogicalPosition, LogicalSize},
     event::{ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent},
-    keyboard::{Key, ModifiersState, NamedKey},
+    keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey},
     window::{CursorIcon, ImePurpose, Window},
 };
 
@@ -146,6 +146,21 @@ impl DesktopPointer {
     }
 }
 
+fn key_modifiers(state: ModifiersState, alt_graph: bool, text: Option<&str>) -> KeyModifiers {
+    // Some layouts expose AltGraph as Ctrl+Alt plus printable text.
+    // Never turn text entry into a platform accelerator.
+    let control = state.control_key();
+    let alt = state.alt_key();
+    KeyModifiers {
+        control,
+        alt,
+        shift: state.shift_key(),
+        meta: state.super_key(),
+        alt_graph: alt_graph
+            || control && alt && text.is_some_and(|s| s.chars().any(|c| !c.is_control())),
+    }
+}
+
 fn input_modifiers(state: ModifiersState) -> Modifiers {
     Modifiers {
         shortcut: if cfg!(target_os = "macos") {
@@ -206,6 +221,7 @@ pub(super) struct DesktopInput<'a> {
     wheel: Option<(silvan_core::NodeId, WheelMotion)>,
     cursor_icon: Option<CursorIcon>,
     modifiers: ModifiersState,
+    alt_graph: bool,
     clipboard: Option<arboard::Clipboard>,
     ime_focus: Option<(silvan_core::NodeId, ImePurpose)>,
 }
@@ -218,6 +234,7 @@ impl<'a> DesktopInput<'a> {
             wheel: None,
             cursor_icon: Some(CursorIcon::Default),
             modifiers: ModifiersState::empty(),
+            alt_graph: false,
             clipboard: None,
             ime_focus: None,
         }
@@ -287,6 +304,7 @@ impl<'a> DesktopInput<'a> {
             .set_reduced_motion(crate::motion_preference::reduced());
         self.view.layout.set_scrollbar_metrics(width, overlay);
         self.modifiers = ModifiersState::empty();
+        self.alt_graph = false;
         self.pointer.cursor = None;
         self.ime_focus = None;
         self.synchronize(window);
@@ -385,6 +403,7 @@ impl<'a> DesktopInput<'a> {
             }
             WindowEvent::Focused(false) => {
                 self.modifiers = ModifiersState::empty();
+                self.alt_graph = false;
                 self.pointer.cursor = None;
                 InputEvent::WindowBlur
             }
@@ -425,15 +444,29 @@ impl<'a> DesktopInput<'a> {
                 is_synthetic: false,
                 ..
             } => {
+                let pressed = event.state == ElementState::Pressed;
+                if event.logical_key == Key::Named(NamedKey::AltGraph)
+                    || cfg!(target_os = "windows")
+                        && event.physical_key == PhysicalKey::Code(KeyCode::AltRight)
+                        && (!pressed || self.modifiers.control_key())
+                {
+                    self.alt_graph = pressed;
+                }
+                let physical = match event.physical_key {
+                    PhysicalKey::Code(code) => Some(format!("{code:?}")),
+                    _ => None,
+                };
                 let key = match &event.logical_key {
                     Key::Named(NamedKey::Space) => " ".into(),
                     Key::Named(n) => format!("{n:?}"),
                     Key::Character(c) => c.to_string(),
-                    _ => return Ok(false),
+                    Key::Dead(_) => return Ok(false),
+                    _ => "Unidentified".into(),
                 };
-                let pressed = event.state == ElementState::Pressed;
+                let modifiers =
+                    key_modifiers(self.modifiers, self.alt_graph, event.text.as_deref());
                 let text = if pressed
-                    && modifiers.shortcut
+                    && modifiers.legacy().shortcut
                     && key.eq_ignore_ascii_case("v")
                     && self.view.accepts_ime()
                 {
@@ -441,13 +474,14 @@ impl<'a> DesktopInput<'a> {
                 } else {
                     event.text.as_ref().map(ToString::to_string)
                 };
-                InputEvent::Key {
+                InputEvent::Keyboard(KeyInput {
                     key,
                     pressed,
+                    physical,
                     repeat: event.repeat,
                     modifiers,
                     text,
-                }
+                })
             }
             WindowEvent::Ime(Ime::Commit(text)) => InputEvent::Commit(text.clone()),
             WindowEvent::Ime(Ime::Preedit(text, cursor)) => {
@@ -472,6 +506,21 @@ impl<'a> DesktopInput<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn key_identity_preserves_control_meta_and_alt_graph_text() {
+        let both = ModifiersState::SUPER | ModifiersState::CONTROL;
+        let keys = key_modifiers(both, false, None);
+        assert!(keys.control && keys.meta && keys.primary());
+        assert_eq!(
+            key_modifiers(ModifiersState::SUPER, false, None).primary(),
+            cfg!(target_os = "macos")
+        );
+        let alt = ModifiersState::CONTROL | ModifiersState::ALT;
+        assert!(key_modifiers(alt, false, Some("€")).alt_graph);
+        assert!(key_modifiers(alt, true, None).alt_graph);
+        assert!(!key_modifiers(alt, false, None).alt_graph);
+    }
 
     #[test]
     fn native_mouse_maps_only_the_supported_buttons() {

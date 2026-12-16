@@ -12,6 +12,12 @@ textarea { height: 78px; }
 button { padding: 8px 15px; }
 menu[popover] { width: 160px; padding: 3px; background: white; border: 1px solid #82989a; }
 menu[popover] > button { display: block; width: 100%; }
+menu.command-menu { width: 280px; }
+.command-palette { width: 320px; padding: 4px; background: white; border: 1px solid #82989a; }
+.command-palette > input, .command-palette > button { display: block; width: 100%; }
+.command-palette > button, menu.command-menu > button { text-align: left; padding: 6px 10px; }
+.command-strip > [role=toolbar] { display: flex; gap: 4px; }
+.command-strip > [role=tooltip], .command-strip > [role=status] { min-height: 22px; font-size: 14px; }
 button[aria-disabled="true"] { color: #667475; }
 input[type="checkbox"], input[type="radio"], input[type="range"] { padding: 0; }
 input[type="checkbox"], input[type="radio"] { width: 23px; height: 23px; flex-shrink: 0; }
@@ -35,7 +41,7 @@ i, em { font-style: italic; }
 
 @media (prefers-color-scheme: dark) {
     input[data-silvan-invalid] { border: 2px solid #ff8891; }
-    menu[popover] { background: #262d31; }
+    menu[popover], .command-palette { background: #262d31; }
     button[aria-disabled="true"] { color: #a1aaae; }
     button, input, select, textarea, dialog { background: #262d31; color: #edf2f4; border-color: #84979e; }
     button:hover { background: #34444a; }

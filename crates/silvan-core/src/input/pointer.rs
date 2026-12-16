@@ -93,10 +93,13 @@ impl InputView<'_> {
         position: [f32; 2],
         context: EventContext,
     ) -> bool {
-        let Some((outcome, request)) =
-            self.document
-                .deliver(id, kind, EventData::Pointer { pointer, position }, context)
-        else {
+        let Some((outcome, request)) = self.document.deliver(
+            id,
+            kind,
+            EventData::Pointer { pointer, position },
+            context,
+            None,
+        ) else {
             return false;
         };
         match request {
@@ -209,7 +212,10 @@ impl InputView<'_> {
             let Some((id, None)) = self.hit_with_bar(position) else {
                 return Ok(false);
             };
-            if !self.eligible(id) || !self.document.listens_on_path(id, "auxdown") {
+            if !self.eligible(id)
+                || !(self.document.listens_on_path(id, "auxdown")
+                    || button == MouseButton::Secondary && self.context_menu(id).is_some())
+            {
                 return Ok(false);
             }
             id
@@ -224,7 +230,13 @@ impl InputView<'_> {
         let kind = if pressed { "auxdown" } else { "auxup" };
         let mut context = self.event_context(id, position);
         context.button = Some(button);
-        self.route_pointer(id, kind, Pointer::Mouse, position, context);
+        if self.route_pointer(id, kind, Pointer::Mouse, position, context)
+            && !pressed
+            && button == MouseButton::Secondary
+            && let Some((anchor, panel)) = self.context_menu(id)
+        {
+            return self.show_popup_at(anchor, panel, position);
+        }
         if self.document.flush().is_empty() && !hover_changed {
             return Ok(false);
         }
@@ -330,10 +342,10 @@ impl InputView<'_> {
         let hit = actual.and_then(|id| self.control_target(id));
         match phase {
             PointerPhase::Down => {
-                if let Some(popup) = self.layout.popup
+                while let Some(popup) = self.layout.popups.last().copied()
                     && !actual.is_some_and(|id| self.inside(popup.panel, id))
                 {
-                    self.dismiss_popup();
+                    self.pop_panel();
                     if hit == Some(popup.anchor) {
                         return Ok(true);
                     }
