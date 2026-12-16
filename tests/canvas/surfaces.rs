@@ -333,3 +333,130 @@ fn worker_burst_and_retirement_release_factories_and_each_devices_bindings() -> 
     assert_eq!(calls.load(Ordering::Relaxed), 4);
     Ok(())
 }
+
+#[test]
+fn late_bindings_are_independent_transactional_and_retire_during_creation() -> Result {
+    let mut registry = ExternalTextures::new();
+    let blank = Canvas::new().display_list(BLUE);
+    let mut a = OffscreenRenderer::with_textures(&blank, &registry)?;
+    let mut b = OffscreenRenderer::with_textures(&blank, &registry)?;
+    let probe = Probe::default();
+    let surface = probe.register(&mut registry);
+    let scene = |id| {
+        let mut canvas = Canvas::new();
+        canvas.texture(Rect::new(0., 0., 16., 8.), id);
+        canvas.display_list(CLEAR)
+    };
+    let good = scene(surface.id());
+    assert_eq!(a.texture_status(surface.id()), TextureStatus::Pending);
+    assert!(a.set_scene(&good).is_err());
+    assert!(a.sync_textures(&ExternalTextures::new()).is_err());
+    a.sync_textures(&registry.clone())?;
+    a.set_scene(&good)?;
+    assert_eq!(b.texture_status(surface.id()), TextureStatus::Pending);
+    assert_eq!(a.texture_status(surface.id()), TextureStatus::Ready);
+    edge(&a.render(16, 8, 1.)?, 16, 16);
+
+    // A device-specific failure must not poison the previous prepared scene
+    // or the same registration on another device.
+    let attempts = Rc::new(Cell::new(0));
+    let calls = attempts.clone();
+    let bad = registry.register(TextureAlpha::Straight, move |device, _| {
+        calls.set(calls.get() + 1);
+        if calls.get() == 1 {
+            return Err("injected".into());
+        }
+        Ok(device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+            .create_view(&Default::default()))
+    });
+    let closing = Rc::new(Cell::new(None));
+    let own = closing.clone();
+    let owner = registry.clone();
+    let retired = registry.register_surface([16, 8], TextureAlpha::Straight, move |_, _| {
+        assert!(owner.unregister(own.get().unwrap()));
+        Ok(
+            |_: &wgpu::Queue, _: &mut wgpu::CommandEncoder, _: &wgpu::TextureView| {
+                panic!("retired")
+            },
+        )
+    });
+    closing.set(Some(retired.id()));
+    a.sync_textures(&registry)?;
+    a.sync_textures(&registry)?;
+    assert_eq!(attempts.get(), 1);
+    assert_eq!(
+        a.texture_status(bad),
+        TextureStatus::Rejected("injected".into())
+    );
+    assert_eq!(a.texture_status(retired.id()), TextureStatus::Retired);
+    assert!(retired.try_invalidate().is_err());
+    assert!(a.set_scene(&scene(retired.id())).is_err());
+    let error = a.set_scene(&scene(bad)).unwrap_err();
+    let silvan::Error::Render(cause) = error else {
+        panic!("{error}")
+    };
+    assert_eq!(cause.downcast_ref::<TextureError>().unwrap().id, bad);
+    edge(&a.render(16, 8, 1.)?, 16, 16);
+    assert_eq!(probe.devices.get(), 1);
+    b.sync_textures(&registry)?;
+    assert_eq!(b.texture_status(bad), TextureStatus::Ready);
+    b.set_scene(&scene(bad))?;
+    near(pixel(&b.render(16, 8, 1.)?, 16, 4, 4), CLEAR.0);
+    assert_eq!(probe.devices.get(), 2);
+    assert_eq!(attempts.get(), 2);
+    assert!(registry.unregister(bad));
+    assert!(!registry.unregister(bad));
+    assert_eq!(b.texture_status(bad), TextureStatus::Retired);
+    assert!(b.render(16, 8, 1.).is_err());
+    b.set_scene(&good)?;
+    edge(&b.render(16, 8, 1.)?, 16, 16);
+    Ok(())
+}
+
+#[test]
+fn late_surface_keeps_one_texel_and_clip_boundaries_through_scale_changes() -> Result {
+    let mut registry = ExternalTextures::new();
+    let mut gpu = OffscreenRenderer::with_textures(&Canvas::new().display_list(CLEAR), &registry)?;
+    let probe = Probe::default();
+    let s = probe.register(&mut registry);
+    let mut c = Canvas::new();
+    c.clipped(ClipShape::Rect(Rect::new(4., 0., 8., 8.)), |c| {
+        c.texture(Rect::new(0., 0., 16., 8.), s.id());
+    });
+    gpu.sync_textures(&registry)?;
+    gpu.set_scene(&c.display_list(CLEAR))?;
+    for (scale, width) in [(1., 16), (1.25, 20), (2., 32), (1., 16)] {
+        let pixels = gpu.render(width, 16, scale)?;
+        for x in 0..width {
+            let expected = if x == width / 2 {
+                RED
+            } else if (width / 4..3 * width / 4).contains(&x) {
+                BLUE
+            } else {
+                CLEAR
+            };
+            near(pixel(&pixels, width as usize, x as usize, 4), expected.0);
+        }
+    }
+    assert_eq!(probe.devices.get(), 1);
+    assert_eq!(
+        *probe.draws.lock().unwrap(),
+        [[16, 8], [20, 10], [32, 16], [16, 8]]
+    );
+    Ok(())
+}

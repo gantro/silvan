@@ -3,8 +3,8 @@ use silvan_schema::canvas::ExternalTextureId;
 use silvan_schema::error::{Error, RequestError};
 use std::sync::{Arc, Mutex};
 use std::{
-    cell::RefCell,
-    collections::HashMap,
+    cell::{Cell, RefCell},
+    collections::{BTreeMap, HashMap, HashSet},
     rc::Rc,
     sync::atomic::{AtomicBool, Ordering},
 };
@@ -116,7 +116,7 @@ impl GpuSurface {
         self.change(|s| s.size.take().is_some()).unwrap_or(false)
     }
 
-    /// Redraw on the next frame sampling this surface, once per device.
+    /// Redraw once per visible extent on each device, at its next sampling frame.
     pub fn invalidate(&self) {
         let _ = self.try_invalidate();
     }
@@ -136,7 +136,7 @@ type Draw = Box<
 >;
 
 struct Target {
-    size: [u32; 2],
+    lease: Arc<()>,
     view: wgpu::TextureView,
     binding: wgpu::BindGroup,
     rendered: Option<u64>,
@@ -146,12 +146,14 @@ struct SurfacePass {
     surface: GpuSurface,
     draw: Draw,
     revision: u64,
-    target: Option<Target>,
+    current: [u32; 2],
+    targets: HashMap<[u32; 2], Target>,
 }
 
 enum Source {
     Image(wgpu::BindGroup),
-    Surface(SurfacePass),
+    Surface(Box<SurfacePass>),
+    Rejected(String),
 }
 
 pub(crate) struct BoundTexture {
@@ -171,7 +173,8 @@ impl BoundTexture {
     pub fn binding(&self) -> &wgpu::BindGroup {
         match &self.source {
             Source::Image(binding) => binding,
-            Source::Surface(pass) => &pass.target.as_ref().unwrap().binding,
+            Source::Surface(pass) => &pass.targets[&pass.current].binding,
+            Source::Rejected(_) => unreachable!("checked during preparation"),
         }
     }
 
@@ -184,6 +187,7 @@ impl BoundTexture {
         logical: [f64; 2],
         scale: f32,
         observed: &mut Option<u64>,
+        lease: &mut Option<Arc<()>>,
     ) -> Result<(), RenderError> {
         let Source::Surface(pass) = &mut self.source else {
             return Ok(());
@@ -196,9 +200,6 @@ impl BoundTexture {
             .size
             .unwrap_or_else(|| logical.map(|n| ((n * f64::from(scale)).round() as u32).max(1)));
         pass.revision = state.revision;
-        if pass.target.as_ref().is_some_and(|t| t.size == size) {
-            return Ok(());
-        }
         let limit = device.limits().max_texture_dimension_2d;
         if size.iter().any(|n| !(1..=limit).contains(n)) {
             return Err(Box::new(SurfaceSizeError {
@@ -207,20 +208,29 @@ impl BoundTexture {
                 limit,
             }));
         }
-        let desc = crate::renderer::texture_desc(
-            "Silvan embedded surface",
-            size,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-        );
-        let view = device
-            .create_texture(&desc)
-            .create_view(&Default::default());
-        pass.target = Some(Target {
-            size,
-            binding: crate::renderer::binding(device, layout, &view),
-            view,
-            rendered: None,
+        // Keep one backing per distinct extent still sampled by a scene.
+        // Drop this scene's old lease first so a splitter drag cannot accumulate targets.
+        *lease = None;
+        pass.targets
+            .retain(|extent, t| *extent == size || Arc::strong_count(&t.lease) > 1);
+        let target = pass.targets.entry(size).or_insert_with(|| {
+            let desc = crate::renderer::texture_desc(
+                "Silvan embedded surface",
+                size,
+                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            );
+            let view = device
+                .create_texture(&desc)
+                .create_view(&Default::default());
+            Target {
+                lease: Arc::new(()),
+                binding: crate::renderer::binding(device, layout, &view),
+                view,
+                rendered: None,
+            }
         });
+        *lease = Some(target.lease.clone());
+        pass.current = size;
         Ok(())
     }
 
@@ -228,9 +238,9 @@ impl BoundTexture {
         let Source::Surface(pass) = &mut self.source else {
             return;
         };
-        let target = pass.target.as_mut().unwrap();
+        let target = pass.targets.get_mut(&pass.current).unwrap();
         if target.rendered != Some(pass.revision) && pass.surface.is_registered() {
-            (pass.draw)(queue, encoder, &target.view, target.size);
+            (pass.draw)(queue, encoder, &target.view, pass.current);
             target.rendered = Some(pass.revision);
         }
     }
@@ -247,7 +257,11 @@ struct Registration {
 /// Submit writes to the supplied queue before requesting a redraw.
 #[derive(Clone, Default)]
 pub struct ExternalTextures {
-    producers: Rc<RefCell<HashMap<ExternalTextureId, Rc<Registration>>>>,
+    producers: Rc<RefCell<BTreeMap<ExternalTextureId, Rc<Registration>>>>,
+    // Only portable metadata travels with a Send + Sync renderer. The factories
+    // may capture UI state and are borrowed at an explicit preparation boundary.
+    live: Arc<Mutex<HashSet<ExternalTextureId>>>,
+    revision: Rc<Cell<u64>>,
     wake: Notifications,
 }
 impl ExternalTextures {
@@ -267,9 +281,18 @@ impl ExternalTextures {
             return false;
         };
         entry.live.store(false, Ordering::Release);
+        self.live.lock().unwrap().remove(&id);
         drop(entry);
         self.wake.send();
         true
+    }
+
+    fn insert(&self, id: ExternalTextureId, registration: Registration) {
+        self.producers
+            .borrow_mut()
+            .insert(id, Rc::new(registration));
+        self.live.lock().unwrap().insert(id);
+        self.revision.set(self.revision.get().wrapping_add(1));
     }
 
     pub fn register(
@@ -280,20 +303,17 @@ impl ExternalTextures {
         let id = ExternalTextureId::new();
         let producer: Producer = Box::new(move |device, queue, layout| {
             let view = make(device, queue)?;
-            let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-            let binding = crate::renderer::binding(device, layout, &view);
-            if let Some(error) = pollster::block_on(validation.pop()) {
-                return Err(format!("invalid external texture: {error}").into());
-            }
-            Ok(Source::Image(binding))
+            Ok(Source::Image(crate::renderer::binding(
+                device, layout, &view,
+            )))
         });
-        self.producers.borrow_mut().insert(
+        self.insert(
             id,
-            Rc::new(Registration {
+            Registration {
                 alpha,
                 live: Arc::new(AtomicBool::new(true)),
                 make: producer,
-            }),
+            },
         );
         id
     }
@@ -364,46 +384,119 @@ impl ExternalTextures {
         };
         let handle = surface.clone();
         let producer: Producer = Box::new(move |device, _, _| {
-            Ok(Source::Surface(SurfacePass {
+            Ok(Source::Surface(Box::new(SurfacePass {
                 surface: handle.clone(),
                 draw: make(device, crate::renderer::SRGB)?,
                 revision: 0,
-                target: None,
-            }))
+                current: [0; 2],
+                targets: HashMap::new(),
+            })))
         });
-        self.producers.borrow_mut().insert(
+        self.insert(
             surface.id,
-            Rc::new(Registration {
+            Registration {
                 alpha,
                 live: surface.live.clone(),
                 make: producer,
-            }),
+            },
         );
         surface
     }
+}
 
-    pub(crate) fn bind(
-        &self,
+/// Per-device outcome. Ready means the factory succeeded. A target is allocated
+/// lazily when first visible and can still report a recoverable SurfaceSizeError.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TextureStatus {
+    Pending,
+    Ready,
+    Rejected(String),
+    /// Retired or unknown to this registry.
+    Retired,
+}
+
+/// A scene referenced a texture that this device cannot sample.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextureError {
+    pub id: ExternalTextureId,
+    pub status: TextureStatus,
+}
+impl std::fmt::Display for TextureError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "external texture {:?} is {:?}", self.id, self.status)
+    }
+}
+impl std::error::Error for TextureError {}
+
+pub(crate) struct DeviceTextures {
+    live: Arc<Mutex<HashSet<ExternalTextureId>>>,
+    revision: u64,
+    pub entries: HashMap<ExternalTextureId, BoundTexture>,
+}
+impl DeviceTextures {
+    pub fn new(textures: &ExternalTextures) -> Self {
+        Self {
+            live: textures.live.clone(),
+            revision: 0,
+            entries: HashMap::new(),
+        }
+    }
+
+    pub fn status(&self, id: ExternalTextureId) -> TextureStatus {
+        match self.entries.get(&id) {
+            Some(t) if !t.live.load(Ordering::Acquire) => TextureStatus::Retired,
+            Some(t) => match &t.source {
+                Source::Rejected(reason) => TextureStatus::Rejected(reason.clone()),
+                _ => TextureStatus::Ready,
+            },
+            None if self.live.lock().unwrap().contains(&id) => TextureStatus::Pending,
+            None => TextureStatus::Retired,
+        }
+    }
+
+    pub fn collect(&mut self) {
+        self.entries.retain(|_, t| t.live.load(Ordering::Acquire));
+    }
+
+    pub fn sync(
+        &mut self,
+        textures: &ExternalTextures,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         layout: &wgpu::BindGroupLayout,
-    ) -> Result<HashMap<ExternalTextureId, BoundTexture>, RenderError> {
-        // User code can unregister another producer. Never borrow the map across a callback.
-        let entries = self.producers.borrow().clone();
-        entries
-            .into_iter()
-            .filter(|(_, entry)| entry.live.load(Ordering::Acquire))
-            .map(|(id, entry)| {
-                let source = (entry.make)(device, queue, layout)?;
-                Ok((
-                    id,
-                    BoundTexture {
-                        alpha: entry.alpha,
-                        live: entry.live.clone(),
-                        source,
-                    },
-                ))
-            })
-            .collect()
+    ) -> Result<(), RenderError> {
+        if !Arc::ptr_eq(&self.live, &textures.live) {
+            return Err("expected the original external texture registry".into());
+        }
+        self.collect();
+        if self.revision == textures.revision.get() {
+            return Ok(());
+        }
+        // Snapshot before callbacks. A factory can retire itself or a sibling,
+        // or register another producer for the next boundary.
+        self.revision = textures.revision.get();
+        let entries = textures.producers.borrow().clone();
+        for (id, entry) in entries {
+            if self.entries.contains_key(&id) || !entry.live.load(Ordering::Acquire) {
+                continue;
+            }
+            let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+            let result = (entry.make)(device, queue, layout);
+            let source = match (result, pollster::block_on(validation.pop())) {
+                (Err(e), _) => Source::Rejected(e.to_string()),
+                (Ok(_), Some(e)) => Source::Rejected(e.to_string()),
+                (Ok(source), None) => source,
+            };
+            self.entries.insert(
+                id,
+                BoundTexture {
+                    alpha: entry.alpha,
+                    live: entry.live.clone(),
+                    source,
+                },
+            );
+        }
+        self.collect();
+        Ok(())
     }
 }

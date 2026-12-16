@@ -172,7 +172,7 @@ pub fn screen_transform(parent: Affine, anchor: [f32; 2]) -> Affine {
 }
 
 /// Portable identity of an application-produced GPU texture.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ExternalTextureId(u64);
 impl ExternalTextureId {
     pub fn new() -> Self {

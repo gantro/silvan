@@ -100,6 +100,7 @@ jobs:
           cargo run --locked -p silvan --example dashboard -- --smoke
           cargo run --locked -p silvan --example viewport -- --smoke
           cargo run --locked -p silvan --example picking -- --smoke
+          cargo run --locked -p silvan --example live_views --features devtools,headless -- --smoke
           cargo run --locked -p silvan --example assembly -- --smoke
           SILVAN_GANTT_SMOKE=1 cargo run --locked -p silvan --example gantt
           cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
@@ -141,6 +142,7 @@ jobs:
           xvfb-run -a cargo run --locked -p silvan --example dashboard -- --smoke
           xvfb-run -a cargo run --locked -p silvan --example viewport -- --smoke
           xvfb-run -a cargo run --locked -p silvan --example picking -- --smoke
+          xvfb-run -a cargo run --locked -p silvan --example live_views --features devtools,headless -- --smoke
           xvfb-run -a cargo run --locked -p silvan --example assembly -- --smoke
           SILVAN_GANTT_SMOKE=1 xvfb-run -a cargo run --locked -p silvan --example gantt
           xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first

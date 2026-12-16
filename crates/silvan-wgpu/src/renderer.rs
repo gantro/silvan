@@ -90,6 +90,7 @@ struct SurfaceUse {
     id: ExternalTextureId,
     logical: [f64; 2],
     observed: Option<u64>,
+    lease: Option<Arc<()>>,
 }
 
 pub(crate) struct PreparedScene {
@@ -147,7 +148,7 @@ pub(crate) struct Renderer {
     premultiplied: wgpu::RenderPipeline,
     images: HashMap<usize, (std::sync::Weak<silvan_schema::Image>, wgpu::BindGroup)>,
     gradients: lru::LruCache<GradientKey, wgpu::BindGroup>,
-    external: HashMap<ExternalTextureId, crate::external::BoundTexture>,
+    pub external: crate::external::DeviceTextures,
     layer_size: [u32; 2],
     layers: Vec<LayerTarget>,
 }
@@ -401,7 +402,8 @@ impl Renderer {
             [1, 1],
             &[255; 4],
         );
-        let external = textures.bind(&device, &queue, &texture_layout)?;
+        let mut external = crate::external::DeviceTextures::new(textures);
+        external.sync(textures, &device, &queue, &texture_layout)?;
         Ok(Self {
             #[cfg(feature = "headless")]
             profiling,
@@ -512,14 +514,18 @@ impl Renderer {
         }
         Ok(())
     }
-    pub fn collect_retired_textures(&mut self) {
+    pub fn sync_textures(&mut self, textures: &ExternalTextures) -> Result<(), RenderError> {
         self.external
-            .retain(|_, t| t.live.load(std::sync::atomic::Ordering::Acquire));
+            .sync(textures, &self.device, &self.queue, &self.texture_layout)
+    }
+    pub fn collect_retired_textures(&mut self) {
+        self.external.collect();
     }
     pub fn surfaces_changed(&mut self, scene: &PreparedScene) -> bool {
         self.collect_retired_textures();
         scene.surfaces.iter().any(|s| {
             self.external
+                .entries
                 .get(&s.id)
                 .is_some_and(|t| t.changed(s.observed))
         })
@@ -547,21 +553,27 @@ impl Renderer {
         // recording any producer draws. A failed frame can then be retried.
         self.collect_retired_textures();
         for surface in &mut scene.surfaces {
-            let texture = self
-                .external
-                .get_mut(&surface.id)
-                .ok_or("retired external texture ID")?;
+            let texture =
+                self.external
+                    .entries
+                    .get_mut(&surface.id)
+                    .ok_or(crate::TextureError {
+                        id: surface.id,
+                        status: crate::TextureStatus::Retired,
+                    })?;
             texture.prepare_surface(
                 &self.device,
                 &self.texture_layout,
                 surface.logical,
                 scale,
                 &mut surface.observed,
+                &mut surface.lease,
             )?;
         }
         self.upload_instances(scene, encoder);
         for surface in &scene.surfaces {
             self.external
+                .entries
                 .get_mut(&surface.id)
                 .unwrap()
                 .update(&self.queue, encoder);
@@ -650,7 +662,7 @@ impl Renderer {
                 if previous.is_none_or(|p| p.sample.binding != batch.sample.binding) {
                     let binding = match &batch.sample.binding {
                         SampleBinding::Fixed(binding) => binding,
-                        SampleBinding::External(id) => self.external[id].binding(),
+                        SampleBinding::External(id) => self.external.entries[id].binding(),
                     };
                     pass.set_bind_group(1, binding, &[]);
                 }

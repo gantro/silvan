@@ -29,6 +29,18 @@ cargo run --locked --release -p silvan --features headless --example dashboard -
 
 [Dashboard](dashboard/main.rs) · [Input and data](dashboard/model.rs) · [Chart and markers](dashboard/chart.rs) · [WGPU passes](dashboard/surfaces.rs) · [Shaders](dashboard/wind.wgsl) · [Canvas API](../docs/canvas.md)
 
+## Live GPU views
+
+Run `cargo run --locked --release -p silvan --example live_views --features devtools,headless`.
+After the first presentation the [example](live_views/main.rs) adds two cameras
+to the window and an existing offscreen renderer. **Pan second camera** moves
+the orange bracket and its crosshair in the right view. The left view stays
+fixed. The [producer](live_views/producer.rs) checks object IDs at the center
+and three quarters across the view. See [late registration](../docs/canvas.md#adding-a-view-after-presentation).
+
+Add `-- --demo-smoke` for one automatic pan or `-- --smoke` for two detach,
+resize, return and retirement cycles and five device replacements. Both close automatically.
+
 ## Geometry selection
 
 Run `cargo run --locked --release -p silvan --example picking` for a [flange drawing](picking/main.rs)

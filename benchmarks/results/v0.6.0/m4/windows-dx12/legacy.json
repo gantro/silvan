@@ -1,0 +1,2388 @@
+{
+  "utc": "2026-12-16T05:25:40.597346+00:00",
+  "revision": "30651937c09e+79ae39427f54de5b",
+  "harness_sha256": "386d4f02caf724105035d2636958b5a317828bd6fd15953eecb9c25db421c110",
+  "profile": "release",
+  "features": "default + devtools",
+  "machine": {
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor",
+    "os": "Windows-11-10.0.26300-SP0",
+    "architecture": "AMD64",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "logical_viewports": {
+    "parts": [
+      800,
+      600
+    ],
+    "table": [
+      420,
+      320
+    ],
+    "gantt": [
+      940,
+      556
+    ],
+    "editor": [
+      420,
+      320
+    ],
+    "windows": [
+      420,
+      320
+    ]
+  },
+  "cpu_scale": 1,
+  "dataset": "tools/baseline/README.md",
+  "cache": "new process per run, prime phases excluded from warm p95s, OS and driver caches uncontrolled",
+  "warm_run_p95": {
+    "parts.pan": {
+      "samples_per_run": 64,
+      "median_ns": 5000,
+      "min_ns": 3600,
+      "max_ns": 5200
+    },
+    "parts.pick": {
+      "samples_per_run": 64,
+      "median_ns": 173700,
+      "min_ns": 160400,
+      "max_ns": 178100
+    },
+    "table.scroll": {
+      "samples_per_run": 64,
+      "median_ns": 376800,
+      "min_ns": 353300,
+      "max_ns": 383000
+    },
+    "gantt.drag": {
+      "samples_per_run": 60,
+      "median_ns": 428700,
+      "min_ns": 419100,
+      "max_ns": 479300
+    },
+    "gantt.wheel": {
+      "samples_per_run": 56,
+      "median_ns": 4137900,
+      "min_ns": 3868800,
+      "max_ns": 4262000
+    },
+    "editor.insert": {
+      "samples_per_run": 32,
+      "median_ns": 1665900,
+      "min_ns": 1542200,
+      "max_ns": 1762900
+    },
+    "editor.delete": {
+      "samples_per_run": 32,
+      "median_ns": 1604200,
+      "min_ns": 1565800,
+      "max_ns": 1833500
+    },
+    "document.open": {
+      "samples_per_run": 100,
+      "median_ns": 2100,
+      "min_ns": 1200,
+      "max_ns": 2300
+    },
+    "document.close": {
+      "samples_per_run": 100,
+      "median_ns": 1900,
+      "min_ns": 1000,
+      "max_ns": 1900
+    }
+  },
+  "cpu_runs": [
+    {
+      "whole_process_ns": 618832800,
+      "timing": {
+        "parts.startup": {
+          "n": 1,
+          "p50_ns": 2812800,
+          "p95_ns": 2812800
+        },
+        "parts.pan_prime": {
+          "n": 1,
+          "p50_ns": 31300,
+          "p95_ns": 31300
+        },
+        "parts.pick_prime": {
+          "n": 1,
+          "p50_ns": 193500,
+          "p95_ns": 193500
+        },
+        "parts.pan": {
+          "n": 64,
+          "p50_ns": 3100.0,
+          "p95_ns": 5200
+        },
+        "parts.pick": {
+          "n": 64,
+          "p50_ns": 91750.0,
+          "p95_ns": 177400
+        },
+        "table.startup": {
+          "n": 1,
+          "p50_ns": 1859200,
+          "p95_ns": 1859200
+        },
+        "table.edit": {
+          "n": 1,
+          "p50_ns": 456100,
+          "p95_ns": 456100
+        },
+        "table.scroll_prime": {
+          "n": 1,
+          "p50_ns": 676700,
+          "p95_ns": 676700
+        },
+        "table.scroll": {
+          "n": 64,
+          "p50_ns": 303150.0,
+          "p95_ns": 363000
+        },
+        "gantt.startup": {
+          "n": 1,
+          "p50_ns": 4654400,
+          "p95_ns": 4654400
+        },
+        "gantt.drag_prime": {
+          "n": 1,
+          "p50_ns": 281500,
+          "p95_ns": 281500
+        },
+        "gantt.drag": {
+          "n": 60,
+          "p50_ns": 388100.0,
+          "p95_ns": 479300
+        },
+        "gantt.release": {
+          "n": 1,
+          "p50_ns": 621100,
+          "p95_ns": 621100
+        },
+        "gantt.wheel_prime": {
+          "n": 7,
+          "p50_ns": 1423000,
+          "p95_ns": 3909700
+        },
+        "gantt.wheel": {
+          "n": 56,
+          "p50_ns": 1406400.0,
+          "p95_ns": 3868800
+        },
+        "editor.startup": {
+          "n": 1,
+          "p50_ns": 28954600,
+          "p95_ns": 28954600
+        },
+        "editor.insert_prime": {
+          "n": 1,
+          "p50_ns": 1834200,
+          "p95_ns": 1834200
+        },
+        "editor.delete_prime": {
+          "n": 1,
+          "p50_ns": 1483700,
+          "p95_ns": 1483700
+        },
+        "editor.insert": {
+          "n": 32,
+          "p50_ns": 1301750.0,
+          "p95_ns": 1542200
+        },
+        "editor.delete": {
+          "n": 32,
+          "p50_ns": 1217350.0,
+          "p95_ns": 1604200
+        },
+        "document.startup": {
+          "n": 1,
+          "p50_ns": 7200,
+          "p95_ns": 7200
+        },
+        "document.close_prime": {
+          "n": 1,
+          "p50_ns": 2600,
+          "p95_ns": 2600
+        },
+        "document.open": {
+          "n": 100,
+          "p50_ns": 800.0,
+          "p95_ns": 1200
+        },
+        "document.close": {
+          "n": 100,
+          "p50_ns": 800.0,
+          "p95_ns": 1000
+        }
+      },
+      "work": {
+        "parts.startup": {
+          "allocations": 518,
+          "retained_delta_bytes": 2177978,
+          "peak_extra_bytes": 4011414,
+          "nodes_visited": 1,
+          "nodes_restyled": 1,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 1
+        },
+        "parts.pan_prime": {
+          "allocations": 6,
+          "retained_delta_bytes": 32,
+          "peak_extra_bytes": 608,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "parts.pick_prime": {
+          "allocations": 0,
+          "retained_delta_bytes": 0,
+          "peak_extra_bytes": 0,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "parts.pan": {
+          "allocations": 324,
+          "retained_delta_bytes": 960,
+          "peak_extra_bytes": 1072,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "parts.pick": {
+          "allocations": 0,
+          "retained_delta_bytes": 0,
+          "peak_extra_bytes": 0,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "table.startup": {
+          "allocations": 3792,
+          "retained_delta_bytes": 1464936,
+          "peak_extra_bytes": 1479592,
+          "nodes_visited": 62,
+          "nodes_restyled": 47,
+          "paragraphs_shaped": 12,
+          "paragraphs_reflowed": 11,
+          "layout_passes": 2
+        },
+        "table.edit": {
+          "allocations": 507,
+          "retained_delta_bytes": 15504,
+          "peak_extra_bytes": 30160,
+          "nodes_visited": 2,
+          "nodes_restyled": 2,
+          "paragraphs_shaped": 1,
+          "paragraphs_reflowed": 1,
+          "layout_passes": 0
+        },
+        "table.scroll_prime": {
+          "allocations": 961,
+          "retained_delta_bytes": 3136,
+          "peak_extra_bytes": 29982,
+          "nodes_visited": 12,
+          "nodes_restyled": 9,
+          "paragraphs_shaped": 1,
+          "paragraphs_reflowed": 1,
+          "layout_passes": 2
+        },
+        "table.scroll": {
+          "allocations": 41980,
+          "retained_delta_bytes": 34115,
+          "peak_extra_bytes": 41914,
+          "nodes_visited": 618,
+          "nodes_restyled": 464,
+          "paragraphs_shaped": 62,
+          "paragraphs_reflowed": 62,
+          "layout_passes": 64
+        },
+        "gantt.startup": {
+          "allocations": 12341,
+          "retained_delta_bytes": 2077531,
+          "peak_extra_bytes": 2127355,
+          "nodes_visited": 174,
+          "nodes_restyled": 155,
+          "paragraphs_shaped": 28,
+          "paragraphs_reflowed": 3,
+          "layout_passes": 3
+        },
+        "gantt.drag_prime": {
+          "allocations": 248,
+          "retained_delta_bytes": 0,
+          "peak_extra_bytes": 50048,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "gantt.drag": {
+          "allocations": 16588,
+          "retained_delta_bytes": 1234,
+          "peak_extra_bytes": 51282,
+          "nodes_visited": 3,
+          "nodes_restyled": 3,
+          "paragraphs_shaped": 3,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 3
+        },
+        "gantt.release": {
+          "allocations": 630,
+          "retained_delta_bytes": 241,
+          "peak_extra_bytes": 50289,
+          "nodes_visited": 4,
+          "nodes_restyled": 4,
+          "paragraphs_shaped": 2,
+          "paragraphs_reflowed": 2,
+          "layout_passes": 0
+        },
+        "gantt.wheel_prime": {
+          "allocations": 26204,
+          "retained_delta_bytes": 464,
+          "peak_extra_bytes": 143061,
+          "nodes_visited": 538,
+          "nodes_restyled": 476,
+          "paragraphs_shaped": 30,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 5
+        },
+        "gantt.wheel": {
+          "allocations": 208810,
+          "retained_delta_bytes": 85376,
+          "peak_extra_bytes": 232938,
+          "nodes_visited": 4288,
+          "nodes_restyled": 3792,
+          "paragraphs_shaped": 240,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 40
+        },
+        "editor.startup": {
+          "allocations": 114725,
+          "retained_delta_bytes": 4206884,
+          "peak_extra_bytes": 4656900,
+          "nodes_visited": 2,
+          "nodes_restyled": 2,
+          "paragraphs_shaped": 1001,
+          "paragraphs_reflowed": 1001,
+          "layout_passes": 1
+        },
+        "editor.insert_prime": {
+          "allocations": 6221,
+          "retained_delta_bytes": 2660,
+          "peak_extra_bytes": 452900,
+          "nodes_visited": 1,
+          "nodes_restyled": 1,
+          "paragraphs_shaped": 1,
+          "paragraphs_reflowed": 1,
+          "layout_passes": 0
+        },
+        "editor.delete_prime": {
+          "allocations": 6170,
+          "retained_delta_bytes": -746,
+          "peak_extra_bytes": 449270,
+          "nodes_visited": 1,
+          "nodes_restyled": 1,
+          "paragraphs_shaped": 1,
+          "paragraphs_reflowed": 1,
+          "layout_passes": 0
+        },
+        "editor.insert": {
+          "allocations": 198789,
+          "retained_delta_bytes": 32864,
+          "peak_extra_bytes": 455596,
+          "nodes_visited": 32,
+          "nodes_restyled": 32,
+          "paragraphs_shaped": 32,
+          "paragraphs_reflowed": 32,
+          "layout_passes": 0
+        },
+        "editor.delete": {
+          "allocations": 197444,
+          "retained_delta_bytes": -22912,
+          "peak_extra_bytes": 449782,
+          "nodes_visited": 32,
+          "nodes_restyled": 32,
+          "paragraphs_shaped": 32,
+          "paragraphs_reflowed": 32,
+          "layout_passes": 0
+        },
+        "document.startup": {
+          "allocations": 21,
+          "retained_delta_bytes": 1387,
+          "peak_extra_bytes": 1483,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "document.close_prime": {
+          "allocations": 1,
+          "retained_delta_bytes": -635,
+          "peak_extra_bytes": 16,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "document.open": {
+          "allocations": 1704,
+          "retained_delta_bytes": 64552,
+          "peak_extra_bytes": 1244,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "document.close": {
+          "allocations": 100,
+          "retained_delta_bytes": -63592,
+          "peak_extra_bytes": 16,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        }
+      }
+    },
+    {
+      "whole_process_ns": 389455600,
+      "timing": {
+        "parts.startup": {
+          "n": 1,
+          "p50_ns": 1805600,
+          "p95_ns": 1805600
+        },
+        "parts.pan_prime": {
+          "n": 1,
+          "p50_ns": 12100,
+          "p95_ns": 12100
+        },
+        "parts.pick_prime": {
+          "n": 1,
+          "p50_ns": 168500,
+          "p95_ns": 168500
+        },
+        "parts.pan": {
+          "n": 64,
+          "p50_ns": 2300.0,
+          "p95_ns": 3600
+        },
+        "parts.pick": {
+          "n": 64,
+          "p50_ns": 83000.0,
+          "p95_ns": 173700
+        },
+        "table.startup": {
+          "n": 1,
+          "p50_ns": 1599300,
+          "p95_ns": 1599300
+        },
+        "table.edit": {
+          "n": 1,
+          "p50_ns": 294400,
+          "p95_ns": 294400
+        },
+        "table.scroll_prime": {
+          "n": 1,
+          "p50_ns": 431600,
+          "p95_ns": 431600
+        },
+        "table.scroll": {
+          "n": 64,
+          "p50_ns": 317800.0,
+          "p95_ns": 353300
+        },
+        "gantt.startup": {
+          "n": 1,
+          "p50_ns": 4095300,
+          "p95_ns": 4095300
+        },
+        "gantt.drag_prime": {
+          "n": 1,
+          "p50_ns": 252900,
+          "p95_ns": 252900
+        },
+        "gantt.drag": {
+          "n": 60,
+          "p50_ns": 266700.0,
+          "p95_ns": 419100
+        },
+        "gantt.release": {
+          "n": 1,
+          "p50_ns": 417000,
+          "p95_ns": 417000
+        },
+        "gantt.wheel_prime": {
+          "n": 7,
+          "p50_ns": 1439500,
+          "p95_ns": 4123500
+        },
+        "gantt.wheel": {
+          "n": 56,
+          "p50_ns": 1214500.0,
+          "p95_ns": 4077200
+        },
+        "editor.startup": {
+          "n": 1,
+          "p50_ns": 19476800,
+          "p95_ns": 19476800
+        },
+        "editor.insert_prime": {
+          "n": 1,
+          "p50_ns": 1246300,
+          "p95_ns": 1246300
+        },
+        "editor.delete_prime": {
+          "n": 1,
+          "p50_ns": 1136900,
+          "p95_ns": 1136900
+        },
+        "editor.insert": {
+          "n": 32,
+          "p50_ns": 1163200.0,
+          "p95_ns": 1762900
+        },
+        "editor.delete": {
+          "n": 32,
+          "p50_ns": 1216500.0,
+          "p95_ns": 1595700
+        },
+        "document.startup": {
+          "n": 1,
+          "p50_ns": 8400,
+          "p95_ns": 8400
+        },
+        "document.close_prime": {
+          "n": 1,
+          "p50_ns": 3100,
+          "p95_ns": 3100
+        },
+        "document.open": {
+          "n": 100,
+          "p50_ns": 1500.0,
+          "p95_ns": 1800
+        },
+        "document.close": {
+          "n": 100,
+          "p50_ns": 1500.0,
+          "p95_ns": 1700
+        }
+      },
+      "work": {
+        "parts.startup": {
+          "allocations": 518,
+          "retained_delta_bytes": 2177978,
+          "peak_extra_bytes": 4011414,
+          "nodes_visited": 1,
+          "nodes_restyled": 1,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 1
+        },
+        "parts.pan_prime": {
+          "allocations": 6,
+          "retained_delta_bytes": 32,
+          "peak_extra_bytes": 608,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "parts.pick_prime": {
+          "allocations": 0,
+          "retained_delta_bytes": 0,
+          "peak_extra_bytes": 0,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "parts.pan": {
+          "allocations": 324,
+          "retained_delta_bytes": 960,
+          "peak_extra_bytes": 1072,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "parts.pick": {
+          "allocations": 0,
+          "retained_delta_bytes": 0,
+          "peak_extra_bytes": 0,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "table.startup": {
+          "allocations": 3792,
+          "retained_delta_bytes": 1464936,
+          "peak_extra_bytes": 1479592,
+          "nodes_visited": 62,
+          "nodes_restyled": 47,
+          "paragraphs_shaped": 12,
+          "paragraphs_reflowed": 11,
+          "layout_passes": 2
+        },
+        "table.edit": {
+          "allocations": 507,
+          "retained_delta_bytes": 15504,
+          "peak_extra_bytes": 30160,
+          "nodes_visited": 2,
+          "nodes_restyled": 2,
+          "paragraphs_shaped": 1,
+          "paragraphs_reflowed": 1,
+          "layout_passes": 0
+        },
+        "table.scroll_prime": {
+          "allocations": 961,
+          "retained_delta_bytes": 3136,
+          "peak_extra_bytes": 29982,
+          "nodes_visited": 12,
+          "nodes_restyled": 9,
+          "paragraphs_shaped": 1,
+          "paragraphs_reflowed": 1,
+          "layout_passes": 2
+        },
+        "table.scroll": {
+          "allocations": 41980,
+          "retained_delta_bytes": 34115,
+          "peak_extra_bytes": 46238,
+          "nodes_visited": 618,
+          "nodes_restyled": 464,
+          "paragraphs_shaped": 62,
+          "paragraphs_reflowed": 62,
+          "layout_passes": 64
+        },
+        "gantt.startup": {
+          "allocations": 12341,
+          "retained_delta_bytes": 2077531,
+          "peak_extra_bytes": 2127355,
+          "nodes_visited": 174,
+          "nodes_restyled": 155,
+          "paragraphs_shaped": 28,
+          "paragraphs_reflowed": 3,
+          "layout_passes": 3
+        },
+        "gantt.drag_prime": {
+          "allocations": 248,
+          "retained_delta_bytes": 0,
+          "peak_extra_bytes": 50048,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "gantt.drag": {
+          "allocations": 16588,
+          "retained_delta_bytes": 1234,
+          "peak_extra_bytes": 51282,
+          "nodes_visited": 3,
+          "nodes_restyled": 3,
+          "paragraphs_shaped": 3,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 3
+        },
+        "gantt.release": {
+          "allocations": 630,
+          "retained_delta_bytes": 241,
+          "peak_extra_bytes": 50289,
+          "nodes_visited": 4,
+          "nodes_restyled": 4,
+          "paragraphs_shaped": 2,
+          "paragraphs_reflowed": 2,
+          "layout_passes": 0
+        },
+        "gantt.wheel_prime": {
+          "allocations": 26206,
+          "retained_delta_bytes": 18576,
+          "peak_extra_bytes": 155925,
+          "nodes_visited": 538,
+          "nodes_restyled": 476,
+          "paragraphs_shaped": 30,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 5
+        },
+        "gantt.wheel": {
+          "allocations": 208809,
+          "retained_delta_bytes": 80128,
+          "peak_extra_bytes": 225002,
+          "nodes_visited": 4288,
+          "nodes_restyled": 3792,
+          "paragraphs_shaped": 240,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 40
+        },
+        "editor.startup": {
+          "allocations": 114725,
+          "retained_delta_bytes": 4206884,
+          "peak_extra_bytes": 4656900,
+          "nodes_visited": 2,
+          "nodes_restyled": 2,
+          "paragraphs_shaped": 1001,
+          "paragraphs_reflowed": 1001,
+          "layout_passes": 1
+        },
+        "editor.insert_prime": {
+          "allocations": 6221,
+          "retained_delta_bytes": 2660,
+          "peak_extra_bytes": 452900,
+          "nodes_visited": 1,
+          "nodes_restyled": 1,
+          "paragraphs_shaped": 1,
+          "paragraphs_reflowed": 1,
+          "layout_passes": 0
+        },
+        "editor.delete_prime": {
+          "allocations": 6170,
+          "retained_delta_bytes": -746,
+          "peak_extra_bytes": 449270,
+          "nodes_visited": 1,
+          "nodes_restyled": 1,
+          "paragraphs_shaped": 1,
+          "paragraphs_reflowed": 1,
+          "layout_passes": 0
+        },
+        "editor.insert": {
+          "allocations": 198789,
+          "retained_delta_bytes": 32864,
+          "peak_extra_bytes": 455596,
+          "nodes_visited": 32,
+          "nodes_restyled": 32,
+          "paragraphs_shaped": 32,
+          "paragraphs_reflowed": 32,
+          "layout_passes": 0
+        },
+        "editor.delete": {
+          "allocations": 197444,
+          "retained_delta_bytes": -22912,
+          "peak_extra_bytes": 449782,
+          "nodes_visited": 32,
+          "nodes_restyled": 32,
+          "paragraphs_shaped": 32,
+          "paragraphs_reflowed": 32,
+          "layout_passes": 0
+        },
+        "document.startup": {
+          "allocations": 21,
+          "retained_delta_bytes": 1387,
+          "peak_extra_bytes": 1483,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "document.close_prime": {
+          "allocations": 1,
+          "retained_delta_bytes": -635,
+          "peak_extra_bytes": 16,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "document.open": {
+          "allocations": 1704,
+          "retained_delta_bytes": 64552,
+          "peak_extra_bytes": 1244,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "document.close": {
+          "allocations": 100,
+          "retained_delta_bytes": -63592,
+          "peak_extra_bytes": 16,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        }
+      }
+    },
+    {
+      "whole_process_ns": 435930800,
+      "timing": {
+        "parts.startup": {
+          "n": 1,
+          "p50_ns": 1761100,
+          "p95_ns": 1761100
+        },
+        "parts.pan_prime": {
+          "n": 1,
+          "p50_ns": 18500,
+          "p95_ns": 18500
+        },
+        "parts.pick_prime": {
+          "n": 1,
+          "p50_ns": 187100,
+          "p95_ns": 187100
+        },
+        "parts.pan": {
+          "n": 64,
+          "p50_ns": 3000.0,
+          "p95_ns": 5000
+        },
+        "parts.pick": {
+          "n": 64,
+          "p50_ns": 78650.0,
+          "p95_ns": 160400
+        },
+        "table.startup": {
+          "n": 1,
+          "p50_ns": 2347600,
+          "p95_ns": 2347600
+        },
+        "table.edit": {
+          "n": 1,
+          "p50_ns": 476900,
+          "p95_ns": 476900
+        },
+        "table.scroll_prime": {
+          "n": 1,
+          "p50_ns": 710200,
+          "p95_ns": 710200
+        },
+        "table.scroll": {
+          "n": 64,
+          "p50_ns": 356200.0,
+          "p95_ns": 383000
+        },
+        "gantt.startup": {
+          "n": 1,
+          "p50_ns": 6512800,
+          "p95_ns": 6512800
+        },
+        "gantt.drag_prime": {
+          "n": 1,
+          "p50_ns": 425600,
+          "p95_ns": 425600
+        },
+        "gantt.drag": {
+          "n": 60,
+          "p50_ns": 267800.0,
+          "p95_ns": 420100
+        },
+        "gantt.release": {
+          "n": 1,
+          "p50_ns": 416700,
+          "p95_ns": 416700
+        },
+        "gantt.wheel_prime": {
+          "n": 7,
+          "p50_ns": 1530700,
+          "p95_ns": 4203200
+        },
+        "gantt.wheel": {
+          "n": 56,
+          "p50_ns": 1460300.0,
+          "p95_ns": 4137900
+        },
+        "editor.startup": {
+          "n": 1,
+          "p50_ns": 30257500,
+          "p95_ns": 30257500
+        },
+        "editor.insert_prime": {
+          "n": 1,
+          "p50_ns": 1681400,
+          "p95_ns": 1681400
+        },
+        "editor.delete_prime": {
+          "n": 1,
+          "p50_ns": 1639500,
+          "p95_ns": 1639500
+        },
+        "editor.insert": {
+          "n": 32,
+          "p50_ns": 1515350.0,
+          "p95_ns": 1665900
+        },
+        "editor.delete": {
+          "n": 32,
+          "p50_ns": 1536900.0,
+          "p95_ns": 1833500
+        },
+        "document.startup": {
+          "n": 1,
+          "p50_ns": 8800,
+          "p95_ns": 8800
+        },
+        "document.close_prime": {
+          "n": 1,
+          "p50_ns": 3700,
+          "p95_ns": 3700
+        },
+        "document.open": {
+          "n": 100,
+          "p50_ns": 1900.0,
+          "p95_ns": 2300
+        },
+        "document.close": {
+          "n": 100,
+          "p50_ns": 1700.0,
+          "p95_ns": 1900
+        }
+      },
+      "work": {
+        "parts.startup": {
+          "allocations": 518,
+          "retained_delta_bytes": 2177978,
+          "peak_extra_bytes": 4011414,
+          "nodes_visited": 1,
+          "nodes_restyled": 1,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 1
+        },
+        "parts.pan_prime": {
+          "allocations": 6,
+          "retained_delta_bytes": 32,
+          "peak_extra_bytes": 608,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "parts.pick_prime": {
+          "allocations": 0,
+          "retained_delta_bytes": 0,
+          "peak_extra_bytes": 0,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "parts.pan": {
+          "allocations": 324,
+          "retained_delta_bytes": 960,
+          "peak_extra_bytes": 1072,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "parts.pick": {
+          "allocations": 0,
+          "retained_delta_bytes": 0,
+          "peak_extra_bytes": 0,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "table.startup": {
+          "allocations": 3792,
+          "retained_delta_bytes": 1464936,
+          "peak_extra_bytes": 1479592,
+          "nodes_visited": 62,
+          "nodes_restyled": 47,
+          "paragraphs_shaped": 12,
+          "paragraphs_reflowed": 11,
+          "layout_passes": 2
+        },
+        "table.edit": {
+          "allocations": 507,
+          "retained_delta_bytes": 15504,
+          "peak_extra_bytes": 30160,
+          "nodes_visited": 2,
+          "nodes_restyled": 2,
+          "paragraphs_shaped": 1,
+          "paragraphs_reflowed": 1,
+          "layout_passes": 0
+        },
+        "table.scroll_prime": {
+          "allocations": 961,
+          "retained_delta_bytes": 3136,
+          "peak_extra_bytes": 29982,
+          "nodes_visited": 12,
+          "nodes_restyled": 9,
+          "paragraphs_shaped": 1,
+          "paragraphs_reflowed": 1,
+          "layout_passes": 2
+        },
+        "table.scroll": {
+          "allocations": 41980,
+          "retained_delta_bytes": 34115,
+          "peak_extra_bytes": 41914,
+          "nodes_visited": 618,
+          "nodes_restyled": 464,
+          "paragraphs_shaped": 62,
+          "paragraphs_reflowed": 62,
+          "layout_passes": 64
+        },
+        "gantt.startup": {
+          "allocations": 12341,
+          "retained_delta_bytes": 2077531,
+          "peak_extra_bytes": 2127355,
+          "nodes_visited": 174,
+          "nodes_restyled": 155,
+          "paragraphs_shaped": 28,
+          "paragraphs_reflowed": 3,
+          "layout_passes": 3
+        },
+        "gantt.drag_prime": {
+          "allocations": 248,
+          "retained_delta_bytes": 0,
+          "peak_extra_bytes": 50048,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "gantt.drag": {
+          "allocations": 16588,
+          "retained_delta_bytes": 1234,
+          "peak_extra_bytes": 51282,
+          "nodes_visited": 3,
+          "nodes_restyled": 3,
+          "paragraphs_shaped": 3,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 3
+        },
+        "gantt.release": {
+          "allocations": 630,
+          "retained_delta_bytes": 241,
+          "peak_extra_bytes": 50289,
+          "nodes_visited": 4,
+          "nodes_restyled": 4,
+          "paragraphs_shaped": 2,
+          "paragraphs_reflowed": 2,
+          "layout_passes": 0
+        },
+        "gantt.wheel_prime": {
+          "allocations": 26205,
+          "retained_delta_bytes": 5712,
+          "peak_extra_bytes": 143061,
+          "nodes_visited": 538,
+          "nodes_restyled": 476,
+          "paragraphs_shaped": 30,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 5
+        },
+        "gantt.wheel": {
+          "allocations": 208809,
+          "retained_delta_bytes": 12864,
+          "peak_extra_bytes": 143061,
+          "nodes_visited": 4288,
+          "nodes_restyled": 3792,
+          "paragraphs_shaped": 240,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 40
+        },
+        "editor.startup": {
+          "allocations": 114725,
+          "retained_delta_bytes": 4206884,
+          "peak_extra_bytes": 4656900,
+          "nodes_visited": 2,
+          "nodes_restyled": 2,
+          "paragraphs_shaped": 1001,
+          "paragraphs_reflowed": 1001,
+          "layout_passes": 1
+        },
+        "editor.insert_prime": {
+          "allocations": 6221,
+          "retained_delta_bytes": 2660,
+          "peak_extra_bytes": 452900,
+          "nodes_visited": 1,
+          "nodes_restyled": 1,
+          "paragraphs_shaped": 1,
+          "paragraphs_reflowed": 1,
+          "layout_passes": 0
+        },
+        "editor.delete_prime": {
+          "allocations": 6170,
+          "retained_delta_bytes": -746,
+          "peak_extra_bytes": 449270,
+          "nodes_visited": 1,
+          "nodes_restyled": 1,
+          "paragraphs_shaped": 1,
+          "paragraphs_reflowed": 1,
+          "layout_passes": 0
+        },
+        "editor.insert": {
+          "allocations": 198789,
+          "retained_delta_bytes": 32864,
+          "peak_extra_bytes": 455596,
+          "nodes_visited": 32,
+          "nodes_restyled": 32,
+          "paragraphs_shaped": 32,
+          "paragraphs_reflowed": 32,
+          "layout_passes": 0
+        },
+        "editor.delete": {
+          "allocations": 197444,
+          "retained_delta_bytes": -22912,
+          "peak_extra_bytes": 449782,
+          "nodes_visited": 32,
+          "nodes_restyled": 32,
+          "paragraphs_shaped": 32,
+          "paragraphs_reflowed": 32,
+          "layout_passes": 0
+        },
+        "document.startup": {
+          "allocations": 21,
+          "retained_delta_bytes": 1387,
+          "peak_extra_bytes": 1483,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "document.close_prime": {
+          "allocations": 1,
+          "retained_delta_bytes": -635,
+          "peak_extra_bytes": 16,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "document.open": {
+          "allocations": 1704,
+          "retained_delta_bytes": 64552,
+          "peak_extra_bytes": 1244,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "document.close": {
+          "allocations": 100,
+          "retained_delta_bytes": -63592,
+          "peak_extra_bytes": 16,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        }
+      }
+    },
+    {
+      "whole_process_ns": 421538500,
+      "timing": {
+        "parts.startup": {
+          "n": 1,
+          "p50_ns": 2024700,
+          "p95_ns": 2024700
+        },
+        "parts.pan_prime": {
+          "n": 1,
+          "p50_ns": 17100,
+          "p95_ns": 17100
+        },
+        "parts.pick_prime": {
+          "n": 1,
+          "p50_ns": 166700,
+          "p95_ns": 166700
+        },
+        "parts.pan": {
+          "n": 64,
+          "p50_ns": 3850.0,
+          "p95_ns": 5000
+        },
+        "parts.pick": {
+          "n": 64,
+          "p50_ns": 79400.0,
+          "p95_ns": 167900
+        },
+        "table.startup": {
+          "n": 1,
+          "p50_ns": 1734100,
+          "p95_ns": 1734100
+        },
+        "table.edit": {
+          "n": 1,
+          "p50_ns": 285600,
+          "p95_ns": 285600
+        },
+        "table.scroll_prime": {
+          "n": 1,
+          "p50_ns": 469400,
+          "p95_ns": 469400
+        },
+        "table.scroll": {
+          "n": 64,
+          "p50_ns": 251000.0,
+          "p95_ns": 380000
+        },
+        "gantt.startup": {
+          "n": 1,
+          "p50_ns": 4318200,
+          "p95_ns": 4318200
+        },
+        "gantt.drag_prime": {
+          "n": 1,
+          "p50_ns": 279200,
+          "p95_ns": 279200
+        },
+        "gantt.drag": {
+          "n": 60,
+          "p50_ns": 407700.0,
+          "p95_ns": 428700
+        },
+        "gantt.release": {
+          "n": 1,
+          "p50_ns": 620300,
+          "p95_ns": 620300
+        },
+        "gantt.wheel_prime": {
+          "n": 7,
+          "p50_ns": 1245100,
+          "p95_ns": 4330600
+        },
+        "gantt.wheel": {
+          "n": 56,
+          "p50_ns": 1479700.0,
+          "p95_ns": 4262000
+        },
+        "editor.startup": {
+          "n": 1,
+          "p50_ns": 27103300,
+          "p95_ns": 27103300
+        },
+        "editor.insert_prime": {
+          "n": 1,
+          "p50_ns": 1867200,
+          "p95_ns": 1867200
+        },
+        "editor.delete_prime": {
+          "n": 1,
+          "p50_ns": 1648000,
+          "p95_ns": 1648000
+        },
+        "editor.insert": {
+          "n": 32,
+          "p50_ns": 1525550.0,
+          "p95_ns": 1701700
+        },
+        "editor.delete": {
+          "n": 32,
+          "p50_ns": 1463700.0,
+          "p95_ns": 1704900
+        },
+        "document.startup": {
+          "n": 1,
+          "p50_ns": 8700,
+          "p95_ns": 8700
+        },
+        "document.close_prime": {
+          "n": 1,
+          "p50_ns": 3700,
+          "p95_ns": 3700
+        },
+        "document.open": {
+          "n": 100,
+          "p50_ns": 1900.0,
+          "p95_ns": 2300
+        },
+        "document.close": {
+          "n": 100,
+          "p50_ns": 1800.0,
+          "p95_ns": 1900
+        }
+      },
+      "work": {
+        "parts.startup": {
+          "allocations": 518,
+          "retained_delta_bytes": 2177978,
+          "peak_extra_bytes": 4011414,
+          "nodes_visited": 1,
+          "nodes_restyled": 1,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 1
+        },
+        "parts.pan_prime": {
+          "allocations": 6,
+          "retained_delta_bytes": 32,
+          "peak_extra_bytes": 608,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "parts.pick_prime": {
+          "allocations": 0,
+          "retained_delta_bytes": 0,
+          "peak_extra_bytes": 0,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "parts.pan": {
+          "allocations": 324,
+          "retained_delta_bytes": 960,
+          "peak_extra_bytes": 1072,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "parts.pick": {
+          "allocations": 0,
+          "retained_delta_bytes": 0,
+          "peak_extra_bytes": 0,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "table.startup": {
+          "allocations": 3792,
+          "retained_delta_bytes": 1464936,
+          "peak_extra_bytes": 1479592,
+          "nodes_visited": 62,
+          "nodes_restyled": 47,
+          "paragraphs_shaped": 12,
+          "paragraphs_reflowed": 11,
+          "layout_passes": 2
+        },
+        "table.edit": {
+          "allocations": 507,
+          "retained_delta_bytes": 15504,
+          "peak_extra_bytes": 30160,
+          "nodes_visited": 2,
+          "nodes_restyled": 2,
+          "paragraphs_shaped": 1,
+          "paragraphs_reflowed": 1,
+          "layout_passes": 0
+        },
+        "table.scroll_prime": {
+          "allocations": 961,
+          "retained_delta_bytes": 3136,
+          "peak_extra_bytes": 29982,
+          "nodes_visited": 12,
+          "nodes_restyled": 9,
+          "paragraphs_shaped": 1,
+          "paragraphs_reflowed": 1,
+          "layout_passes": 2
+        },
+        "table.scroll": {
+          "allocations": 41980,
+          "retained_delta_bytes": 34115,
+          "peak_extra_bytes": 46238,
+          "nodes_visited": 618,
+          "nodes_restyled": 464,
+          "paragraphs_shaped": 62,
+          "paragraphs_reflowed": 62,
+          "layout_passes": 64
+        },
+        "gantt.startup": {
+          "allocations": 12341,
+          "retained_delta_bytes": 2077531,
+          "peak_extra_bytes": 2127355,
+          "nodes_visited": 174,
+          "nodes_restyled": 155,
+          "paragraphs_shaped": 28,
+          "paragraphs_reflowed": 3,
+          "layout_passes": 3
+        },
+        "gantt.drag_prime": {
+          "allocations": 248,
+          "retained_delta_bytes": 0,
+          "peak_extra_bytes": 50048,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "gantt.drag": {
+          "allocations": 16588,
+          "retained_delta_bytes": 1234,
+          "peak_extra_bytes": 51282,
+          "nodes_visited": 3,
+          "nodes_restyled": 3,
+          "paragraphs_shaped": 3,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 3
+        },
+        "gantt.release": {
+          "allocations": 630,
+          "retained_delta_bytes": 241,
+          "peak_extra_bytes": 50289,
+          "nodes_visited": 4,
+          "nodes_restyled": 4,
+          "paragraphs_shaped": 2,
+          "paragraphs_reflowed": 2,
+          "layout_passes": 0
+        },
+        "gantt.wheel_prime": {
+          "allocations": 26205,
+          "retained_delta_bytes": 5712,
+          "peak_extra_bytes": 143061,
+          "nodes_visited": 538,
+          "nodes_restyled": 476,
+          "paragraphs_shaped": 30,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 5
+        },
+        "gantt.wheel": {
+          "allocations": 208810,
+          "retained_delta_bytes": 92992,
+          "peak_extra_bytes": 237148,
+          "nodes_visited": 4288,
+          "nodes_restyled": 3792,
+          "paragraphs_shaped": 240,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 40
+        },
+        "editor.startup": {
+          "allocations": 114725,
+          "retained_delta_bytes": 4206884,
+          "peak_extra_bytes": 4656900,
+          "nodes_visited": 2,
+          "nodes_restyled": 2,
+          "paragraphs_shaped": 1001,
+          "paragraphs_reflowed": 1001,
+          "layout_passes": 1
+        },
+        "editor.insert_prime": {
+          "allocations": 6221,
+          "retained_delta_bytes": 2660,
+          "peak_extra_bytes": 452900,
+          "nodes_visited": 1,
+          "nodes_restyled": 1,
+          "paragraphs_shaped": 1,
+          "paragraphs_reflowed": 1,
+          "layout_passes": 0
+        },
+        "editor.delete_prime": {
+          "allocations": 6170,
+          "retained_delta_bytes": -746,
+          "peak_extra_bytes": 449270,
+          "nodes_visited": 1,
+          "nodes_restyled": 1,
+          "paragraphs_shaped": 1,
+          "paragraphs_reflowed": 1,
+          "layout_passes": 0
+        },
+        "editor.insert": {
+          "allocations": 198789,
+          "retained_delta_bytes": 32864,
+          "peak_extra_bytes": 455596,
+          "nodes_visited": 32,
+          "nodes_restyled": 32,
+          "paragraphs_shaped": 32,
+          "paragraphs_reflowed": 32,
+          "layout_passes": 0
+        },
+        "editor.delete": {
+          "allocations": 197444,
+          "retained_delta_bytes": -22912,
+          "peak_extra_bytes": 449782,
+          "nodes_visited": 32,
+          "nodes_restyled": 32,
+          "paragraphs_shaped": 32,
+          "paragraphs_reflowed": 32,
+          "layout_passes": 0
+        },
+        "document.startup": {
+          "allocations": 21,
+          "retained_delta_bytes": 1387,
+          "peak_extra_bytes": 1483,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "document.close_prime": {
+          "allocations": 1,
+          "retained_delta_bytes": -635,
+          "peak_extra_bytes": 16,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "document.open": {
+          "allocations": 1704,
+          "retained_delta_bytes": 64552,
+          "peak_extra_bytes": 1244,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "document.close": {
+          "allocations": 100,
+          "retained_delta_bytes": -63592,
+          "peak_extra_bytes": 16,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        }
+      }
+    },
+    {
+      "whole_process_ns": 433916600,
+      "timing": {
+        "parts.startup": {
+          "n": 1,
+          "p50_ns": 2636200,
+          "p95_ns": 2636200
+        },
+        "parts.pan_prime": {
+          "n": 1,
+          "p50_ns": 20200,
+          "p95_ns": 20200
+        },
+        "parts.pick_prime": {
+          "n": 1,
+          "p50_ns": 188600,
+          "p95_ns": 188600
+        },
+        "parts.pan": {
+          "n": 64,
+          "p50_ns": 4400.0,
+          "p95_ns": 5200
+        },
+        "parts.pick": {
+          "n": 64,
+          "p50_ns": 87050.0,
+          "p95_ns": 178100
+        },
+        "table.startup": {
+          "n": 1,
+          "p50_ns": 2449300,
+          "p95_ns": 2449300
+        },
+        "table.edit": {
+          "n": 1,
+          "p50_ns": 481300,
+          "p95_ns": 481300
+        },
+        "table.scroll_prime": {
+          "n": 1,
+          "p50_ns": 711000,
+          "p95_ns": 711000
+        },
+        "table.scroll": {
+          "n": 64,
+          "p50_ns": 350500.0,
+          "p95_ns": 376800
+        },
+        "gantt.startup": {
+          "n": 1,
+          "p50_ns": 6205000,
+          "p95_ns": 6205000
+        },
+        "gantt.drag_prime": {
+          "n": 1,
+          "p50_ns": 268100,
+          "p95_ns": 268100
+        },
+        "gantt.drag": {
+          "n": 60,
+          "p50_ns": 410450.0,
+          "p95_ns": 463600
+        },
+        "gantt.release": {
+          "n": 1,
+          "p50_ns": 399600,
+          "p95_ns": 399600
+        },
+        "gantt.wheel_prime": {
+          "n": 7,
+          "p50_ns": 1393100,
+          "p95_ns": 4324100
+        },
+        "gantt.wheel": {
+          "n": 56,
+          "p50_ns": 1356850.0,
+          "p95_ns": 4202500
+        },
+        "editor.startup": {
+          "n": 1,
+          "p50_ns": 28409900,
+          "p95_ns": 28409900
+        },
+        "editor.insert_prime": {
+          "n": 1,
+          "p50_ns": 1929500,
+          "p95_ns": 1929500
+        },
+        "editor.delete_prime": {
+          "n": 1,
+          "p50_ns": 1478800,
+          "p95_ns": 1478800
+        },
+        "editor.insert": {
+          "n": 32,
+          "p50_ns": 1377900.0,
+          "p95_ns": 1618500
+        },
+        "editor.delete": {
+          "n": 32,
+          "p50_ns": 1258000.0,
+          "p95_ns": 1565800
+        },
+        "document.startup": {
+          "n": 1,
+          "p50_ns": 6700,
+          "p95_ns": 6700
+        },
+        "document.close_prime": {
+          "n": 1,
+          "p50_ns": 3300,
+          "p95_ns": 3300
+        },
+        "document.open": {
+          "n": 100,
+          "p50_ns": 1750.0,
+          "p95_ns": 2100
+        },
+        "document.close": {
+          "n": 100,
+          "p50_ns": 1600.0,
+          "p95_ns": 1900
+        }
+      },
+      "work": {
+        "parts.startup": {
+          "allocations": 518,
+          "retained_delta_bytes": 2177978,
+          "peak_extra_bytes": 4011414,
+          "nodes_visited": 1,
+          "nodes_restyled": 1,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 1
+        },
+        "parts.pan_prime": {
+          "allocations": 6,
+          "retained_delta_bytes": 32,
+          "peak_extra_bytes": 608,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "parts.pick_prime": {
+          "allocations": 0,
+          "retained_delta_bytes": 0,
+          "peak_extra_bytes": 0,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "parts.pan": {
+          "allocations": 324,
+          "retained_delta_bytes": 960,
+          "peak_extra_bytes": 1072,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "parts.pick": {
+          "allocations": 0,
+          "retained_delta_bytes": 0,
+          "peak_extra_bytes": 0,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "table.startup": {
+          "allocations": 3792,
+          "retained_delta_bytes": 1464936,
+          "peak_extra_bytes": 1479592,
+          "nodes_visited": 62,
+          "nodes_restyled": 47,
+          "paragraphs_shaped": 12,
+          "paragraphs_reflowed": 11,
+          "layout_passes": 2
+        },
+        "table.edit": {
+          "allocations": 507,
+          "retained_delta_bytes": 15504,
+          "peak_extra_bytes": 30160,
+          "nodes_visited": 2,
+          "nodes_restyled": 2,
+          "paragraphs_shaped": 1,
+          "paragraphs_reflowed": 1,
+          "layout_passes": 0
+        },
+        "table.scroll_prime": {
+          "allocations": 961,
+          "retained_delta_bytes": 3136,
+          "peak_extra_bytes": 29982,
+          "nodes_visited": 12,
+          "nodes_restyled": 9,
+          "paragraphs_shaped": 1,
+          "paragraphs_reflowed": 1,
+          "layout_passes": 2
+        },
+        "table.scroll": {
+          "allocations": 41980,
+          "retained_delta_bytes": 34115,
+          "peak_extra_bytes": 46238,
+          "nodes_visited": 618,
+          "nodes_restyled": 464,
+          "paragraphs_shaped": 62,
+          "paragraphs_reflowed": 62,
+          "layout_passes": 64
+        },
+        "gantt.startup": {
+          "allocations": 12341,
+          "retained_delta_bytes": 2077531,
+          "peak_extra_bytes": 2127355,
+          "nodes_visited": 174,
+          "nodes_restyled": 155,
+          "paragraphs_shaped": 28,
+          "paragraphs_reflowed": 3,
+          "layout_passes": 3
+        },
+        "gantt.drag_prime": {
+          "allocations": 248,
+          "retained_delta_bytes": 0,
+          "peak_extra_bytes": 50048,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "gantt.drag": {
+          "allocations": 16588,
+          "retained_delta_bytes": 1234,
+          "peak_extra_bytes": 51282,
+          "nodes_visited": 3,
+          "nodes_restyled": 3,
+          "paragraphs_shaped": 3,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 3
+        },
+        "gantt.release": {
+          "allocations": 630,
+          "retained_delta_bytes": 241,
+          "peak_extra_bytes": 50289,
+          "nodes_visited": 4,
+          "nodes_restyled": 4,
+          "paragraphs_shaped": 2,
+          "paragraphs_reflowed": 2,
+          "layout_passes": 0
+        },
+        "gantt.wheel_prime": {
+          "allocations": 26205,
+          "retained_delta_bytes": 5712,
+          "peak_extra_bytes": 143061,
+          "nodes_visited": 538,
+          "nodes_restyled": 476,
+          "paragraphs_shaped": 30,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 5
+        },
+        "gantt.wheel": {
+          "allocations": 208810,
+          "retained_delta_bytes": 92992,
+          "peak_extra_bytes": 214852,
+          "nodes_visited": 4288,
+          "nodes_restyled": 3792,
+          "paragraphs_shaped": 240,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 40
+        },
+        "editor.startup": {
+          "allocations": 114725,
+          "retained_delta_bytes": 4206884,
+          "peak_extra_bytes": 4656900,
+          "nodes_visited": 2,
+          "nodes_restyled": 2,
+          "paragraphs_shaped": 1001,
+          "paragraphs_reflowed": 1001,
+          "layout_passes": 1
+        },
+        "editor.insert_prime": {
+          "allocations": 6221,
+          "retained_delta_bytes": 2660,
+          "peak_extra_bytes": 452900,
+          "nodes_visited": 1,
+          "nodes_restyled": 1,
+          "paragraphs_shaped": 1,
+          "paragraphs_reflowed": 1,
+          "layout_passes": 0
+        },
+        "editor.delete_prime": {
+          "allocations": 6170,
+          "retained_delta_bytes": -746,
+          "peak_extra_bytes": 449270,
+          "nodes_visited": 1,
+          "nodes_restyled": 1,
+          "paragraphs_shaped": 1,
+          "paragraphs_reflowed": 1,
+          "layout_passes": 0
+        },
+        "editor.insert": {
+          "allocations": 198789,
+          "retained_delta_bytes": 32864,
+          "peak_extra_bytes": 455596,
+          "nodes_visited": 32,
+          "nodes_restyled": 32,
+          "paragraphs_shaped": 32,
+          "paragraphs_reflowed": 32,
+          "layout_passes": 0
+        },
+        "editor.delete": {
+          "allocations": 197444,
+          "retained_delta_bytes": -22912,
+          "peak_extra_bytes": 449782,
+          "nodes_visited": 32,
+          "nodes_restyled": 32,
+          "paragraphs_shaped": 32,
+          "paragraphs_reflowed": 32,
+          "layout_passes": 0
+        },
+        "document.startup": {
+          "allocations": 21,
+          "retained_delta_bytes": 1387,
+          "peak_extra_bytes": 1483,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "document.close_prime": {
+          "allocations": 1,
+          "retained_delta_bytes": -635,
+          "peak_extra_bytes": 16,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "document.open": {
+          "allocations": 1704,
+          "retained_delta_bytes": 64552,
+          "peak_extra_bytes": 1244,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        },
+        "document.close": {
+          "allocations": 100,
+          "retained_delta_bytes": -63592,
+          "peak_extra_bytes": 16,
+          "nodes_visited": 0,
+          "nodes_restyled": 0,
+          "paragraphs_shaped": 0,
+          "paragraphs_reflowed": 0,
+          "layout_passes": 0
+        }
+      }
+    }
+  ],
+  "presentation_runs": [
+    {
+      "whole_process_ns": 1365151100,
+      "surfaces": {
+        "1": {
+          "first_present_ns": 790080700,
+          "backend": "Dx12",
+          "adapter": "NVIDIA GeForce RTX 4060",
+          "driver": "32.0.16.1088",
+          "driver_info": "",
+          "scale": 1.5,
+          "physical_pixels": [
+            630,
+            480
+          ],
+          "intervals_ns": [
+            1840300,
+            22593600,
+            16813100,
+            16688400,
+            16846500,
+            16384600,
+            16662400,
+            16671500,
+            16582200,
+            16713000,
+            16561800,
+            16767400,
+            16726300,
+            16731500,
+            16711400,
+            16436200,
+            16726400,
+            16650900,
+            16749000,
+            16764000,
+            16560600,
+            16877400,
+            16679700,
+            16545400
+          ],
+          "summary": {
+            "n": 24,
+            "p50_ns": 16699900.0,
+            "p95_ns": 16877400
+          }
+        },
+        "0": {
+          "first_present_ns": 798027500,
+          "backend": "Dx12",
+          "adapter": "NVIDIA GeForce RTX 4060",
+          "driver": "32.0.16.1088",
+          "driver_info": "",
+          "scale": 1.5,
+          "physical_pixels": [
+            630,
+            480
+          ],
+          "intervals_ns": [
+            17774900,
+            16611600,
+            16496000,
+            17012100,
+            16651100,
+            16360000,
+            16688300,
+            16993700,
+            16236100,
+            16356200,
+            16916000,
+            16711600,
+            16771100,
+            16742400,
+            16259400,
+            16750600,
+            16513100,
+            16761500,
+            17047400,
+            16325500,
+            16994500,
+            16513300,
+            20663600,
+            17381600
+          ],
+          "summary": {
+            "n": 24,
+            "p50_ns": 16727000.0,
+            "p95_ns": 17774900
+          }
+        }
+      }
+    },
+    {
+      "whole_process_ns": 1321188600,
+      "surfaces": {
+        "1": {
+          "first_present_ns": 755421400,
+          "backend": "Dx12",
+          "adapter": "NVIDIA GeForce RTX 4060",
+          "driver": "32.0.16.1088",
+          "driver_info": "",
+          "scale": 1.5,
+          "physical_pixels": [
+            630,
+            480
+          ],
+          "intervals_ns": [
+            2515200,
+            16418600,
+            16716500,
+            16233600,
+            17020700,
+            16496300,
+            17316300,
+            16293700,
+            16684700,
+            16598100,
+            16521700,
+            17189200,
+            16312400,
+            16628200,
+            16503100,
+            16643700,
+            16880600,
+            16747800,
+            16558600,
+            16681400,
+            17420200,
+            15839400,
+            16560700,
+            17315800
+          ],
+          "summary": {
+            "n": 24,
+            "p50_ns": 16613150.0,
+            "p95_ns": 17316300
+          }
+        },
+        "0": {
+          "first_present_ns": 765156600,
+          "backend": "Dx12",
+          "adapter": "NVIDIA GeForce RTX 4060",
+          "driver": "32.0.16.1088",
+          "driver_info": "",
+          "scale": 1.5,
+          "physical_pixels": [
+            630,
+            480
+          ],
+          "intervals_ns": [
+            10911300,
+            16762100,
+            16192600,
+            16813000,
+            16626800,
+            16504200,
+            17256900,
+            16239600,
+            16653800,
+            16510600,
+            16690100,
+            16985900,
+            16677100,
+            16451200,
+            16592200,
+            16963800,
+            16820500,
+            16794700,
+            16180700,
+            17191500,
+            16435200,
+            16571300,
+            21711100,
+            11909500
+          ],
+          "summary": {
+            "n": 24,
+            "p50_ns": 16640300.0,
+            "p95_ns": 17256900
+          }
+        }
+      }
+    },
+    {
+      "whole_process_ns": 2693736300,
+      "surfaces": {
+        "1": {
+          "first_present_ns": 1888217100,
+          "backend": "Dx12",
+          "adapter": "NVIDIA GeForce RTX 4060",
+          "driver": "32.0.16.1088",
+          "driver_info": "",
+          "scale": 1.5,
+          "physical_pixels": [
+            630,
+            480
+          ],
+          "intervals_ns": [
+            42356200,
+            2742100,
+            44108200,
+            17285700,
+            16850900,
+            16342400,
+            18829500,
+            28498600,
+            8042800,
+            23690200,
+            34885900,
+            13676300,
+            13310400,
+            19280900,
+            12994000,
+            21845700,
+            18294700,
+            9171300,
+            17128000,
+            16355700,
+            20153200,
+            15340600,
+            22450300,
+            14096200
+          ],
+          "summary": {
+            "n": 24,
+            "p50_ns": 17206850.0,
+            "p95_ns": 42356200
+          }
+        },
+        "0": {
+          "first_present_ns": 1976129500,
+          "backend": "Dx12",
+          "adapter": "NVIDIA GeForce RTX 4060",
+          "driver": "32.0.16.1088",
+          "driver_info": "",
+          "scale": 1.5,
+          "physical_pixels": [
+            630,
+            480
+          ],
+          "intervals_ns": [
+            7017100,
+            16569000,
+            17309200,
+            18441800,
+            19043600,
+            27428400,
+            32352700,
+            39698500,
+            15904900,
+            19380900,
+            14389300,
+            21300200,
+            24285300,
+            16634900,
+            15642100,
+            24817100,
+            11828100,
+            15737700,
+            20683700,
+            20767600,
+            17584200,
+            16059700,
+            18371900,
+            15207900
+          ],
+          "summary": {
+            "n": 24,
+            "p50_ns": 17978050.0,
+            "p95_ns": 32352700
+          }
+        }
+      }
+    },
+    {
+      "whole_process_ns": 3137242500,
+      "surfaces": {
+        "1": {
+          "first_present_ns": 2227673100,
+          "backend": "Dx12",
+          "adapter": "NVIDIA GeForce RTX 4060",
+          "driver": "32.0.16.1088",
+          "driver_info": "",
+          "scale": 1.5,
+          "physical_pixels": [
+            630,
+            480
+          ],
+          "intervals_ns": [
+            23434500,
+            13619200,
+            2445400,
+            130838300,
+            17268700,
+            12565400,
+            18234800,
+            15771100,
+            17326400,
+            17031200,
+            15940500,
+            17169200,
+            16891700,
+            16218900,
+            17476800,
+            15774600,
+            20530900,
+            12797800,
+            32938600,
+            2034000,
+            15120100,
+            27956900,
+            7579200,
+            18099600
+          ],
+          "summary": {
+            "n": 24,
+            "p50_ns": 16961450.0,
+            "p95_ns": 32938600
+          }
+        },
+        "0": {
+          "first_present_ns": 2375631300,
+          "backend": "Dx12",
+          "adapter": "NVIDIA GeForce RTX 4060",
+          "driver": "32.0.16.1088",
+          "driver_info": "",
+          "scale": 1.5,
+          "physical_pixels": [
+            630,
+            480
+          ],
+          "intervals_ns": [
+            23853300,
+            19360800,
+            15225300,
+            18851400,
+            13839900,
+            17443000,
+            15865100,
+            17098900,
+            16589400,
+            17148800,
+            19989100,
+            20177500,
+            8535800,
+            20607900,
+            14198100,
+            30487500,
+            20295900,
+            22957800,
+            23048400,
+            38861000,
+            20236600,
+            14695300,
+            16339200,
+            22905100
+          ],
+          "summary": {
+            "n": 24,
+            "p50_ns": 19106100.0,
+            "p95_ns": 30487500
+          }
+        }
+      }
+    },
+    {
+      "whole_process_ns": 3215146900,
+      "surfaces": {
+        "1": {
+          "first_present_ns": 2494153300,
+          "backend": "Dx12",
+          "adapter": "NVIDIA GeForce RTX 4060",
+          "driver": "32.0.16.1088",
+          "driver_info": "",
+          "scale": 1.5,
+          "physical_pixels": [
+            630,
+            480
+          ],
+          "intervals_ns": [
+            2335800,
+            16372400,
+            16376000,
+            16609000,
+            17000500,
+            16912500,
+            16753200,
+            17944200,
+            14930400,
+            21979500,
+            10939400,
+            18402200,
+            16120800,
+            16387500,
+            22470100,
+            11226200,
+            17893500,
+            14945500,
+            16632000,
+            16878400,
+            17027200,
+            16188900,
+            16295900,
+            23263800
+          ],
+          "summary": {
+            "n": 24,
+            "p50_ns": 16620500.0,
+            "p95_ns": 22470100
+          }
+        },
+        "0": {
+          "first_present_ns": 2504589300,
+          "backend": "Dx12",
+          "adapter": "NVIDIA GeForce RTX 4060",
+          "driver": "32.0.16.1088",
+          "driver_info": "",
+          "scale": 1.5,
+          "physical_pixels": [
+            630,
+            480
+          ],
+          "intervals_ns": [
+            9931400,
+            16828500,
+            16520300,
+            16304900,
+            16971300,
+            17484300,
+            17554700,
+            14750300,
+            21979400,
+            11797600,
+            20850900,
+            12488500,
+            16324700,
+            23173100,
+            12921600,
+            21889200,
+            15303000,
+            10967300,
+            17205200,
+            15879900,
+            15860400,
+            17123400,
+            40199400,
+            16891000
+          ],
+          "summary": {
+            "n": 24,
+            "p50_ns": 16674400.0,
+            "p95_ns": 23173100
+          }
+        }
+      }
+    }
+  ]
+}

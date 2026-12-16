@@ -52,6 +52,8 @@ pub enum InputWindowEvent<M> {
     UpdateRejected(silvan_core::KeyConflict),
     /// An embedded target did not fit this device. Resize its handle and retry.
     SurfaceRejected(silvan_wgpu::SurfaceSizeError),
+    /// A producer failed or was retired. Remove or replace the ID and refresh.
+    TextureRejected(silvan_wgpu::TextureError),
     File(FileSelection),
     /// The host declined a queued picker request before showing a dialog.
     FileRejected {
@@ -426,11 +428,15 @@ impl<M: Send + 'static> Pane<'_, M> {
     fn notify(&mut self, event: InputWindowEvent<M>) -> Result<WindowAction, RenderError> {
         match &mut self.content {
             Content::Input(input, handler) => Ok(handler(event, &mut input.view, &self.handle)?),
-            Content::Scene(handler) if matches!(event, InputWindowEvent::Presented) => Ok(handler(
-                SceneEvent::Presented,
-                self.native.as_ref().unwrap().scale_factor(),
-            )),
-            _ => Ok(WindowAction::Keep),
+            Content::Scene(handler) => {
+                let event = match event {
+                    InputWindowEvent::Presented => SceneEvent::Presented,
+                    InputWindowEvent::TextureRejected(error) => SceneEvent::TextureRejected(error),
+                    InputWindowEvent::SurfaceRejected(error) => SceneEvent::SurfaceRejected(error),
+                    _ => return Ok(WindowAction::Keep),
+                };
+                Ok(handler(event, self.native.as_ref().unwrap().scale_factor()))
+            }
         }
     }
     fn synchronize(&mut self) {
@@ -850,7 +856,7 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
             {
                 pane.scene = input.scene();
             }
-            let mut surface = self.surface(i, events).map_err(Error::Render)?;
+            let mut surface = self.surface(i, events, true).map_err(Error::Render)?;
             let pane = &mut self.panes[i];
             surface.gpu.set_frame_latency(pane.frame_latency);
             pane.surface = Some(surface);
@@ -953,11 +959,24 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
             }
         }
     }
-    fn surface(&mut self, i: usize, events: &ActiveEventLoop) -> Result<Surface, RenderError> {
+    fn surface(
+        &mut self,
+        i: usize,
+        events: &ActiveEventLoop,
+        opening: bool,
+    ) -> Result<Surface, RenderError> {
         let pane = &self.panes[i];
         let window = pane.native.as_ref().unwrap();
+        // A dynamic open is transactional. During recovery retain the replacement
+        // device even if a producer rejects this particular scene.
+        let empty = DisplayList {
+            clear: pane.scene.clear,
+            commands: Vec::new(),
+        };
+        let scene = if opening { &pane.scene } else { &empty };
         for other in self.panes.iter().filter_map(|p| p.surface.as_ref()) {
-            if let Some(gpu) = other.gpu.try_shared_surface(window.clone(), &pane.scene)? {
+            other.gpu.sync_textures(&self.textures)?;
+            if let Some(gpu) = other.gpu.try_shared_surface(window.clone(), scene)? {
                 return Ok(Surface::new(gpu, other.generation));
             }
         }
@@ -965,8 +984,7 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle_from_env(
                 Box::new(events.owned_display_handle()),
             ));
-        let gpu =
-            SurfaceRenderer::on_instance(instance, window.clone(), &pane.scene, &self.textures)?;
+        let gpu = SurfaceRenderer::on_instance(instance, window.clone(), scene, &self.textures)?;
         self.generation += 1;
         let generation = self.generation;
         let proxy = pane.handle.proxy.clone();
@@ -1004,27 +1022,25 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
         {
             pane.scene = input.scene();
         }
-        if let Some(s) = &mut pane.surface {
-            if pane.update != SceneUpdate::Clean {
-                s.gpu.set_scene(&pane.scene)?;
-            }
-        } else {
-            let mut s = self.surface(i, events)?;
+        let new_surface = pane.surface.is_none();
+        if new_surface {
+            let mut s = self.surface(i, events, false)?;
             s.gpu.set_frame_latency(self.panes[i].frame_latency);
             self.panes[i].surface = Some(s);
         }
         let pane = &mut self.panes[i];
-        pane.update = SceneUpdate::Clean;
         let s = pane.surface.as_mut().unwrap();
+        if new_surface || pane.update != SceneUpdate::Clean {
+            pane.update = SceneUpdate::Clean;
+            s.gpu.sync_textures(&self.textures)?;
+            s.gpu.set_scene(&pane.scene)?;
+        }
         let draw = s.gpu.draw(size.into(), window.scale_factor() as f32, || {
             window.pre_present_notify()
         });
         let status = match draw {
             Ok(status) => status,
             Err(err) => {
-                if matches!(pane.content, Content::Scene(_)) {
-                    return Err(err);
-                }
                 let rejected = err.downcast::<silvan_wgpu::SurfaceSizeError>()?;
                 let action = pane.notify(InputWindowEvent::SurfaceRejected(*rejected))?;
                 return pane.apply(action);
@@ -1152,7 +1168,14 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
             return Ok(false);
         }
         if let Some(start) = start {
-            return self.draw(events, i, start);
+            return match self.draw(events, i, start) {
+                Err(e) if e.is::<silvan_wgpu::TextureError>() => {
+                    let pane = &mut self.panes[i];
+                    let action = pane.notify(InputWindowEvent::TextureRejected(*e.downcast()?))?;
+                    pane.apply(action)
+                }
+                result => result,
+            };
         }
         match event {
             WindowEvent::CloseRequested => return Ok(false),

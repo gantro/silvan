@@ -13,6 +13,7 @@ from validate import evaluate, exceeds, percentiles
 import update
 import assembly
 import geometry
+import live_views
 
 RESULTS = ROOT / "benchmarks/results/v0.6.0/9c0c4f1/windows-dx12"
 
@@ -272,6 +273,50 @@ class GeometryChecks(unittest.TestCase):
         for trial in self.data["runs"][:2]:
             trial["series"]["crossing"][-13:] = [4_000_001] * 13
         self.assertIn("crossing p95 exceeds 4 ms", geometry.evaluate(self.data)["failures"])
+
+
+class LiveViewChecks(unittest.TestCase):
+    def setUp(self):
+        evidence = RESULTS.parents[1] / "m4/windows-dx12/live_views.json"
+        self.data = json.loads(evidence.read_text(encoding="utf-8"))
+        self.first = self.data["runs"][0]
+
+    def test_reference(self):
+        self.assertTrue(self.data["reference"])
+        self.assertEqual(live_views.evaluate(self.data), self.data["summary"])
+        self.assertEqual(self.data["summary"]["failures"], [])
+
+    def test_missing_samples(self):
+        for key in ("pipeline_ns", "ready_ns", "composition_ns"):
+            last = self.first[key].pop()
+            with self.assertRaisesRegex(ValueError, "invalid " + key):
+                live_views.evaluate(self.data)
+            self.first[key].append(last)
+
+    def test_invalid_clock(self):
+        self.first["ready_ns"][0] = math.inf
+        with self.assertRaisesRegex(ValueError, "invalid ready_ns"):
+            live_views.evaluate(self.data)
+
+    def test_idle_submission(self):
+        self.first["idle_frames"] = 1
+        with self.assertRaisesRegex(ValueError, "unrelated submission"):
+            live_views.evaluate(self.data)
+
+    def test_stale_revision(self):
+        self.first["trace"][-1][-1] = 479
+        with self.assertRaisesRegex(ValueError, "incorrect lifecycle"):
+            live_views.evaluate(self.data)
+
+    def test_missing_device(self):
+        self.first["checks"][-1] -= 1
+        with self.assertRaisesRegex(ValueError, "incorrect lifecycle"):
+            live_views.evaluate(self.data)
+
+    def test_two_slow_runs_fail(self):
+        for trial in self.data["runs"][:2]:
+            trial["ready_ns"][-6:] = [100_000_001] * 6
+        self.assertTrue(live_views.evaluate(self.data)["failures"])
 
 
 if __name__ == "__main__":

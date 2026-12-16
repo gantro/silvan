@@ -879,11 +879,18 @@ impl Renderer {
                     self.paint_path(plan, ctx, path.bounds(), path, paint)?;
                 }
                 PaintCommand::DrawTexture(rect, id) => {
-                    let texture = self
-                        .external
-                        .get(id)
-                        .ok_or("external texture has no producer on this renderer")?;
-                    let kind = match texture.alpha {
+                    if rect.is_empty()
+                        || ctx
+                            .clip
+                            .is_some_and(|clip| clip.intersect(ctx.bounds(*rect)).is_empty())
+                    {
+                        continue;
+                    }
+                    let status = self.external.status(*id);
+                    if status != crate::TextureStatus::Ready {
+                        return Err(Box::new(crate::TextureError { id: *id, status }));
+                    }
+                    let kind = match self.external.entries[id].alpha {
                         crate::TextureAlpha::Straight => Kind::Image,
                         crate::TextureAlpha::Premultiplied => Kind::Premultiplied,
                     };
@@ -915,6 +922,7 @@ impl Renderer {
                                 id: *id,
                                 logical,
                                 observed: None,
+                                lease: None,
                             });
                         }
                     }

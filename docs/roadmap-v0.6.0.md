@@ -1,10 +1,10 @@
 # Silvan 0.6.0 development plan
 
-**M3 complete · 16 December 2026 · Baseline 0.5.0 at `9c0c4f1` · [M3 measurements](../benchmarks/cad-v0.6.0.md#m3-verification)**
+**M4 complete · 16 December 2026 · Baseline 0.5.0 at `9c0c4f1` · [M4 measurements](../benchmarks/cad-v0.6.0.md#m4-verification)**
 
 A designer should be able to pan a drawing beside a large assembly tree, edit several parts in one operation, detach a second view, and recover from a failed save without losing work. The primary deliverable is a runnable **CAD workbench** built through Silvan’s public Rust API. Every milestone adds a testable part of that workflow.
 
-**Current decision.** Use the [virtual assembly explorer](collections.md#virtual-assembly-explorer) for large models and [indexed hit regions](canvas.md#cycling-and-directional-selection) for dense drawings. [B4 passed](../benchmarks/cad-v0.6.0.md#m3-verification) at all three tolerances through 100,000 circles. The next milestone is [M4](#m4-live-gpu-viewports), which covers independent live views and device recovery. Keep `tree()` for outlines that require persistent row IDs.
+**Current decision.** Use the [virtual assembly explorer](collections.md#virtual-assembly-explorer) for large models, [indexed hit regions](canvas.md#cycling-and-directional-selection) for dense drawings and [live GPU views](canvas.md#adding-a-view-after-presentation) for independent cameras. Keep `tree()` for outlines that require persistent row IDs. [M4 passed](#m4-live-gpu-viewports). Next is [M5](#m5-commands-and-menus), covering commands, shortcuts and menus.
 
 ## What earns an A−
 
@@ -35,7 +35,7 @@ Keep Rust 1.95 and current default features. Keep core and compiler independent 
 
 ## Delivery sequence
 
-Estimates are **engineering weeks of effort**, including tests and documentation. They assume familiarity with the codebase, existing desktop infrastructure and access to test hardware. They exclude waiting for equipment and the optional pilot. The original estimate was 42–65 weeks. The remaining M4–M10 estimates sum to 28–43 engineering weeks. Re-estimate after M4. Calendar time depends on staffing and overlap.
+Estimates are **engineering weeks of effort**, including tests and documentation. They assume familiarity with the codebase, existing desktop infrastructure and access to test hardware. They exclude waiting for equipment and the optional pilot. The original estimate was 42–65 weeks. The M4 review leaves 24–37 engineering weeks for M5–M10. The live viewport contract is in place. Window placement, focus and layout restoration remain in the M6 estimate. Calendar time depends on staffing and overlap.
 
 | Milestone | Depends on | Effort | Demonstrable result |
 | --- | --- | ---: | --- |
@@ -43,7 +43,7 @@ Estimates are **engineering weeks of effort**, including tests and documentation
 | [M1](#m1-bounded-update-work) | M0 | 3–5 | **Complete.** Responsive canvas inside a multi-panel document |
 | [M2](#m2-assembly-tree) | M1 | 5–8 | **Complete.** Virtualized, accessible, multi-select assembly explorer |
 | [M3](#m3-picking-and-coordinate-precision) | M0 | 4–6 | **Complete.** Indexed point picks, directional marquees and a rebased drawing |
-| [M4](#m4-live-gpu-viewports) | M0 | 4–6 | Independent GPU views created and retired during a session |
+| [M4](#m4-live-gpu-viewports) | M0 | 4–6 | **Complete.** Independent GPU views created and retired during a session |
 | [M5](#m5-commands-and-menus) | M0 | 4–6 | Rebindable commands, nested menus, toolbars and searchable palette |
 | [M6](#m6-docking-and-documents) | M1, M4, M5 | 7–11 | Keyboard-operable docking, window detachment and saved layouts |
 | [M7](#m7-property-inspector) | M2, M5 | 4–6 | Mixed-value editing with validation, units and single-step undo |
@@ -51,14 +51,14 @@ Estimates are **engineering weeks of effort**, including tests and documentation
 | [M9](#m9-integrated-workbench) | M1–M8 | 4–6 | Complete two-document workbench, profiling and endurance report |
 | [M10](#m10-release-qualification) | M9 | 2–3 | Verified source kit, platform matrix and signed-off decision record |
 
-Core can start M7. Graphics can start M4. Desktop can start M5, then M6 when M4 and M5 pass. Arrange access to the outstanding [test equipment](#desktop-baseline-and-m10-equipment) and test accessibility with each widget. M8 can begin with the explorer and canvas, then M9 verifies it in the completed docking layout.
+Desktop can start M5, followed by M6 once commands are in place. Core can start M7 alongside M5. Arrange access to the outstanding [test equipment](#desktop-baseline-and-m10-equipment) and test accessibility with each widget. M8 can begin with the explorer and canvas, then M9 verifies it in the completed docking layout.
 
 ### Delivery checkpoints
 
 | Review | Proceed when | If the check fails |
 | --- | --- | --- |
 | Scalability after M1–M3 | [B1–B4](../benchmarks/cad-v0.6.0.md#b1-update-work) **passed** on the [M3 reference build](#m3-picking-and-coordinate-precision). | Separate the original tree, virtual tree and canvas-only traces. Fix repeated work before increasing panel complexity. |
-| Desktop integration after M4–M8 | [B5–B6](../benchmarks/cad-v0.6.0.md#b5-live-views) and the input replay pass. A failed detach leaves the original editor usable. | Exercise registration failure and focus transfer independently. Keep the last working single-window layout available during development. |
+| Desktop integration after M4–M8 | [B5 passed on M4](../benchmarks/cad-v0.6.0.md#m4-verification). Repeat it with docking, then pass B6 and the input replay. A failed detach leaves the original editor usable. | Exercise registration failure and focus transfer independently. Keep the last working single-window layout available during development. |
 | Candidate freeze before M9 | Public API, fixtures, benchmark limits and the hardware matrix have been reviewed. | Re-estimate outstanding work and publish a preview if needed. Defer the independent pilot, vendor-specific device packages and cosmetic customization first. |
 | Release decision after M10 | [B7–B9](../benchmarks/cad-v0.6.0.md#b7-desktop-workbench) and every A− row have evidence. | Keep the failed row open with its reproducer and owner. Rerun the affected workflow and integrated suite after the fix. |
 
@@ -241,12 +241,36 @@ application responsibilities.
 
 **Owners** · WGPU, Winit, facade · **Artifact** · Two independent views of one scene, created after first presentation, plus an offscreen consumer.
 
-- [ ] Extend the [external texture registry](../crates/silvan-wgpu/src/external.rs) to synchronize new registrations with existing devices. Use a stable logical handle and per-device binding state. Bind safely at a preparation boundary. Expose pending, ready, rejected and retired outcomes.
-- [ ] Support independent physical extents, depth resources, optional producer-side multisample resolve, worker invalidation, explicit retirement and deterministic recreation. Avoid resizing the same backing texture back and forth between unequal views.
-- [ ] Keep factory failures local when the device is healthy. Exercise rejection, smaller retry, stale handles, close during registration and retirement with work in flight. Invalidate only visible consumers. Keep UI painters, clips and premultiplied alpha correct.
-- [ ] Test a producer with depth-tested geometry, an object-ID buffer and camera-dependent redraw. Demonstrate overlay alignment and reading the correct object after a resize. Document the application’s responsibility for format conversion and reconstructible CPU state.
+- [x] Extend the [external texture registry](../crates/silvan-wgpu/src/external.rs) to synchronize new registrations with existing devices. Use a stable logical handle and per-device binding state. Bind safely at a preparation boundary. Expose pending, ready, rejected and retired outcomes.
+- [x] Support independent physical extents, depth resources, optional producer-side multisample resolve, worker invalidation, explicit retirement and deterministic recreation. Avoid resizing the same backing texture back and forth between unequal views.
+- [x] Keep factory failures local when the device is healthy. Exercise rejection, smaller retry, stale handles, close during registration and retirement with work in flight. Invalidate only visible consumers. Keep UI painters, clips and premultiplied alpha correct.
+- [x] Test a producer with depth-tested geometry, an object-ID buffer and camera-dependent redraw. Demonstrate overlay alignment and reading the correct object after a resize. Document the application’s responsibility for format conversion and reconstructible CPU state.
 
 **Accept when** B5 passes. Creating a second view does not recreate the device or rebuild the first view’s pipeline. A failed new producer leaves existing views usable. Live and offscreen devices independently adopt late registrations and retire them. Recovery reruns each surviving factory once per replacement device.
+
+**Accepted on 16 December 2026.** [B5 passed in all five processes](../benchmarks/cad-v0.6.0.md#m4-verification) on Windows DX12 build `30651937c09e+79ae39427f54de5b`. The median p95 from late registration to first presentation was **17.5337 ms** against a 100 ms limit. The five p95s ranged from 17.4501 to 17.6279 ms over 500 measured cycles after 160 warmups. See the [raw timings and lifecycle traces](../benchmarks/results/v0.6.0/m4/windows-dx12/live_views.json).
+
+Run the [two-camera example](../examples/README.md#live-gpu-views) with `cargo run --locked --release -p silvan --example live_views --features devtools,headless`. Both cameras appear after the first presentation. Pan the right camera to move the bracket and crosshair independently. The [registration guide](canvas.md#adding-a-view-after-presentation) explains automatic synchronization in desktop windows, explicit `sync_textures` on the existing offscreen renderer, per-device errors, format conversion and CPU recovery state.
+
+| Acceptance check | Result |
+| --- | --- |
+| First device and pipelines stay live | The desktop and export devices each built a pipeline pair. No additional pair or first-view factory call occurred through 132 cycles per process. Matching consumers shared one draw. Unequal extents stayed independent. |
+| Worker delivery and resizing | The clipped target deferred all 480 changes until visible. One draw consumed revision 480 on each device. Every oversized request recovered on the same ID. The unrelated window presented zero frames during the cycles. |
+| Local failure and retirement | The [native replay](../examples/live_views/replay.rs) closed a window inside a factory and rejected another producer without losing the original scene. Both devices released every temporary producer. Stale callbacks and duplicate removals failed safely. |
+| Recovery and picks | Five desktop and five offscreen replacements per process invoked both surviving factories once per device. The offscreen image matched byte for byte. The depth-tested picks matched both cameras across resizing and recovery. The [surface tests](../tests/canvas/surfaces.rs) also checked the single-pixel edge, center and clip boundaries at 1×, 1.25× and 2×. |
+
+**Scope.** M4 moves the live view between existing native windows. M6 owns the docking controls, window placement, persistence and focus transfer. Recovery used deliberate device replacement. The physical desktop matrix remains part of M10.
+
+**Verification completed 16 December 2026**
+
+- The workspace passed 292 tests. Both ignored grid profiles passed separately in release mode. Isolated macros, accessibility, headless canvas, GPU and text runs passed 71, 125, 49, 3 and 6 tests. The no-default, headless and reduced desktop builds passed.
+- Formatting, Clippy with warnings denied, 14 workspace checks, 47 CAD evidence tests, 12 release checks and the asset audit passed. Offline packaging verified the source kit, nine crates, an archive-only consumer and all ten hashes. The manifests remain at 0.5.0.
+- The [release, legacy and editor checks](../benchmarks/cad-v0.6.0.md#m4-regression-checks) passed, including 250 native presentations and 200 dynamic window cycles. The interactive two-camera example and the short lifecycle replay passed on physical Windows DX12 hardware.
+- The desktop examples and probe passed cross-compilation checks for x86-64 Linux and Apple Silicon macOS. [Desktop CI](../.github/workflows/ci.yml) now runs the short viewport replay. Physical Linux and macOS checks remain open.
+
+**Compatibility.** [B1](../benchmarks/results/v0.6.0/m4/windows-dx12/update.json), [B2–B3](../benchmarks/results/v0.6.0/m4/windows-dx12/assembly.json) and [B4](../benchmarks/results/v0.6.0/m4/windows-dx12/geometry.json) passed again on this build. The [frozen client comparison](../benchmarks/cad-v0.6.0.md#m4-regression-checks) passed correctness and eight of ten timing limits. The original persistent tree still missed selection and toggle at 10k leaves, measuring 22.8853 and 317.6635 ms p95. The virtual explorer passed at the same size with 0.2771 ms selection, 1.6943 ms expansion and 1.6461 ms collapse. Windows UI Automation verified that the camera button retained focus after invocation. The existing assembly, tree and input accessibility checks also passed.
+
+**B9 follow-up.** The [independent CPU repeats](../benchmarks/cad-v0.6.0.md#m4-short-operation-repeat) measured 30.4 µs p95 on M4 versus 18.5 µs on M3 for a profiled small-tree selection and flush. Without profiling the corresponding measurements were 14.9 and 17.1 µs. Isolate the instrumentation cost before release sign-off. M4’s live view criteria passed.
 
 ## M5. Commands and menus
 

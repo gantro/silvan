@@ -339,11 +339,15 @@ pub use silvan_text::{
 pub mod graphics {
     pub use silvan_schema::canvas::ExternalTextureId;
     pub use silvan_wgpu::{
-        ExternalTextures, GpuSurface, RenderError, SurfaceSizeError, TextureAlpha, wgpu,
+        ExternalTextures, GpuSurface, RenderError, SurfaceSizeError, TextureAlpha, TextureError,
+        TextureStatus, wgpu,
     };
 }
 #[cfg(any(feature = "canvas", feature = "headless", feature = "desktop"))]
-pub use graphics::{ExternalTextures, GpuSurface, RenderError, SurfaceSizeError, TextureAlpha};
+pub use graphics::{
+    ExternalTextures, GpuSurface, RenderError, SurfaceSizeError, TextureAlpha, TextureError,
+    TextureStatus,
+};
 pub use silvan_schema::{Color, DisplayList, Image, PaintCommand, Rect};
 pub use silvan_schema::{
     FillRule, GlyphBitmap, GlyphRun, Outline, PositionedGlyph, TextRenderMode,
@@ -351,7 +355,10 @@ pub use silvan_schema::{
 pub use silvan_text::{Font, FontRegistry, FontRequest, FontStyle};
 #[cfg(feature = "canvas")]
 pub mod canvas {
-    pub use crate::graphics::{ExternalTextures, GpuSurface, SurfaceSizeError, TextureAlpha, wgpu};
+    pub use crate::graphics::{
+        ExternalTextures, GpuSurface, SurfaceSizeError, TextureAlpha, TextureError, TextureStatus,
+        wgpu,
+    };
     pub use silvan_core::canvas::*;
     pub use silvan_vector::path::{
         BezPath, Cap, Circle, Join, Point, Shape, Stroke, fill_path, hit_test,

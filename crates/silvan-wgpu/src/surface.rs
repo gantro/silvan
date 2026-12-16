@@ -172,6 +172,26 @@ impl SurfaceRenderer {
     pub fn adapter_info(&self) -> wgpu::AdapterInfo {
         self.adapter.get_info()
     }
+    /// Adopt new registrations before preparing a new scene or shared window.
+    /// The desktop host does this automatically.
+    pub fn sync_textures(&self, textures: &crate::ExternalTextures) -> Result<(), RenderError> {
+        self.renderer
+            .lock()
+            .map_err(|_| "renderer lock poisoned")?
+            .sync_textures(textures)
+    }
+    /// Inspect this device's registration without creating a target.
+    pub fn texture_status(
+        &self,
+        id: silvan_schema::canvas::ExternalTextureId,
+    ) -> Result<crate::TextureStatus, RenderError> {
+        Ok(self
+            .renderer
+            .lock()
+            .map_err(|_| "renderer lock poisoned")?
+            .external
+            .status(id))
+    }
     pub fn set_scene(&mut self, scene: &DisplayList) -> Result<(), RenderError> {
         self.scene = self
             .renderer

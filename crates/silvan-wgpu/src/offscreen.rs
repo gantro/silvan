@@ -155,6 +155,25 @@ impl OffscreenRenderer {
         })
     }
 
+    /// Adopt new registrations from the registry passed to with_textures before
+    /// setting a new scene. Failed factories are isolated per ID and device.
+    pub fn sync_textures(
+        &mut self,
+        textures: &crate::ExternalTextures,
+    ) -> Result<(), silvan_schema::error::Error> {
+        self.renderer
+            .sync_textures(textures)
+            .map_err(silvan_schema::error::Error::Render)
+    }
+
+    /// Inspect a registration without allocating a target or invoking a factory.
+    pub fn texture_status(
+        &self,
+        id: silvan_schema::canvas::ExternalTextureId,
+    ) -> crate::TextureStatus {
+        self.renderer.external.status(id)
+    }
+
     /// Drop retired device bindings immediately during idle time. Preparation
     /// and rendering also perform this collection automatically.
     pub fn collect_retired_textures(&mut self) {

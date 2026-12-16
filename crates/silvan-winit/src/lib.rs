@@ -27,6 +27,8 @@ pub use winit::event;
 #[non_exhaustive]
 pub enum SceneEvent<'a> {
     Window(&'a event::WindowEvent),
+    TextureRejected(silvan_wgpu::TextureError),
+    SurfaceRejected(silvan_wgpu::SurfaceSizeError),
     Presented,
 }
 

@@ -410,12 +410,20 @@ fn recovery_failure(app: App<'static>) -> silvan::Result<()> {
                     sent = true;
                     assert!(h.recreate_device());
                 }
+                // This print is mandatory for this document. Exercise the
+                // application's explicit escalation of a local producer error.
+                InputWindowEvent::TextureRejected(error) => {
+                    assert_eq!(error.id, id);
+                    return Err(silvan::Error::Render(Box::new(error)));
+                }
                 _ => {}
             }
             Ok(WindowAction::Keep)
         },
     )?;
-    let error = windows.run().expect_err("device recovery should fail");
+    let error = windows
+        .run()
+        .expect_err("the print handler should escalate the failure");
     assert!(
         matches!(&error, silvan::Error::Fatal(e) if e.to_string().contains("injected rebuild failure")),
         "{error}"

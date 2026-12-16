@@ -1,6 +1,6 @@
 # Silvan 0.6.0 CAD benchmark specification
 
-**Measured baseline and acceptance tests for the [development plan](../docs/roadmap-v0.6.0.md).** The initial assessment and the [M0 replay](#m0-baseline-replay) are separate measurements of 0.5.0. [B1 passed on the M1 build](#m1-verification). [B2 and B3 passed on M2](#m2-verification). B4–B9 still require qualification on the release candidate. The existing [release budgets](budgets.json) remain in force.
+**Measured baseline and acceptance tests for the [development plan](../docs/roadmap-v0.6.0.md).** The initial assessment and the [M0 replay](#m0-baseline-replay) are separate measurements of 0.5.0. [B1 passed on the M1 build](#m1-verification). [B2 and B3 passed on M2](#m2-verification). [B4 passed on M3](#m3-verification) and [B5 passed on M4](#m4-verification). All nine gates require qualification on the release candidate. The existing [release budgets](budgets.json) remain in force.
 
 ## Observed on 0.5.0
 
@@ -498,6 +498,68 @@ Start with one visible view, then register a second producer after presentation.
 
 Use the [surface tests](../tests/canvas/surfaces.rs) to compare the center, a one-pixel edge and clip boundaries before and after scale changes. Verify a failed teardown or stale callback cannot draw into a recycled view.
 
+### M4 verification
+
+**B5 passed on 16 December 2026.** The [five-process report and raw traces](results/v0.6.0/m4/windows-dx12/live_views.json) cover working build `30651937c09e+79ae39427f54de5b`. Each process warmed up 32 full cycles, then measured 100. All five p95s met the 100 ms limit. The slowest of 500 timed presentations took 18.2146 ms.
+
+| Registration to native presentation | Median across runs | Run range |
+| --- | ---: | ---: |
+| p50 | 17.0190 ms | 16.9803–17.0966 ms |
+| p95 | 17.5337 ms | 17.4501–17.6279 ms |
+| p99 | 17.6545 ms | 17.5507–18.0428 ms |
+
+The [native replay](../examples/live_views/replay.rs) runs on the public facade. The reference host used Windows 11 build 26300, Balanced power, Ryzen 5 5600X, RTX 4060 DX12 driver 32.0.16.1088, 1,680 × 1,050 at 59 Hz, 1.5× scale, Rust 1.100.1, release defaults plus `devtools,headless`. The main window measured 640 × 240 logical and 960 × 360 physical pixels. The offscreen reader used 1×. OS and driver caches stayed warm. B5 uses a deterministic cycle sequence. It has no randomized geometry.
+
+The interval starts before registration and ends at the desktop host’s first successful presentation of that ID. It includes factory binding, target allocation, depth and pick passes, compositing and submission. It excludes synchronous readback. The host timestamps the return from presentation. Physical scanout is outside the measurement. The [producer](../examples/live_views/producer.rs) builds color and ID pipelines once per device. First-device construction took a median 9.8538 ms offscreen and 9.4251 ms on the desktop. The run medians over all 12 device generations ranged from 8.1314 to 10.2093 ms. Separate GPU timestamps cover offscreen composition after resizing, excluding producer passes.
+
+| Check | Observed in every process, including warmup |
+| --- | --- |
+| Late binding and sharing | The first camera and pipelines stayed live. Each of 132 temporary producers ran its factory once on the desktop device and once on the pre-existing export device. Two matching windows reused the result. Alternating a full-size view and thumbnail retained both extents. |
+| Detach and re-dock | The recording moved between two open native windows. It started at 320 × 240 and retried at 640 × 480, 960 × 540, 1,280 × 720 or 1,920 × 1,080 physical pixels. The independent view kept its size and draw count. Dock layout and OS window placement belong to M6. |
+| Invalidation | Each cycle queued 480 worker changes. The hidden recording did no work. A single draw used revision 480 on each device once visible. A later worker wake alone drove the final live draw. The unrelated window submitted zero frames through the cycles. Deliberate whole-device recovery follows this interval. |
+| Failure and teardown | A closing window retired its ID during factory execution. A second factory failed locally on both devices. The original view still worked. All 132 oversized requests recovered on the same ID. Retirement preceded the final GPU wait. Collection left no live producer guards or outstanding pick readbacks. Duplicate removal and stale worker calls failed. |
+| Depth, scale and recovery | A near bracket drawn before its base stayed on top. Camera motion changed the two integer picks from (42, 7) to (7, 42). Clips, the crosshair and premultiplied color matched. Five forced desktop replacements and five fresh export devices reproduced the picks and the complete offscreen image. Each surviving factory ran exactly 12 times including the initial devices. |
+
+The [surface tests](../tests/canvas/surfaces.rs) also check a single-texel line at 1×, 1.25× and 2×, a per-device factory rejection, stale calls and lifetime after explicit collection. The interactive [example](../examples/live_views/main.rs) adds both cameras after a blank first presentation and exercises both single-sample color and four-sample resolve. The B5 timing uses four samples for both views to reuse the warm pipelines.
+
+Run from the repository root on a native desktop. Supply the actual display mode. For a portable correctness run, omit `--reference` and select the backend. A portable zero in `composition_ns` means the optional timestamp was unavailable.
+
+```sh
+python benchmarks/live_views.py --reference --backend dx12 --display "1680x1050 59 Hz" --output target/live_views.json
+python benchmarks/live_views.py --reference --validate benchmarks/results/v0.6.0/m4/windows-dx12/live_views.json
+cargo run --locked --release -p silvan --example live_views --features devtools,headless -- --smoke
+```
+
+#### M4 regression checks
+
+The [DX12 release suite](results/v0.6.0/m4/windows-dx12/release.json) passed 199 metrics and 12 editor samples. The original list retained 566,737 bytes with 52 live nodes. The canvas took 32 draws and idle submissions stayed at zero. Static first paint took 701.7417 ms. The gallery executable occupied 13,497,344 bytes. The [legacy replay](results/v0.6.0/m4/windows-dx12/legacy.json) passed five CPU trials and five two-window trials with 250 presentations.
+
+The [editor runtime replay](results/v0.6.0/m4/windows-dx12/runtime.json) passed both close orders, 100 dynamic window cycles per order and the injected recovery failure. The idle peer stayed at zero submissions. In the mandatory-print case the [handler](../examples/editor_preview/runtime.rs) explicitly escalated a local rejection to terminate the group, preserving the fatal teardown check. The B5 replay handles a rejection locally and continues.
+
+Five alternating pairs of the frozen client passed all correctness checks. See the [0.5.0 report](results/v0.6.0/m4/windows-dx12/cad.baseline.json) and [samples](results/v0.6.0/m4/windows-dx12/cad.baseline.samples.json) alongside the [M4 report](results/v0.6.0/m4/windows-dx12/cad.json) and [samples](results/v0.6.0/m4/windows-dx12/cad.samples.json). The first pairs overlapped compilation for other checks. Treat these compatibility timings as diagnostic. The B5 series ran separately. On the frozen producer the third readback after invalidation took a median 0.2396 ms on 0.5.0 and 0.2399 ms on M4. Both rendered the expected red, cached red and updated blue sequence.
+
+The frozen comparison returned a timing failure on two of ten M4 limits. At 10k leaves the persistent tree measured 22.8853 ms p95 for selection and 317.6635 ms for a toggle. The budgets are 8 ms and 16 ms. Pan passed at 0.0084 ms. Keep the original tree for clients requiring persistent row identity and use the [virtual explorer](../docs/collections.md#virtual-assembly-explorer) for large models. The [B2 and B3 replay](results/v0.6.0/m4/windows-dx12/assembly.json) passed all its limits on the same build.
+
+| Virtual explorer | Pan p95 | Select p95 | Expand p95 | Collapse p95 | Scroll p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 10k leaves | 0.0032 ms | 0.2771 ms | 1.6943 ms | 1.6461 ms | 0.9054 ms |
+| 100k leaves | 0.0045 ms | 0.3119 ms | 1.7015 ms | 1.7308 ms | 0.8318 ms |
+
+The [B1 update replay](results/v0.6.0/m4/windows-dx12/update.json) passed with a maximum work ratio of 2.0003× per doubling. The [B4 geometry replay](results/v0.6.0/m4/windows-dx12/geometry.json) passed all 20 timing limits and the precision and recovery checks. At 3 px tolerance, the largest median p95 across center, edge and miss was 0.0013 ms at 10k circles and 0.0084 ms at 100k.
+
+#### M4 short-operation repeat
+
+The frozen zero-hidden-leaf selection and flush rose from 13.9 µs p95 to 28.5 µs with profiling. [Five independent pairs against 0.5.0](results/v0.6.0/m4/windows-dx12/controls.json) repeated that increase. A [second comparison against M3](results/v0.6.0/m4/windows-dx12/controls-m3.json) used the same [control driver](../tools/cad/controls.py) with a clean archive of `3065193` as the comparison build. Both series alternated launch order and used 32 warmups and 256 operations per process. Values are median p95 in µs. The two M4 columns come from separate series.
+
+| Operation | 0.5.0 | M4 paired with 0.5.0 | M3 | M4 paired with M3 |
+| --- | ---: | ---: | ---: | ---: |
+| Select and flush with profiling | 14.0 | 29.5 | 18.5 | 30.4 |
+| Select and flush without profiling | 14.5 | 16.3 | 17.1 | 14.9 |
+| Exact square pick without profiling | 1.6 | 1.2 | 1.2 | 1.2 |
+| Exact circle pick without profiling | 1.6 | 1.4 | 1.3 | 1.3 |
+
+The profiled M3-to-M4 stage measurements put most of the increase in `try_flush` (17.4 to 28.7 µs) and 0.5 µs in the selection write. This CPU interval ends before scene creation. M4 leaves the tree and reactive implementation unchanged. The profiled path measures [effect cleanup and subscription work](../crates/silvan-core/src/reactive.rs) on every evaluation. The timings alone do not establish why that path varied. Without profiling, M4 rose 1.8 µs against 0.5.0 with overlapping run ranges and fell 2.2 µs against M3. No viewport timing limit or B1 work ceiling was missed. Keep the profiled increase open for B9. Before release sign-off, isolate counter and cleanup clock costs on a controlled build and resolve or explicitly accept the measured overhead.
+
 ## B6. Commands, docking and properties
 
 | Workload | Timing ceiling | Correctness requirement |
@@ -559,4 +621,4 @@ Any existing budget violation fails qualification. For an unaffected metric that
 | Milestone exit | Five paired reference runs where comparable, raw traces, timing distributions and a written decision on any missed target |
 | Final candidate | B1–B9, cold-start series, full endurance session, physical platform matrix and extracted source-kit walkthrough |
 
-The [M0 runner](#reproduce-or-audit) covers the original assessment and paired control runs. The [B1 runner](#m1-verification) covers bounded updates. The [explorer runner](#m2-verification) covers B2 and B3. The [geometry runner](#m3-verification) covers B4. Add the remaining workloads and limits with their owning milestones. Preserve the historical profile so that future results can still be compared with 0.5.0.
+The [M0 runner](#reproduce-or-audit) covers the original assessment and paired control runs. The [B1 runner](#m1-verification) covers bounded updates. The [explorer runner](#m2-verification) covers B2 and B3. The [geometry runner](#m3-verification) covers B4. The [live view runner](#m4-verification) covers B5. Add the remaining workloads and limits with their owning milestones. Preserve the historical profile so that future results can still be compared with 0.5.0.

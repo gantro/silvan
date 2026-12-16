@@ -1,0 +1,31 @@
+{
+  "utc": "2026-12-16T05:27:32.382996+00:00",
+  "revision": "30651937c09e+79ae39427f54de5b",
+  "profile": "dev",
+  "features": "default + devtools + hot-reload",
+  "cpu": "AMD Ryzen 5 5600X 6-Core Processor",
+  "os": "Windows-11-10.0.26300-SP0",
+  "cache": "Fresh process per order, shared device within each group, OS and driver caches uncontrolled",
+  "workload": "tools/baseline/runtime.py",
+  "runs": {
+    "editor-first": [
+      "closed Editor first; surviving Preview accepted input and presented; idle preview frames 0; shared texture generations 2"
+    ],
+    "preview-first": [
+      "closed Preview first; surviving Editor accepted input and presented; idle preview frames 0; shared texture generations 2"
+    ],
+    "child-first": [
+      "runtime adapter=\"NVIDIA GeForce RTX 4060\" backend=Dx12 scale=1.5 pixels=[630, 795]",
+      "runtime cycles=100 owner_first=false idle_peer_frames=0 failures=1 stale_saves=1 survivor_reload=ok baseline=WindowResources { documents: 2, native_windows: 2, render_targets: 2, accessibility_adapters: 2, captures: 0, pickers: 0 } subscriptions=2",
+      "runtime final=0"
+    ],
+    "owner-first": [
+      "runtime adapter=\"NVIDIA GeForce RTX 4060\" backend=Dx12 scale=1.5 pixels=[630, 795]",
+      "runtime cycles=100 owner_first=true idle_peer_frames=0 failures=1 stale_saves=1 survivor_reload=ok baseline=WindowResources { documents: 2, native_windows: 2, render_targets: 2, accessibility_adapters: 2, captures: 0, pickers: 0 } subscriptions=2",
+      "runtime final=0"
+    ],
+    "recovery-failure": [
+      "runtime recovery_failure=fatal final=0"
+    ]
+  }
+}

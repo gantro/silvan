@@ -354,14 +354,42 @@ For a CAD panel, use automatic sizing and draw the texture across the canvas's l
 
 Both registrations support `surface.resize([width, height])?` to request a fixed physical size and `surface.fit_to_canvas()` to resume automatic sizing. Each returns whether the request changed. Clones share requests. The ID and previously recorded drawings stay valid. Zero dimensions return an error immediately from `resize`. A size beyond the device limit fails at draw time with `SurfaceSizeError` carrying the ID, requested size and limit. Offscreen, inspect the source of `Error::Render` and render again after a smaller `resize`. A hosted input window receives `InputWindowEvent::SurfaceRejected` and can resize the same handle in its callback. The corrected request wakes the window for a retry.
 
-Automatic sizing rounds each transformed axis length to the nearest physical pixel, with a minimum of one. Multiple instances in a scene share the largest width and height across surviving instances. A partial clip preserves the full rectangle's resolution. A fully clipped surface with no surviving instances stays pending. Separate windows on the same device share the target, so alternating scenes with different sizes can resize it repeatedly. Use separate registrations for independent viewports.
+Automatic sizing rounds each transformed axis length to the nearest physical pixel, with a minimum of one. Multiple instances in a scene share the largest width and height across surviving instances. A partial clip preserves the full rectangle's resolution. A fully clipped surface with no surviving instances stays pending. Windows on the same device reuse the result for each matching extent. A window with a different extent gets a separate target. The renderer discards unused sizes as the remaining scenes draw. Register separate surfaces for independent cameras, depth buffers or explicit size requests.
 
-The factory receives the device and target format. Build pipelines and bindings there. Return a `Send + Sync` callback that records the pass into the supplied encoder. Initialize the entire view on first use and on resize. Silvan keeps the producer across resizes and reruns the factory on device recreation. Each device redraws only on first use, a change in physical extent or `surface.invalidate()`. Repeated requests coalesce before the next draw.
+The factory receives the device and target format. Build pipelines and bindings there. Return a `Send + Sync` callback that records the pass into the supplied encoder. Initialize the entire view on first use and on resize. Silvan keeps the producer across resizes and reruns the factory on device recreation. Each target redraws only on first use, a change in physical extent or `surface.invalidate()`. Repeated requests coalesce before the next draw.
+
+### Adding a view after presentation
+
+Pass a clone to `Windows::set_external_textures` before running the desktop loop. Keep the original on the UI thread. Register the new producer, record its ID and refresh the affected window. The host synchronizes new registrations before preparing a scene or attaching another window to a shared device. Registration alone submits no frame. The lower-level `SurfaceRenderer` and `OffscreenRenderer` expose the same boundary explicitly.
+
+```rust
+// The export device already exists and uses the same registry as the windows.
+let mut export = OffscreenRenderer::with_textures(&initial, &textures)?;
+let detail = textures.register_resizable_surface(TextureAlpha::Premultiplied, make_detail);
+assert_eq!(export.texture_status(detail.id()), TextureStatus::Pending);
+export.sync_textures(&textures)?;
+let mut canvas = Canvas::new();
+canvas.texture(Rect::new(0., 0., 320., 240.), detail.id());
+export.set_scene(&canvas.display_list(Color([0; 4])))?;
+let pixels = export.render(320, 240, 1.)?;
+```
+
+Call `sync_textures` with the original registry or a clone on the factory thread. The renderer remains movable between threads. Synchronization runs each new factory once per device in registration order. It does not allocate a surface target until a draw needs it. A factory can retire an ID during this step. Further additions from inside a factory wait for the next synchronization.
+
+| `texture_status(id)` | Meaning and response |
+| --- | --- |
+| `Pending` | The device has not synchronized this ID yet. |
+| `Ready` | The device binding is usable. Size validation still occurs at draw time. |
+| `Rejected(reason)` | This device cached a factory error or WGPU validation failure. Correct the producer and register a fresh ID. Healthy siblings remain usable. |
+| `Retired` | The ID was removed or belongs to another registry. Discard stale work. |
+
+Preparing a visible failed ID leaves the last prepared scene intact. Offscreen, inspect the `TextureError` in `Error::Render`. Desktop input windows receive `InputWindowEvent::TextureRejected`, and raw scenes receive `SceneEvent::TextureRejected`. Replace the failed ID or remove the panel and refresh. A failed dynamic window open reports its local setup failure to the opener. Propagating a handler error still terminates the application. Factory code should return an error for recoverable problems. A panic or a lost GPU device is outside this local error contract.
+
+The [live example](../examples/live_views/main.rs) keeps the scene and camera on the CPU. Its [producer](../examples/live_views/producer.rs) creates color and depth attachments for each camera, optionally resolves four color samples into Silvan’s single-sampled target, and draws a separate depth-tested `R32Uint` object-ID pass. It reads IDs only after submission. Use the current physical extent for picks. Rebuild device resources from the CPU scene on recovery. Applications own conversion from their native color format, tone mapping and the choice of straight or premultiplied alpha in **linear light**. Silvan samples an sRGB view. Keep integer IDs separate from color filtering and multisample resolve.
 
 ### Worker updates and retirement
 
-Register the producers before creating a device. Pass the registry to
-`Windows::set_external_textures`. A worker can clone a `GpuSurface` and call
+A worker can clone a `GpuSurface` and call
 `invalidate()` after publishing its data. Changes to the requested size also
 wake the host. The event loop coalesces notifications and compares each
 window's last observed changes against its prepared, visible surfaces. A
@@ -382,8 +410,7 @@ Offscreen renderers collect on preparation or drawing. Call
 `collect_retired_textures()` to reclaim them while a renderer sits idle.
 Already submitted GPU work can finish. A fresh device runs the remaining
 factories again using the same live IDs. Retain CPU data in the factory and
-create pipelines and other device-specific objects inside it. Use a new
-renderer to pick up registrations added after device creation. See the
+create pipelines and other device-specific objects inside it. See the
 [surface checks](../tests/canvas/surfaces.rs) and
 [worker replay](../examples/drafting/smoke.rs).
 
