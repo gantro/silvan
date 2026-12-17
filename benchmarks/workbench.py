@@ -287,6 +287,7 @@ def audit(dest):
     if (dest/"lifecycle.json").exists():
         r = json.loads((dest/"lifecycle.json").read_text())
         for case in ["scenario", "endurance"]:
+            require(case in r, f"incomplete lifecycle report, inspect {case}.txt")
             raw = (dest/(case+".txt")).read_text(encoding="utf8")
             require(endurance(raw, r[case]["cycles"]) == r[case], "altered checkpoint")
         snapshot = (dest/"recovery.model").read_bytes().replace(b"\r\n", b"\n")

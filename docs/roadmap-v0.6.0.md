@@ -474,6 +474,10 @@ The review of `d277290` reproduced the save and draft failures in a separate cli
 
 The [1,000-cycle replay](../benchmarks/results/v0.6.0/m9/windows-dx12/review/lifecycle.json) passed all 20 functional checkpoints and short-run memory limits. Heap grew by 1,705,264 bytes from cycle 100 to 1,000 at comparable recovery phases. Long-session stability remains open. B1–B6, input and B9 passed for the workbench. The separate [fully mounted tree](../benchmarks/results/v0.6.0/m9/windows-dx12/review/cad.json) still missed both 10k limits. Virtual selection and expansion at 10k took 0.2371 and 1.3639 ms.
 
+**B8 interrupted, 17 December.** Both [Windows DX12 sessions](../benchmarks/cad-v0.6.0.md#b8-interrupted-windows-sessions) failed the idle assertion on `c9e086d`. The host presented one extra frame at cycle 913 and seven at cycle 5 on the repeat. The counter includes native paints. The triggering events were not logged. The first session verified 913 saved models and 18 matching checkpoints before stopping. Live heap rose by 1,519,264 bytes between cycles 100 and 900. All 32 sampled intervals with device recreation added two mutexes, two section handles and 88 KiB of mapped memory apiece. The 32 intervening intervals showed no such growth.
+
+**Restart deferred.** Keep B8 open until an uninterrupted eight-hour run and memory investigation pass. Before the next attempt, capture frame causes during the idle wait and separate accessibility allocation lifetimes from device teardown. Preserve both failed sessions and the existing limits.
+
 **GitHub Actions.** The [Workspace run on d277290](https://github.com/gantro/silvan/actions/runs/49970744795) failed three desktop jobs. Dependency and package jobs passed. The following results are local reproductions. A new hosted run is pending.
 
 | Job | Diagnosis and local verification |

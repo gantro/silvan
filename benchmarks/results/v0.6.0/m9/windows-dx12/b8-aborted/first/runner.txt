@@ -1,0 +1,34 @@
+Started 2026-12-17T13:18:39.025532+00:00
+    Finished `release` profile [optimized] target(s) in 4.47s
+Running --fatal .\target\m9-b8-c9e086d\tmpwvva5nvy\recovery.model
+Running --recover .\target\m9-b8-c9e086d\tmpwvva5nvy\recovery.model
+Running --export .\target\m9-b8-c9e086d\tmpwvva5nvy\recovery.model .\target\m9-b8-c9e086d\crop.ppm
+Running --launch
+Running --launch
+Running --launch
+Running --launch
+Running --launch
+Running --launch
+Running --launch
+Running --launch
+Running --launch
+Running --launch
+Running --scenario .\target\m9-b8-c9e086d\tmpwvva5nvy\scenario
+{'cycles': 2, 'elapsed_ms': 2600, 'device_recoveries': 1, 'recovery_ms': {'p50': 616.507, 'p95': 616.507, 'p99': 616.507}, 'counts': {'windows': 1, 'documents': 1, 'render_targets': 1, 'access_adapters': 1, 'captures': 0, 'pickers': 0, 'rows': 2, 'effects': 16, 'handlers': 0, 'signal_subscriptions': 14, 'producer_bindings': 0, 'producer_targets': 0}, 'growth': {'heap': {'max_extra_bytes': 0, 'median_growth_bytes': None}, 'gpu': {'max_extra_bytes': 0, 'median_growth_bytes': None}}, 'failures': [], 'full_duration': False}
+Running --endurance .\target\m9-b8-c9e086d\tmpwvva5nvy\endurance 1000 28800
+Traceback (most recent call last):
+  File ".\benchmarks\workbench.py", line 431, in <module>
+    sys.exit(suite(options))
+             ~~~~~^^^^^^^^^
+  File ".\benchmarks\workbench.py", line 404, in suite
+    integrated(binary, dest, report, args.cycles, 28800 if args.full else 0)
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File ".\benchmarks\workbench.py", line 336, in integrated
+    raw = capture(binary, args, dest/(name+".txt"), wait+max(120, count*5))
+  File ".\benchmarks\workbench.py", line 181, in capture
+    require(proc.returncode == status, f"exit {proc.returncode}, see {output}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File ".\tools\cad\validate.py", line 14, in require
+    raise ValueError(message)
+ValueError: exit 101, see .\target\m9-b8-c9e086d\endurance.txt
+Exited 1 2026-12-17T20:37:10.503169+00:00

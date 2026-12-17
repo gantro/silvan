@@ -1,0 +1,13 @@
+host	NVIDIA GeForce RTX 4060	32.0.16.1088	Dx12	1.5
+crop	100x40	2	067b0b2c396a8559	Dx12
+cycle	1	10000	067b0b2c396a8559	4	width	[2,0]	603384100	AB
+cycle	2	10000	067b0b2c396a8559	4	width	[2,0]	0	BA
+cycle	3	10000	067b0b2c396a8559	4	width	[2,0]	0	AB
+cycle	4	10000	067b0b2c396a8559	4	width	[2,0]	0	BA
+cycle	5	10000	067b0b2c396a8559	4	width	[2,0]	0	AB
+
+thread 'main' (7968) panicked at crates\silvan\..\..\examples\cad_workbench\studio\endurance.rs:214:17:
+assertion `left == right` failed: idle submission
+  left: 2
+ right: 9
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

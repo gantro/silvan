@@ -1,11 +1,13 @@
 """Recompute M9 evidence and exercise failure decisions without a GPU."""
 import copy
+import csv
 import gzip
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from statistics import median
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"benchmarks"))
@@ -217,6 +219,56 @@ class WorkbenchChecks(unittest.TestCase):
         self.assertEqual(report("controls")["nonzero"], ["cad"])
         self.assertCountEqual([f.split()[0] for f in report("cad")["failures"]],
                               ["select.10000", "toggle.10000"])
+
+    def test_aborted_b8_sessions_cannot_qualify(self):
+        review = json.loads((RESULTS/"review/lifecycle.json").read_text())
+        for name, cycle, before, after in (("first", 913, 960, 961), ("repeat", 5, 2, 9)):
+            folder = RESULTS/"b8-aborted"/name
+            with self.assertRaisesRegex(ValueError, "incomplete lifecycle report"):
+                bench.audit(folder)
+            report = json.loads((folder/"lifecycle.json").read_text())
+            self.assertEqual(report["executable_sha256"], review["executable_sha256"])
+            raw = (folder/"endurance.txt").read_text()
+            with self.assertRaisesRegex(ValueError, "incomplete session"):
+                bench.endurance(raw, 1000)
+            self.assertIn(f"failed: idle submission\n  left: {before}\n right: {after}", raw)
+            records = [s.split("\t") for s in raw.splitlines()]
+            runs = [r for r in records if r[0] == "cycle"]
+            self.assertEqual(len(runs), cycle)
+            for i, row in enumerate(runs, 1):
+                size = 100_000 if i % 10 == 0 else 10_000
+                self.assertEqual(row[1:7], [str(i), str(size), bench.model_hash(size),
+                                            "4", "width", "[2,0]"])
+                self.assertEqual(int(row[7]) > 0, i == 1 or i % 20 == 0)
+                self.assertEqual(row[8], "AB" if i % 2 else "BA")
+            points = [r for r in records if r[0] == "checkpoint"]
+            self.assertEqual([int(r[1]) for r in points], list(range(50, cycle+1, 50)))
+            for point in points:
+                self.assertEqual(dict(zip(bench.COUNTS, json.loads(point[2]), strict=True)),
+                                 review["endurance"]["counts"])
+
+    def test_aborted_b8_memory_trends(self):
+        folder = RESULTS/"b8-aborted/first"
+        heap = {int(r[1]): int(r[3]) for r in
+                (line.split("\t") for line in (folder/"endurance.txt").read_text().splitlines())
+                if r[0] == "checkpoint"}
+        self.assertEqual(heap[900]-heap[100], 1_519_264)
+        self.assertEqual(heap[850]-heap[50], 1_526_360)
+        self.assertTrue(all(heap[i] > heap[i-100] for i in range(150, 901, 50)))
+        with (folder/"native.csv").open(newline="") as f:
+            native = {int(r["cycle"]): r for r in csv.DictReader(f)}
+        self.assertEqual(list(native), list(range(3, 914)))
+        for key, growth in (("working_set", 46_157_824), ("private_ws", 39_862_272),
+                            ("private_commit", 39_651_328), ("handles", 151)):
+            early, late = [median(int(native[i][key]) for i in range(start, start+100))
+                           for start in (51, 801)]
+            self.assertEqual(late-early, growth)
+        with (folder/"kinds.csv").open(newline="") as f:
+            kinds = list(csv.DictReader(f))
+        self.assertEqual([int(r["cycle"]) for r in kinds], list(range(270, 911, 10)))
+        for previous, current in zip(kinds, kinds[1:]):
+            change = tuple(int(current[k])-int(previous[k]) for k in ("mutex", "section", "mapped"))
+            self.assertEqual(change, (2, 2, 90_112) if int(current["cycle"]) % 20 == 0 else (0, 0, 0))
 
     def test_incomplete_trace(self):
         lines = self.trace.splitlines()
