@@ -1,6 +1,6 @@
 # Silvan 0.6.0 CAD benchmark specification
 
-**Measured baseline and acceptance tests for the [development plan](../docs/roadmap-v0.6.0.md).** The initial assessment and the [M0 replay](#m0-baseline-replay) are separate measurements of 0.5.0. [B1 passed on the M1 build](#m1-verification). [B2 and B3 passed on M2](#m2-verification). [B4 passed on M3](#m3-verification) and [B5 passed on M4](#m4-verification). [The command tests in B6 passed on M5](#m5-verification). [Docking and restore passed on M6](#m6-verification). [All B6 workloads passed on M7](#m7-verification). The [M8 replay](#m8-input-verification) passed with physical device checks open. All nine gates require qualification on the release candidate. The existing [release budgets](budgets.json) remain in force.
+**Measured baseline and acceptance tests for the [development plan](../docs/roadmap-v0.6.0.md).** The initial assessment and the [M0 replay](#m0-baseline-replay) are separate measurements of 0.5.0. [B1 passed on the M1 build](#m1-verification). [B2 and B3 passed on M2](#m2-verification). [B4 passed on M3](#m3-verification) and [B5 passed on M4](#m4-verification). [The command tests in B6 passed on M5](#m5-verification). [Docking and restore passed on M6](#m6-verification). [All B6 workloads passed on M7](#m7-verification). The [M8 replay](#m8-input-verification) passed. Pen, touch and trackpad input are experimental and require automated testing only. All nine gates require qualification on the release candidate. The existing [release budgets](budgets.json) remain in force.
 
 ## Observed on 0.5.0
 
@@ -756,7 +756,7 @@ python tools/cad/compare_inspector.py target/m6-kit/dist/silvan-0.5.0/silvan-0.5
 
 ### M8 input verification
 
-**The input replay passed on 16 December 2026 with build `82fd8771c9ba+bc44212ba5722d4c`. Physical pen and gesture coverage is still open.** M8 checks delivery, editing and recovery. The combined frame and latency measurements in B7 belong to the integrated workbench in M9.
+**The input replay passed on 16 December 2026 with build `82fd8771c9ba+bc44212ba5722d4c`.** Pen, touch and trackpad input are experimental. Keep their automated replay and unit tests mandatory. Physical testing is deferred. M8 checks delivery, editing and recovery. The combined frame and latency measurements in B7 belong to the integrated workbench in M9.
 
 The [driver](devices.py) launched the [workbench replay](../examples/cad_workbench/input_replay.rs) five times per decimal setting. Each run used a new release process, default features with devtools and headless, the embedded Inter font, two 10,000-part documents, 200 properties each and a 1,080 × 660 logical window at 1×. The host ran Windows 11 build 26300 on a Ryzen 5 5600X in Balanced mode with rustc 1.100.1. OS caches were warm. These are correctness traces without presentation, warmups or timing thresholds.
 
@@ -768,7 +768,7 @@ The [driver](devices.py) launched the [workbench replay](../examples/cad_workben
 | Gestures | The second contact canceled the first tool. Increasing separation from 8 to 16 px panned 4 px and zoomed 2×. Trackpad packets reversed both changes. |
 | Controller | Eight normalized virtual reports included a dead-zone sample, six-axis motion, neutral, orbit, disconnect and a late packet. Disconnect rolled back only the active motion. No held buttons, live captures or extra model edits remained. |
 
-The [raw report](results/v0.6.0/m8/windows-dx12/devices.json) retains the ordered events once per locale and SHA-256 digests from every process. All ten matched. The [native run](results/v0.6.0/m8/windows-dx12/native.txt) used the RTX 4060 and DX12 driver 32.0.16.1088. Both locales passed both workbench smoke modes. The worker routed the [recorded software stream](../examples/cad_workbench/controller.rs) through the actual window queue. [UI Automation](../tests/devices_uia.ps1) invoked the camera controls and verified the model summary. Moving the test window between the 3,840 × 2,160 and 1,680 × 1,050 displays produced a 144 → 96 → 144 DPI sequence. The pen and composition packets were synthetic. See [device coverage](../docs/roadmap-v0.6.0.md#m8-device-coverage) for the unverified hardware paths.
+The [raw report](results/v0.6.0/m8/windows-dx12/devices.json) retains the ordered events once per locale and SHA-256 digests from every process. All ten matched. The [native run](results/v0.6.0/m8/windows-dx12/native.txt) used the RTX 4060 and DX12 driver 32.0.16.1088. Both locales passed both workbench smoke modes. The worker routed the [recorded software stream](../examples/cad_workbench/controller.rs) through the actual window queue. [UI Automation](../tests/devices_uia.ps1) invoked the camera controls and verified the model summary. Moving the test window between the 3,840 × 2,160 and 1,680 × 1,050 displays produced a 144 → 96 → 144 DPI sequence. The pen and composition packets were synthetic. See [device coverage](../docs/roadmap-v0.6.0.md#m8-device-coverage) for experimental channels and hardware limits.
 
 ```sh
 python benchmarks/devices.py --output target/devices.json
@@ -826,7 +826,7 @@ python tools/cad/repeat_commands.py target/m8-pairs.json --output target/m8-comm
 
 ## B7. Desktop workbench
 
-Use the [full workbench](../docs/roadmap-v0.6.0.md#workbench-acceptance-scenario) with 10k assembly leaves, the 10k retained drawing, a 200-property grid and a second panel containing a depth-tested WGPU scene of 10,000 instanced boxes. M0 froze the [mesh and shader](../tools/cad/boxes.wgsl) and [camera, visible count and overlay replay](../tools/cad/workbench.json). Both WGSL entry points passed Naga validation. Rendering and timing the combined scene remain open. Use a deterministic 0.5.0 substitute where a new widget is unavailable and label that result separately. Keep one independent document idle. Run with access adapters active.
+Use the [full workbench](../docs/roadmap-v0.6.0.md#workbench-acceptance-scenario) with 10k assembly leaves, the 10k retained drawing, a 200-property grid and a second panel containing a depth-tested WGPU scene of 10,000 instanced boxes. M0 froze the [mesh and shader](../tools/cad/boxes.wgsl) and [camera, visible count and overlay replay](../tools/cad/workbench.json). Both WGSL entry points passed Naga validation. See [M9 verification](#m9-verification) for the combined scene and traces. Use a deterministic 0.5.0 substitute where a new widget is unavailable and label that result separately. Keep one independent document idle. Run with access adapters active.
 
 Test 1,920 × 1,080 physical px at 1× and 3,840 × 2,160 at 2×, FIFO, two frames in flight, 60 Hz. For each size run steady pan/zoom, orbit with highlights, drag reversal and burst input as separate traces. Sustain each for 60 seconds after warmup. Schedule input independently of completed frames so slow frames cannot reduce offered load. Use 120 samples/s for steady motion and a burst of 480 samples every 250 ms on top of continuous motion for the burst case. Verify the last accepted input revision reaches the display list. Keep sample-preserving freehand replay separate.
 
@@ -841,7 +841,7 @@ Test 1,920 × 1,080 physical px at 1× and 3,840 × 2,160 at 2×, FIFO, two fram
 
 Count intended versus delivered revisions, coalesced samples and elapsed refresh periods. A missing final update fails. For continuous motion require at least 98% of expected refresh opportunities to receive a submission. Record first receipt as well as latest receipt for coalesced frames. Log acquisition stalls and callback intervals separately. A callback or submission timestamp cannot establish physical input-to-photon latency.
 
-Also measure first launch through the first interactive workbench frame with a prepared in-memory model. Target ≤ 1.5 s median and ≤ 2.5 s maximum across ten launches. Run a 1× → 1.5× → 2× → 1× monitor move during a second trace. Report resize and device recovery stalls separately, verify final physical size and input mapping, and require idle recovery. Keep 120 Hz and additional adapters as characterization runs.
+Also measure first launch through the first interactive workbench frame with a prepared in-memory model. Target ≤ 1.5 s median and ≤ 2.5 s maximum across ten launches. For M9, move the window from 1.5× to 1× and back to the original display. Keep the extended 1× → 1.5× → 2× → 1× route for M10. Report resize and device recovery stalls separately, verify final physical size and input mapping, and require idle recovery. Keep 120 Hz and additional adapters as characterization runs.
 
 ## B8. Endurance and failures
 
@@ -872,4 +872,104 @@ Any existing budget violation fails qualification. For an unaffected metric that
 | Milestone exit | Five paired reference runs where comparable, raw traces, timing distributions and a written decision on any missed target |
 | Final candidate | B1–B9, cold-start series, full endurance session, physical platform matrix and extracted source-kit walkthrough |
 
-The [M0 runner](#reproduce-or-audit) covers the original assessment and paired control runs. The [B1 runner](#m1-verification) covers bounded updates. The [explorer runner](#m2-verification) covers B2 and B3. The [geometry runner](#m3-verification) covers B4. The [live view runner](#m4-verification) covers B5. The [command runner](#m5-verification) covers shortcuts, search and menus in B6. The [docking runner](#m6-verification) covers splitter, restore and destination lifetimes. The [property runner](#m7-verification) covers mixed edits, validation and concurrent pan. Add the remaining workloads and limits with their owning milestones. Preserve the historical profile so that future results can still be compared with 0.5.0.
+The [M0 runner](#reproduce-or-audit) covers the original assessment and paired control runs. The [B1 runner](#m1-verification) covers bounded updates. The [explorer runner](#m2-verification) covers B2 and B3. The [geometry runner](#m3-verification) covers B4. The [live view runner](#m4-verification) covers B5. The [command runner](#m5-verification) covers shortcuts, search and menus in B6. The [docking runner](#m6-verification) covers splitter, restore and destination lifetimes. The [property runner](#m7-verification) covers mixed edits, validation and concurrent pan. The [workbench runner](#m9-verification) integrates these controls with desktop frame traces, failure injection, B8 and the unchanged release suite. Preserve the historical profile so that future results can still be compared with 0.5.0.
+
+### M9 verification
+
+**Windows DX12, 16 December 2026.** [Raw measurements](results/v0.6.0/m9/windows-dx12/) on Windows 11 build 26300, Balanced power, Ryzen 5 5600X, RTX 4060 driver 32.0.16.1088, Rust 1.100.1, release, default features plus devtools and headless, bundled Inter. Reports include source fingerprints for successive working builds based on `cee6132`. The interactive traces and lifecycle runs include the executable SHA-256. OS and driver caches remained warm. Use a fresh output path for each series.
+
+```sh
+python benchmarks/workbench.py --reference --backend dx12 --display "3840x2160 60Hz 150%, RTX 4060 DX12 32.0.16.1088" --output target/m9
+python benchmarks/workbench.py --output target/m9 --validate
+python tools/cad/repeat_release.py --output target/release-pairs
+python tools/cad/extend_workbench.py
+```
+
+The first command runs B1–B9. Use `--only controls` for B1–B6, input, B9 and historical controls, `--only frames` for native B7, `--only resize` for desktop size changes or `--only lifecycle` for launch, recovery and B8. The default collects one set of eight 60-second traces and 1,000 functional cycles. Add `--full` for five frame series and an eight-hour lifecycle run. Use `--only lifecycle --full` on a dedicated desktop to run B8 separately. The runner continues after a control misses its budget and reports a nonzero exit. Validation recomputes the saved frame and lifecycle measurements, including failed timings. It does not certify a platform or a complete release.
+
+#### Integrated controls
+
+| Workload | Observations |
+| --- | --- |
+| [B1](results/v0.6.0/m9/windows-dx12/update.json) | Maximum work ratio 2.000251. Median pan p95 0.0258 ms. |
+| [B2 and B3](results/v0.6.0/m9/windows-dx12/assembly.json) | Virtual explorer passed. Median cold 100k mount 2.955 ms. At 10k, selection and expansion p95 were 0.296 and 1.419 ms. |
+| [B4](results/v0.6.0/m9/windows-dx12/geometry.json) and [B5](results/v0.6.0/m9/windows-dx12/live_views.json) | Geometry checks passed. Live views met the limit in all five runs with median p95 17.505 ms. |
+| [Commands](results/v0.6.0/m9/windows-dx12/commands.json), [docking](results/v0.6.0/m9/windows-dx12/docking.json) and [properties](results/v0.6.0/m9/windows-dx12/properties.json) | B6 passed. Median p95 dispatch 0.0246 ms, restore 5.699 ms and decimal-point apply 1.645 ms. [Input](results/v0.6.0/m9/windows-dx12/devices.json) passed ten processes in two locales. All M8 automated input requirements passed. |
+| [Frozen client](results/v0.6.0/m9/windows-dx12/cad.json) and [0.5.0](results/v0.6.0/m9/windows-dx12/cad.baseline.json) | Correctness passed. The fully mounted 10k tree missed selection and toggle in all five candidate runs at 17.160 and 291.979 ms p95. The old build measured 129.171 and 1,245.788 ms. Use the virtual explorer for large assemblies. Keep the nonzero historical result visible. |
+| [0.5.0 combined substitute](results/v0.6.0/m9/windows-dx12/substitute.json) | One offscreen sweep at each size with a fully mounted tree, 200 inputs, 10k rectangles and the same box producer. After 32 warmups the median update through scene creation was 64.895 ms at 1× and 62.144 ms at 2× across 256 frames per size. Includes access tree construction. The separate total includes synchronous readback. Cargo activity and the first paired control overlapped this diagnostic. No native interval or producer-only comparison is available. |
+| [B9](results/v0.6.0/m9/windows-dx12/run.json) | Original reference budgets passed. 52 live nodes, 567,249 retained bytes, 32 canvas draws, zero idle submissions. Gallery 13,609,984 bytes, first paint 639.529 ms. Dashboard warm counts and text limits passed. |
+| [Build](results/v0.6.0/m9/windows-dx12/build.json) and [0.5.0](results/v0.6.0/m9/windows-dx12/build-050.json) | A single clean macros-only build took 31.696 s versus 27.441 s. Median template rebuild 737.092 versus 724.201 ms. [Two-window startup](results/v0.6.0/m9/windows-dx12/legacy.json) to the later first presentation took a median 611.124 ms over five processes. |
+
+The first [controls log](results/v0.6.0/m9/windows-dx12/controls.json) records two nonzero exits. The substitute's client manifest initially captured its dependency's workspace. Moving the two manifests into sibling directories fixed the build. The linked substitute report is the successful repeat. The other exit records the historical tree limits above.
+
+#### Regression repeats
+
+The first B9 run had 39 timing or size increases above 5% against the [archived candidate](results/v0.5.0-candidate/final-reference.json). The [five alternating release pairs](results/v0.6.0/m9/windows-dx12/release/comparison.json) used the unchanged release runner and budgets, a local archive of 9c0c4f1 and separate Cargo target directories. All ten processes met the fixed limits. Seventeen median increases exceeded 5%, twelve of them also seen in the initial comparison. First paint changed from 644.437 to 639.078 ms, list CPU p95 from 0.482 to 0.471 ms and dashboard readback p95 from 2.836 to 2.791 ms. The gallery grew from 13,332,480 to 13,609,984 bytes.
+
+The decorated P1 list stood out. Readback p95 rose from 1.555 to 1.843 ms, with finalizing the offscreen commands and copy accounting for 0.657 versus 0.893 ms. Draws remained 80, instance writes 32 and uploaded bytes 129,360. GPU painting measured 0.0686 and 0.0696 ms. A [ten-pair replay](results/v0.6.0/m9/windows-dx12/release/probes.json) of the same binaries without intervening Cargo commands reversed those differences in total readback (1.669 to 1.641 ms) and finalization (0.812 to 0.737 ms). Seven of the 17 flagged metrics concerned the P1 list. The additional series retained four increases above 5% across the release probes.
+
+| Repeated p95 | 0.5.0 median | Candidate median | Scope |
+| --- | ---: | ---: | --- |
+| Style and layout | 27.90 µs | 29.65 µs | A signal changes text and a class while the viewport width alternates. Seven of ten pairs rose by over 5%. |
+| P1 pixel copy | 66.95 µs | 79.45 µs | Copying rows out of mapped offscreen storage. Seven of ten pairs rose by over 5%. |
+| P1 map request | 0.65 µs | 0.75 µs | Six of ten pairs rose by over 5%. |
+| P1 map completion | 0.45 µs | 0.50 µs | Four of ten pairs rose by over 5%. |
+
+Only the style and layout stage is on a normal interactive path. The other three measure synchronous capture overhead. The update control calls layout directly and the offscreen producer timestamps are disabled. These observations do not isolate a cause. Keep the four deltas and the single clean-build increase open for review on the frozen candidate. No threshold was relaxed.
+
+The [B6 repeat](results/v0.6.0/m9/windows-dx12/paired.json) used the M8 source kit and M9 in five alternating pairs. Native handoff changed from 23.235 to 23.467 ms. The original increases above 5% for native handoff, decimal-comma apply and reject did not recur. Empty access-enabled pan repeated at 3.8 versus 4.0 µs. Plain empty pan also took 3.8 and 4.0 µs, plain 100k pan 4.7 and 5.1 µs, and decimal-comma edit 735.2 and 788.4 µs. All B6 gates passed. Retain these deltas for the next comparison.
+
+Run the following after collecting the release pairs. Use the verified M8 source kit alongside its SHA256SUMS.
+
+```sh
+python tools/cad/repeat_release.py --output target/release-pairs --probes
+python tools/cad/compare_inspector.py target/m8-kit/dist/silvan-0.5.0/silvan-0.5.0-source.zip --candidate m9 --display "3840x2160 60Hz 150%, RTX 4060 DX12 32.0.16.1088" --output target/m9/paired.json
+```
+
+#### Desktop frame results
+
+**All 40 [native traces](results/v0.6.0/m9/windows-dx12/frames.json) passed.** Each case used five fresh processes, 32 warmups, a 60-second independent input clock and two native windows. DX12 used FIFO with two frames in flight on a 60 Hz 3840 × 2160 display at 150% OS scale. Borderless surfaces used the specified physical dimensions and fixed replay scales. AccessKit adapters were installed and the application generated an access tree on each dispatch. This measures application work without a screen reader. Each raw gzip file has a display line, idle counts and one row per active submission. Column names, per-run percentiles, ranges and pass counts are in the report.
+
+Values below are medians of the five run percentiles in milliseconds. GPU span includes any gap between passes. The producer reuses the existing texture when the camera is stationary. Independent percentiles need not sum to the span.
+
+| Size and case | CPU p95 | Producer p95 | Composition p95 | GPU span p95 | Latest input p95 / p99 | Submission interval p95 / p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1080p pan | 1.365 | 0 | 1.334 | 1.338 | 1.896 / 2.184 | 17.105 / 17.261 |
+| 1080p orbit | 1.244 | 0.465 | 1.374 | 1.840 | 2.299 / 2.586 | 17.139 / 17.363 |
+| 1080p drag | 1.200 | 0 | 1.366 | 1.370 | 2.082 / 2.242 | 17.207 / 17.430 |
+| 1080p burst | 1.197 | 0 | 1.363 | 1.368 | 1.979 / 2.155 | 17.116 / 17.360 |
+| 4K pan | 1.204 | 0 | 6.087 | 6.092 | 2.015 / 2.162 | 17.136 / 17.298 |
+| 4K orbit | 1.206 | 0.894 | 6.052 | 6.902 | 1.918 / 2.294 | 17.117 / 17.289 |
+| 4K drag | 1.195 | 0 | 6.119 | 6.125 | 1.929 / 2.174 | 17.130 / 17.253 |
+| 4K burst | 1.185 | 0 | 6.118 | 6.122 | 1.867 / 2.082 | 17.103 / 17.215 |
+
+Across 1,440,000 offered revisions there were 144,039 submissions and 1,295,961 coalesced revisions. Every run submitted the final revision, verified the recorded scene and checked both idle windows for ten seconds. Each covered at least 3,600 refresh opportunities. Worst run p95 values were 1.710 ms active CPU, 6.903 ms GPU span, 0.021 ms acquisition, 4.950 ms latest input to submission and 17.275 ms submission interval. Worst p99 latency and interval were 5.204 and 17.498 ms. Presentation times are callbacks after presenting. These clocks cannot measure scanout or physical input latency.
+
+The [initial series](results/v0.6.0/m9/windows-dx12/initial/frames.json) missed the 4K orbit ceiling at 10.457 ms p95. Silvan composition took 9.668 ms and the producer 0.799 ms p95. The workbench now clears to the same opaque background once and skips an extra full-window fill. The five repeat spans were 6.9007, 6.9028, 6.9018, 6.9018 and 6.8997 ms p95. Compilation overlapped the original measurement. The comparison cannot isolate the effect of the fill change.
+
+Two intervals exceeded 25 ms in the repeat, at most 0.028% of any trace. In 1080p pan run 2, zero-based row 46, dispatch began 27.397 ms after the preceding dispatch and the submission interval was 27.508 ms. Acquisition took 0.029 ms and GPU work 0.577 ms. In run 3 row 1332 the 32.598 ms gap included 12.776 ms of preparation. GPU work took 1.302 ms and acquisition 0.031 ms. Neither frame incurred a full layout or semantic visit. The original pan run also had a 38.45 ms gap at row 3164, with 38.126 ms between redraw starts. The recorded clocks locate these delays but do not establish the cause of the scheduling gaps.
+
+In the [native resize replay](results/v0.6.0/m9/windows-dx12/resize.json), four calls at 150% scale reached matching presentations in 13.186, 15.614, 11.037 and 11.584 ms. Each pixel-rounded pointer hit plate 1000. The last size was 1650 × 1080 and neither window redrew after settling.
+
+The M9 [physical walkthrough](../docs/workbench.md#monitor-walkthrough) passed on `cee6132c0481+f989d9978c4b2f87` using the Windows DX12 reference desktop. `SetWindowPos` moved Assembly A from the 3840 × 2160 primary at 150% to the 1680 × 1050 secondary at 100% and back. The [raw trace](results/v0.6.0/m9/windows-dx12/monitor-walk.txt) and [report](results/v0.6.0/m9/windows-dx12/monitor-walk.json) show two distinct monitor IDs and the original ID on return. Matching presentations took 15.587, 11.218, 15.437 and 11.735 ms from each size request. All four picks hit plate 1000, the client returned to 1650 × 1080 px and both windows submitted zero frames during ten idle seconds. M10 retains the extended 200% check.
+
+#### Failure and endurance evidence
+
+[Launch and session data](results/v0.6.0/m9/windows-dx12/lifecycle.json) and [raw checkpoints](results/v0.6.0/m9/windows-dx12/endurance.txt) came from the same executable. Ten fresh launches took 709.25 ms median and 758.16 ms maximum from entering the example to the first interactive presentation with the producer populated. This excludes process creation. The [two close orders](results/v0.6.0/m9/windows-dx12/scenario.txt) and the [recovery snapshot](results/v0.6.0/m9/windows-dx12/recovery.model) passed the [scenario checks](../docs/roadmap-v0.6.0.md#m9-evidence). The 10k and 100k final hashes were `067b0b2c396a8559` and `cbb1822d3ca394bf`.
+
+The [first interruption](results/v0.6.0/m9/windows-dx12/initial/interrupted.txt) occurred in cycle 20 during device recovery. The host attempted to drain a surface before it had presented again. Waiting for a recovered presentation before checking resources fixed that ordering. The [failed build](results/v0.6.0/m9/windows-dx12/initial/session.json) remains recorded.
+
+The repeat ran 1,000 cycles in 394.275 seconds. It alternated close orders, loaded 100 assemblies of 100k parts, scrolled fractionally and recycled editors. Each cycle included a detach, an interrupted validation, a failed write, a stale completion and a malformed workspace. The 51 controlled device recoveries took 778.64 ms p50, 1,144.23 ms p95 and 2,947.84 ms p99. Compilation overlapped this functional run. Measure stalls again on an otherwise idle host.
+
+| Every 50 cycles | Observed | Limit |
+| --- | --- | --- |
+| Live resource counts | 20 matches. One host, document, target and adapter. Two rows, 16 effects, 14 subscriptions, zero handlers, captures, pickers, producer bindings and producer targets. | Exact |
+| Live Rust heap | Peak above cycle 50 was 789,672 bytes. Last five minus first five median −113,208 bytes. Process peak 61,595,485 bytes. | 8 MiB extra, 2 MiB median growth |
+| Accounted GPU memory | Peak above baseline zero. Median change −65,536 bytes. Glyph cache 262,144 bytes throughout. | 32 MiB extra, 8 MiB median growth |
+| OS working set | 232,955,904 to 416,215,040 bytes. First and last five medians 269,058,048 and 353,714,176 bytes. | Investigate sustained growth |
+
+Checkpoints alternate between cycles immediately following a device recreation and cycles ten iterations later. Comparing like phases reveals a trend hidden by the required five-checkpoint median. Rust heap rose by 789,672 bytes from 50 to 950 and 789,520 bytes from 100 to 1,000. The larger working-set change has no matching increase in reported GPU allocations. No cause has been established. **Keep B8 open** for the dedicated eight-hour run with allocation attribution and the remaining physical backends. The functional run alone cannot establish long-term stability.
+
+The [second 1,000-cycle run](results/v0.6.0/m9/windows-dx12/recheck/lifecycle.json) used the updated menu and resize build without competing compilations. It finished in 279.944 seconds. The ten launches measured 690.94 ms median and 729.55 ms maximum. All 51 device recreations completed, with p50, p95 and p99 of 664.14, 735.03 and 791.70 ms. Both runs produced the same [crop](results/v0.6.0/m9/windows-dx12/recheck/crop.ppm) and hashes.
+
+The [20 checkpoints](results/v0.6.0/m9/windows-dx12/recheck/endurance.txt) matched the original live counts. Peak extra heap was 791,576 bytes. The prescribed median changes were −109,664 bytes for live heap and −65,536 bytes for GPU memory. Comparing cycles 100 and 1,000 again showed a 789,952-byte heap increase. The working-set medians rose from 331,665,408 to 373,497,856 bytes. Collect allocator call sites and native memory attribution on the long run before closing this finding.

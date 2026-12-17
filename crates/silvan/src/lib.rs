@@ -60,6 +60,8 @@ pub use silvan_schema::error::{
 #[cfg(feature = "devtools")]
 pub use silvan_schema::profile::Counter;
 #[cfg(all(feature = "devtools", feature = "desktop"))]
+pub use silvan_wgpu::{DeviceSnapshot, SurfaceProfile};
+#[cfg(all(feature = "devtools", feature = "desktop"))]
 pub use silvan_winit::{Presentation, WindowResources};
 #[cfg(feature = "macros")]
 pub use workspace::workspace;

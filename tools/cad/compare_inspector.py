@@ -1,4 +1,4 @@
-"""Repeat unchanged B6 CPU workloads in alternating pairs against the previous source kit."""
+"""Repeat B6 workloads in alternating pairs against the previous source kit."""
 import argparse
 import hashlib
 import json
@@ -18,13 +18,15 @@ from validate import REFERENCE, percentiles, require
 sys.path.insert(0, str(ROOT / "benchmarks"))
 import commands
 import docking
+import properties
 
 
-def build(source, work, tag):
+def build(source, work, tag, extended=False):
     # The two source trees have identical package IDs. Keep Cargo artifacts separate.
     output = subprocess.check_output(
         ["cargo", "build", "--locked", "--offline", "--release", "--example", "workspace",
-         "--example", "commands", "-p", "silvan", "--features", "headless,devtools",
+         "--example", "commands", *(["--example", "cad_workbench"] if extended else []),
+         "-p", "silvan", "--features", "headless,devtools",
          "--message-format=json"], cwd=source, text=True, encoding="utf-8",
         env={**os.environ, "CARGO_TARGET_DIR": str(ROOT / "target" / ("inspector-" + tag))})
     result = {}
@@ -37,6 +39,8 @@ def build(source, work, tag):
 
 
 def versions(candidate):
+    if candidate == "m9":
+        return "m8", "m9"
     require(candidate in ("m7", "m8"), "unknown candidate")
     return ("m7", "m8") if candidate == "m8" else ("m6", "m7")
 
@@ -75,13 +79,28 @@ def audit(report):
             case[version] = dict(runs_ms=stats, passes=sum(s["p95"] <= limit for s in stats),
                                  median_p95_ms=median(s["p95"] for s in stats))
         cases[name] = case
+    if new == "m9":
+        require(report["executables_sha256"][old]["cad_workbench"] !=
+                report["executables_sha256"][new]["cad_workbench"], "identical workbenches")
+        for version in (old, new):
+            rows = [p[version] for p in report["runs"]]
+            dock = docking.evaluate(dict(report, sizes=docking.SIZES, cycles=100,
+                                         scales=[1, 2], runs=rows))
+            props = properties.evaluate(dict(report, sizes=properties.SIZES, delay_ms=500,
+                                              runs=[r["properties"] for r in rows]))
+            require(not dock["failures"] and not props["failures"], "B6 regression")
+            for key, row in {"native_ns": dock["cases"]["native_ns"], **props["cases"]}.items():
+                case = cases.setdefault(key, {})
+                passes = None if key == "native_ns" else row["passes"]["p95"]
+                case[version] = dict(runs_ms=row["runs_ms"], passes=passes,
+                                     median_p95_ms=row["median_ms"]["p95"])
     return cases
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kit", type=Path, help="trusted source ZIP for the previous milestone")
-    parser.add_argument("--candidate", choices=("m7", "m8"), default="m7")
+    parser.add_argument("--candidate", choices=("m7", "m8", "m9"), default="m7")
     parser.add_argument("--display", required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -105,9 +124,21 @@ def main():
         files = [f"examples/{folder}/{file}.rs" for folder, files in
                  [("commands", ["main", "bench"]), ("workspace", ["main", "bench", "native"])]
                  for file in files] + ["Cargo.lock"]
+        hosts = set()
+        if new == "m9":
+            report["cases"].extend(["B6.docking.native", "B6.properties"])
+            files.extend(f for f in properties.SOURCES if f.startswith("examples/"))
+            # The two host applications changed to position floating panels and
+            # project input. Keep both fingerprints and pin the benchmark drivers.
+            hosts = {"examples/workspace/main.rs", "examples/workspace/native.rs",
+                     "examples/cad_workbench/main.rs", "examples/cad_workbench/navigation.rs",
+                     "examples/cad_workbench/input_replay.rs"}
         report["inputs"] = {name: sha(ROOT / name) for name in files}
-        require(all(sha(baseline / k) == v for k, v in report["inputs"].items()), "fixtures differ")
-        bins = {old: build(baseline, work, old), new: build(ROOT, work, new)}
+        report["baseline_inputs"] = {name: sha(baseline / name) for name in files}
+        require(all(report["baseline_inputs"][k] == v for k, v in report["inputs"].items()
+                    if k not in hosts), "fixtures differ")
+        bins = {old: build(baseline, work, old, new == "m9"),
+                new: build(ROOT, work, new, new == "m9")}
         report["executables_sha256"] = {
             version: {name: hashlib.sha256(binary.read_bytes()).hexdigest()
                       for name, binary in programs.items()}
@@ -117,20 +148,25 @@ def main():
                     for name in ("commands", "workspace")),
                 "expected two distinct builds")
         for i in range(5):
-            print(f"Paired B6 CPU replay {i+1}/5", flush=True)
+            print(f"Paired B6 replay {i+1}/5", flush=True)
             pair = {"order": [new, old] if i % 2 else [old, new]}
             for version in pair["order"]:
                 run = docking.launch(bins[version]["workspace"], "dx12", "--bench")
                 report.setdefault("adapter", run["adapter"])
                 run["commands"] = commands.launch(bins[version]["commands"])
+                if new == "m9":
+                    run.update(docking.launch(bins[version]["workspace"], "dx12", "--native"))
+                    run["properties"] = properties.launch(bins[version]["cad_workbench"])
                 pair[version] = run
             report["runs"].append(pair)
-    report["summary"] = audit(report)
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(report, allow_nan=False) + "\n", encoding="utf-8")
+    report["summary"] = audit(report)
     args.output.write_text(json.dumps(report, allow_nan=False) + "\n", encoding="utf-8")
     for name, case in report["summary"].items():
         print(name, case[old]["median_p95_ms"], case[new]["median_p95_ms"])
-    return int(any(c[new]["passes"] < 4 for c in report["summary"].values()))
+    return int(any(c[new]["passes"] is not None and c[new]["passes"] < 4
+                   for c in report["summary"].values()))
 
 
 if __name__ == "__main__":

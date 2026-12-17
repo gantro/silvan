@@ -19,7 +19,7 @@ use std::{
 };
 use winit::{
     application::ApplicationHandler,
-    dpi::LogicalSize,
+    dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize},
     event::WindowEvent,
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     window::{Theme, Window, WindowId},
@@ -78,6 +78,8 @@ enum Command<M> {
     Resize([u32; 2]),
     Theme(Option<ColorScheme>),
     RecreateDevice,
+    #[cfg(feature = "devtools")]
+    Drain,
     #[cfg(feature = "hot-reload")]
     Stylesheet(Result<Arc<silvan_core::Stylesheet>, StylesheetError>),
 }
@@ -86,6 +88,11 @@ enum Command<M> {
 #[cfg(feature = "devtools")]
 #[derive(Clone, Debug)]
 pub struct Presentation {
+    pub profile: silvan_wgpu::SurfaceProfile,
+    pub draw_started: Instant,
+    /// Synchronizing producers and preparing the display list for the device.
+    pub prepare: std::time::Duration,
+    pub refresh_millihertz: Option<u32>,
     pub frames: u64,
     pub at: Instant,
     pub adapter: Arc<wgpu::AdapterInfo>,
@@ -119,6 +126,16 @@ pub struct WindowPlacement {
     pub monitor: Option<silvan_core::dock::WorkArea>,
 }
 impl WindowPlacement {
+    /// Initial logical desktop bounds for a tool detached from a panel in
+    /// window coordinates. Matching outer offsets align the two client areas
+    /// when both windows have the same decorations. Docking clamps the result.
+    pub fn floating_bounds(self, source: silvan_core::Rect, size: [f32; 2]) -> silvan_core::Rect {
+        let [x, y] = self
+            .origin
+            .unwrap_or_else(|| self.monitor.map_or([0.; 2], |m| [m.bounds.x, m.bounds.y]));
+        silvan_core::Rect::new(x + source.x, y + source.y, size[0], size[1])
+    }
+
     fn read(window: &Window) -> Self {
         let scale = window.scale_factor();
         let monitor = window.current_monitor().map(|m| {
@@ -148,8 +165,34 @@ impl WindowPlacement {
     }
 }
 
+fn panel_position([x, y]: [f32; 2], scale: f64) -> PhysicalPosition<i32> {
+    LogicalPosition::new(x, y).to_physical(scale)
+}
+
+// Dock bounds describe the client size. Constrain the actual decorated
+// window as well, including on displays to the left or above the primary.
+fn fit_panel(
+    target: PhysicalPosition<i32>,
+    outer: PhysicalSize<u32>,
+    origin: PhysicalPosition<i32>,
+    screen: PhysicalSize<u32>,
+) -> PhysicalPosition<i32> {
+    let axis = |n: i32, start: i32, available: u32, size: u32| {
+        n.clamp(
+            start,
+            start.saturating_add_unsigned(available.saturating_sub(size)),
+        )
+    };
+    PhysicalPosition::new(
+        axis(target.x, origin.x, screen.width, outer.width),
+        axis(target.y, origin.y, screen.height, outer.height),
+    )
+}
+
 /// A thread-safe address for one logical window. Closing the window retires its address.
 pub struct WindowHandle<M: Send + 'static> {
+    #[cfg(feature = "devtools")]
+    drained: Arc<std::sync::Mutex<Option<silvan_wgpu::DeviceSnapshot>>>,
     placement: Arc<std::sync::Mutex<Option<WindowPlacement>>>,
     key: u64,
     group: Arc<()>,
@@ -162,6 +205,8 @@ impl<M: Send + 'static> Clone for WindowHandle<M> {
     fn clone(&self) -> Self {
         Self {
             placement: self.placement.clone(),
+            #[cfg(feature = "devtools")]
+            drained: self.drained.clone(),
             key: self.key,
             group: self.group.clone(),
             open: self.open.clone(),
@@ -253,6 +298,16 @@ impl<M: Send + 'static> WindowHandle<M> {
     pub fn recreate_device(&self) -> bool {
         self.command(Command::RecreateDevice)
     }
+    /// Finish GPU work, including timestamp callbacks, before the next message.
+    #[cfg(feature = "devtools")]
+    pub fn drain_gpu(&self) -> bool {
+        self.command(Command::Drain)
+    }
+    /// Snapshot from the most recently completed drain on this window.
+    #[cfg(feature = "devtools")]
+    pub fn drained_device(&self) -> Option<silvan_wgpu::DeviceSnapshot> {
+        *self.drained.lock().unwrap()
+    }
     #[cfg(feature = "hot-reload")]
     pub fn send_stylesheet(
         &self,
@@ -274,6 +329,8 @@ type Handler<'a, M> = Box<
 pub type Handoff<'a> = dyn Fn(&mut InputView<'a>, &mut InputView<'a>) -> Result<(), Error> + 'a;
 /// A mounted document awaiting its own native window.
 pub struct WindowSpec<'a, M: Send + 'static> {
+    floating: bool,
+    replay_scale: Option<f64>,
     position: Option<[f32; 2]>,
     handoff: Option<Rc<Handoff<'a>>>,
     title: String,
@@ -299,6 +356,8 @@ impl<'a, M: Send + 'static> WindowSpec<'a, M> {
     ) -> Self {
         Self {
             title,
+            floating: false,
+            replay_scale: None,
             position: None,
             handoff: None,
             size,
@@ -308,6 +367,20 @@ impl<'a, M: Send + 'static> WindowSpec<'a, M> {
             latency: FrameLatency::default(),
             close_request: None,
         }
+    }
+    #[cfg(feature = "devtools")]
+    pub fn profile_replay(mut self, scale: f64) -> Result<Self, Error> {
+        if !scale.is_finite()
+            || scale <= 0.
+            || self
+                .size
+                .iter()
+                .any(|&n| !(1.0..=u32::MAX as f64).contains(&(f64::from(n) * scale)))
+        {
+            return Err("Invalid desktop replay scale".into());
+        }
+        self.replay_scale = Some(scale);
+        Ok(self)
     }
     pub fn frame_latency(mut self, latency: FrameLatency) -> Self {
         self.latency = latency;
@@ -319,6 +392,11 @@ impl<'a, M: Send + 'static> WindowSpec<'a, M> {
     }
     pub fn handoff(mut self, transfer: Rc<Handoff<'a>>) -> Self {
         self.handoff = Some(transfer);
+        self
+    }
+    /// Use the requesting window as a floating panel's native owner where supported.
+    pub fn floating_panel(mut self) -> Self {
+        self.floating = true;
         self
     }
     pub fn on_close_requested(mut self, message: impl FnMut() -> M + 'a) -> Self {
@@ -503,10 +581,9 @@ impl<M: Send + 'static> Pane<'_, M> {
             input.synchronize(window);
             #[cfg(feature = "accessibility")]
             if let Some(adapter) = &mut self.adapter
-                && input.view.accessibility_dirty(window.scale_factor())
+                && input.view.accessibility_dirty(input.scale(window))
             {
-                adapter
-                    .update_if_active(|| input.view.publish_accessibility(window.scale_factor()));
+                adapter.update_if_active(|| input.view.publish_accessibility(input.scale(window)));
             }
         }
     }
@@ -588,17 +665,58 @@ impl<M: Send + 'static> Pane<'_, M> {
         &mut self,
         events: &ActiveEventLoop,
         desktop_theme: Option<ColorScheme>,
+        owner: Option<&Window>,
     ) -> Result<bool, RenderError> {
         let attrs = Window::default_attributes()
             .with_title(&self.title)
             .with_visible(false)
             .with_inner_size(LogicalSize::new(self.size[0], self.size[1]));
+        let attrs = if let Content::Input(input, _) = &self.content
+            && let Some(scale) = input.replay_scale
+        {
+            attrs.with_decorations(false).with_inner_size(
+                LogicalSize::new(self.size[0], self.size[1]).to_physical::<u32>(scale),
+            )
+        } else {
+            attrs
+        };
+        #[cfg(windows)]
+        let attrs = if let Some(owner) = owner {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            let RawWindowHandle::Win32(parent) = owner.window_handle()?.as_raw() else {
+                return Err("Expected a Win32 window owner".into());
+            };
+            // Native ownership puts the panel above this window only.
+            attrs.with_owner_window(parent.hwnd.get())
+        } else {
+            attrs
+        };
+        // The hidden window may initially inherit the primary display's DPI.
+        // Resolve global coordinates using the source scale before creation.
+        let target = owner
+            .zip(self.position)
+            .map(|(w, xy)| panel_position(xy, w.scale_factor()));
+        let attrs = if let Some(point) = target {
+            attrs.with_position(point)
+        } else {
+            attrs
+        };
         let window = Arc::new(events.create_window(attrs)?);
         // Wayland and other managed compositors can decline absolute positioning.
         if let Some([x, y]) = self.position
             && window.outer_position().is_ok()
         {
-            window.set_outer_position(winit::dpi::LogicalPosition::new(x, y));
+            if let Some(point) = target {
+                let point = owner
+                    .and_then(Window::current_monitor)
+                    .map_or(point, |screen| {
+                        fit_panel(point, window.outer_size(), screen.position(), screen.size())
+                    });
+                window.set_outer_position(point);
+            } else {
+                window.set_outer_position(winit::dpi::LogicalPosition::new(x, y));
+            }
         }
         *self.handle.placement.lock().unwrap() = Some(WindowPlacement::read(&window));
         self.native = Some(window.clone());
@@ -816,7 +934,8 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
         proxy: EventLoopProxy<Event<M>>,
         spec: WindowSpec<'a, M>,
     ) -> WindowHandle<M> {
-        let input = DesktopInput::new(spec.view, spec.clear);
+        let mut input = DesktopInput::new(spec.view, spec.clear);
+        input.replay_scale = spec.replay_scale;
         let scene = input.scene();
         let handle = self.insert(
             proxy,
@@ -845,6 +964,8 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
             .checked_add(1)
             .expect("logical window addresses exhausted");
         let handle = WindowHandle {
+            #[cfg(feature = "devtools")]
+            drained: Default::default(),
             placement: Default::default(),
             key,
             group: self.group.clone(),
@@ -915,11 +1036,14 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
         mut spec: WindowSpec<'a, M>,
     ) -> OpenResult<M> {
         let handoff = spec.handoff.take();
+        let parent = self.panes[owner].native.clone().filter(|_| spec.floating);
         let i = self.panes.len();
         let handle = self.add_document(proxy, spec);
         let setup = (|| -> Result<bool, RenderError> {
             let pane = &mut self.panes[i];
-            if !pane.open(events, self.desktop_theme)? || !pane.report_rejections()? {
+            if !pane.open(events, self.desktop_theme, parent.as_deref())?
+                || !pane.report_rejections()?
+            {
                 return Ok(false);
             }
             if pane.update == SceneUpdate::Repaint
@@ -945,7 +1069,11 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
                 transfer(&mut src.view, &mut dst.view)?;
                 new[0].invalidate(SceneUpdate::Repaint);
             }
-            self.panes[i].native.as_ref().unwrap().set_visible(true);
+            let window = self.panes[i].native.as_ref().unwrap();
+            window.set_visible(true);
+            if parent.is_some() {
+                window.focus_window();
+            }
             Ok(true)
         })();
         if matches!(setup, Ok(true)) {
@@ -1068,7 +1196,17 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle_from_env(
                 Box::new(events.owned_display_handle()),
             ));
-        let gpu = SurfaceRenderer::on_instance(instance, window.clone(), scene, &self.textures)?;
+        let profiling = self
+            .panes
+            .iter()
+            .any(|p| matches!(&p.content, Content::Input(input,_) if input.replay_scale.is_some()));
+        let gpu = SurfaceRenderer::on_instance_with_profiling(
+            instance,
+            window.clone(),
+            scene,
+            &self.textures,
+            profiling,
+        )?;
         self.generation += 1;
         let generation = self.generation;
         let proxy = pane.handle.proxy.clone();
@@ -1114,14 +1252,22 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
         }
         let pane = &mut self.panes[i];
         let s = pane.surface.as_mut().unwrap();
+        #[cfg(feature = "devtools")]
+        let preparing = Instant::now();
         if new_surface || pane.update != SceneUpdate::Clean {
             pane.update = SceneUpdate::Clean;
             s.gpu.sync_textures(&self.textures)?;
             s.gpu.set_scene(&pane.scene)?;
         }
-        let draw = s.gpu.draw(size.into(), window.scale_factor() as f32, || {
-            window.pre_present_notify()
-        });
+        #[cfg(feature = "devtools")]
+        let prepare = preparing.elapsed();
+        let scale = match &pane.content {
+            Content::Input(input, _) => input.scale(&window),
+            _ => window.scale_factor(),
+        };
+        let draw = s
+            .gpu
+            .draw(size.into(), scale as f32, || window.pre_present_notify());
         let status = match draw {
             Ok(status) => status,
             Err(err) => {
@@ -1136,10 +1282,16 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
                 {
                     let mut last = pane.handle.presentation.lock().unwrap();
                     *last = Some(Presentation {
+                        profile: s.gpu.last_profile.take().unwrap(),
+                        draw_started: start,
+                        prepare,
+                        refresh_millihertz: window
+                            .current_monitor()
+                            .and_then(|m| m.refresh_rate_millihertz()),
                         frames: last.as_ref().map_or(1, |p| p.frames + 1),
                         at: Instant::now(),
                         adapter: s.adapter.clone(),
-                        scale: window.scale_factor(),
+                        scale,
                         physical_size: size.into(),
                     });
                 }
@@ -1200,7 +1352,7 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
             if crate::devices::promoted(event) {
                 return Ok(true);
             }
-            let scale = || p.native.as_ref().unwrap().scale_factor();
+            let scale = || input.scale(p.native.as_ref().unwrap());
             let sample = match event {
                 WindowEvent::Resized(size) if !input.scrolling() => {
                     Some(Sample::Resize(size.to_logical::<f32>(scale()).into()))
@@ -1225,7 +1377,7 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
         if let WindowEvent::MouseWheel { delta, .. } = event {
             p.flush_samples()?;
             if let Content::Input(input, _) = &mut p.content
-                && input.queue_wheel(*delta, p.native.as_ref().unwrap().scale_factor())
+                && input.queue_wheel(*delta, input.scale(p.native.as_ref().unwrap()))
             {
                 if input.scrolling() {
                     p.frames.invalidate();
@@ -1334,10 +1486,21 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
             }
             Command::RequestClose => p.request_close(),
             Command::Close => Ok(false),
+            #[cfg(feature = "devtools")]
+            Command::Drain => {
+                *p.handle.drained.lock().unwrap() =
+                    p.surface.as_ref().map(|s| s.gpu.drain()).transpose()?;
+                Ok(true)
+            }
             Command::Resize(size) => {
                 p.size = size;
                 if let Some(window) = &p.native {
-                    let _ = window.request_inner_size(LogicalSize::new(size[0], size[1]));
+                    let logical = LogicalSize::new(size[0], size[1]);
+                    let scale = match &p.content {
+                        Content::Input(input, _) => input.scale(window),
+                        _ => window.scale_factor(),
+                    };
+                    let _ = window.request_inner_size(logical.to_physical::<u32>(scale));
                 }
                 Ok(true)
             }
@@ -1379,9 +1542,8 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
             accesskit_winit::WindowEvent::InitialTreeRequested => {
                 if let (Some(adapter), Some(window)) = (&mut p.adapter, &p.native) {
                     input.synchronize(window);
-                    adapter.update_if_active(|| {
-                        input.view.publish_accessibility(window.scale_factor())
-                    });
+                    adapter
+                        .update_if_active(|| input.view.publish_accessibility(input.scale(window)));
                 }
             }
             accesskit_winit::WindowEvent::ActionRequested(request) => {
@@ -1399,7 +1561,7 @@ impl<M: Send + 'static> ApplicationHandler<Event<M>> for Desktop<'_, M> {
         let theme = self.desktop_theme;
         self.each_pane(e, |p| {
             if p.native.is_none() {
-                let keep = p.open(e, theme)?;
+                let keep = p.open(e, theme, None)?;
                 if keep {
                     p.native.as_ref().unwrap().set_visible(true);
                 }
@@ -1522,5 +1684,43 @@ impl<M: Send + 'static> ApplicationHandler<Event<M>> for Desktop<'_, M> {
             }
         }
         e.set_control_flow(deadline.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use silvan_core::Rect;
+
+    #[test]
+    fn floating_panel_uses_the_source_scale_and_signed_desktop_coordinates() {
+        let window = WindowPlacement {
+            origin: Some([-1200., -100.]),
+            size: [1000., 640.],
+            scale: 1.5,
+            monitor: None,
+        };
+        let r = window.floating_bounds(Rect::new(650., 80., 250., 300.), [320., 245.]);
+        assert_eq!(
+            panel_position([r.x, r.y], window.scale),
+            PhysicalPosition::new(-825, -30)
+        );
+    }
+
+    #[test]
+    fn decorated_panel_fits_on_offset_display_even_at_an_edge() {
+        let origin = PhysicalPosition::new(3840, 1097);
+        let screen = PhysicalSize::new(1680, 1050);
+        let outer = PhysicalSize::new(336, 284);
+        let inside = PhysicalPosition::new(4758, 1252);
+        assert_eq!(fit_panel(inside, outer, origin, screen), inside);
+        assert_eq!(
+            fit_panel(PhysicalPosition::new(5200, 1902), outer, origin, screen),
+            PhysicalPosition::new(5184, 1863)
+        );
+        assert_eq!(
+            fit_panel(inside, PhysicalSize::new(2000, 1200), origin, screen),
+            origin
+        );
     }
 }

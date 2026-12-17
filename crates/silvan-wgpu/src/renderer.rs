@@ -537,7 +537,7 @@ impl Renderer {
         view: &wgpu::TextureView,
         size: [u32; 2],
         scale: f32,
-        timestamps: Option<&wgpu::QuerySet>,
+        timestamps: Option<(&wgpu::QuerySet, bool)>,
     ) -> Result<u32, RenderError> {
         if !scale.is_finite() || scale <= 0. {
             return Err("scale factor must be positive and finite".into());
@@ -571,12 +571,20 @@ impl Renderer {
             )?;
         }
         self.upload_instances(scene, encoder);
+        // Desktop replay reserves slots 2 and 3 for external producers.
+        // Offscreen renderers use these slots for the readback copy instead.
+        if let Some((queries, true)) = timestamps {
+            encoder.write_timestamp(queries, 2);
+        }
         for surface in &scene.surfaces {
             self.external
                 .entries
                 .get_mut(&surface.id)
                 .unwrap()
                 .update(&self.queue, encoder);
+        }
+        if let Some((queries, true)) = timestamps {
+            encoder.write_timestamp(queries, 3);
         }
         if self.viewport_factors != Some(factors) {
             self.queue
@@ -602,7 +610,7 @@ impl Renderer {
             };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Silvan paint"),
-                timestamp_writes: timestamps.and_then(|query_set| {
+                timestamp_writes: timestamps.and_then(|(query_set, _)| {
                     let start = (index == 0).then_some(0);
                     let end = (index + 1 == scene.segments.len()).then_some(1);
                     (start.is_some() || end.is_some()).then_some(wgpu::RenderPassTimestampWrites {

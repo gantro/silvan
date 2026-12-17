@@ -434,6 +434,16 @@ pub(crate) struct DeviceTextures {
     pub entries: HashMap<ExternalTextureId, BoundTexture>,
 }
 impl DeviceTextures {
+    #[cfg(feature = "devtools")]
+    pub fn target_count(&self) -> usize {
+        self.entries
+            .values()
+            .map(|t| match &t.source {
+                Source::Surface(s) => s.targets.len(),
+                _ => 0,
+            })
+            .sum()
+    }
     pub fn new(textures: &ExternalTextures) -> Self {
         Self {
             live: textures.live.clone(),

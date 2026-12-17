@@ -242,6 +242,21 @@ impl InputView<'_> {
             output = DeviceEvent::Cancel;
         }
         let context = self.event_context(target, position);
+        #[cfg(feature = "canvas")]
+        let context = {
+            let mut context = context;
+            if let DeviceEvent::Sample(Trackpad { pan, .. }) | DeviceEvent::Transform { pan, .. } =
+                output
+                && let Some(transform) = self.layout.canvas_to_window(target)
+                && let Some(inverse) = silvan_vector::path::checked_inverse(transform)
+            {
+                // A displacement only uses the linear part of the inverse.
+                let [a, b, c, d, _, _] = inverse.as_coeffs();
+                context.canvas_pan =
+                    crate::canvas::project(kurbo::Affine::new([a, b, c, d, 0., 0.]), pan);
+            }
+            context
+        };
         self.document
             .dispatch_at(target, "device", EventData::Device(output), context);
         self.refresh_input(false)?;

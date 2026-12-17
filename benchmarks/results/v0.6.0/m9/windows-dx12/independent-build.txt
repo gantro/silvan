@@ -1,0 +1,45 @@
+M9 independent example walkthrough, 16 December 2026
+Reviewer: independent_workbench_review (subagent)
+Recommendation: close the example build and extension task.
+
+Environment: Windows 11, AMD Ryzen 5 5600X, RTX 4060, DX12 32.0.16.1088, 150%, Rust 1.100.1.
+Offline build, fresh source extraction, cached dependencies and warm build artifacts on recheck.
+Source: working tree based on cee6132c0481. All 344 extracted files matched.
+Kit SHA-256: 6936efb50dbb75daf1dacef35a6ee3f7317e18dcbe5d5e3dad35a034b41189b8
+The guide in this kit predates the two-display instructions. The build and extension steps are unchanged.
+
+cargo build --locked --release -p silvan --example cad_workbench --features devtools,headless
+cad_workbench --scenario ../session-1
+cad_workbench --export ../session-1/assembly.svnmodel ../plan.ppm
+Export SHA-256: b1f93eb43d8ca936f74c8cc0fc3a244994a754d6568df2be83559f28e5bf4538
+
+The reviewer reproduced the guide's Allowance edit, undo and red texture pixel.
+In a separate consumer with silvan as its only direct dependency, the reviewer added
+Stock allowance (property 201), Set stock allowance and a resizable viewport.
+The command changed 1.000 mm to 2.500 mm on three parts in one undo step.
+The viewport followed the edit, resize, undo and redo. No private imports or missing hooks.
+
+Scenario, export and consumer test output (Cargo build chatter omitted)
+host	NVIDIA GeForce RTX 4060	32.0.16.1088	Dx12	1.5
+crop	100x40	2	067b0b2c396a8559	Dx12
+cycle	1	10000	067b0b2c396a8559	4	width	[2,0]	678053800	AB
+cycle	2	10000	067b0b2c396a8559	4	width	[2,0]	0	BA
+checkpoint	2	[1, 1, 1, 1, 0, 0, 2, 16, 0, 14, 0, 0]	3400642	21940185	826163	1179648	262144	2915
+completed	2	2918
+crop	100x40	2	067b0b2c396a8559	Dx12
+running 7 tests
+test controller::tests::reject_partial_nonfinite_or_extra_reports ... ok
+test downstream_extension ... ok
+test independent::integrated_stock_view ... scale 1, pixel [0, 0, 255, 255], size [64, 40]
+Overrides [(1000, 201, 2.5), (1002, 201, 2.5), (1004, 201, 2.5)], editor before "1.000", now "2.500"
+scale 1, pixel [0, 255, 0, 255], size [64, 40]
+scale 2, pixel [0, 255, 0, 255], size [128, 80]
+scale 2, pixel [0, 0, 255, 255], size [128, 80]
+scale 2, pixel [0, 255, 0, 255], size [128, 80]
+Adapter "NVIDIA GeForce RTX 4060", final history (1, 0)
+ok
+test navigation::tests::painted_plate_tracks_drag_through_canvas_scaling_and_zoom ... ok
+test studio::scenario::middle_drag_keeps_the_grabbed_plate_under_the_pointer ... ok
+test studio::snapshot::tests::file_round_trip_keeps_original_overrides_and_excludes_drafts ... ok
+test studio::snapshot::tests::rejects_invalid_or_ambiguous_snapshots ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.26s

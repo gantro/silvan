@@ -9,7 +9,7 @@ pub enum ExtraButton {
     Other(u16),
 }
 
-/// Pressure is normalized to 0..=1. Each tilt component is in degrees
+/// Experimental pen input. Pressure is normalized to 0..=1. Each tilt component is in degrees
 /// from the perpendicular. Missing axes are independent of measured zero.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PenSample {
@@ -29,13 +29,16 @@ pub enum DeviceInput {
         pressed: bool,
         position: [f32; 2],
     },
+    /// Experimental pen pressure and tilt. Available channels depend on the host.
     Pen(PenSample),
+    /// Experimental direct touch input, including two-contact gestures.
     Touch {
         id: u64,
         phase: PointerPhase,
         position: [f32; 2],
         pressure: Option<f32>,
     },
+    /// Experimental trackpad pan and pinch.
     Trackpad {
         phase: PointerPhase,
         position: [f32; 2],

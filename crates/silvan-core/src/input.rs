@@ -526,7 +526,7 @@ impl<'a> InputView<'a> {
         #[cfg(feature = "canvas")]
         let mut first = true;
         loop {
-            self.document.flush();
+            Counter::SignalFlushNs.measure(self.root, || self.document.flush());
             #[cfg(feature = "devtools")]
             if self.force_full {
                 self.layout.invalidate_projection();
@@ -608,9 +608,10 @@ impl<'a> InputView<'a> {
                     }
                 }
             }
-            let laid_out =
+            let laid_out = Counter::LayoutUpdateNs.measure(self.root, || {
                 self.layout
-                    .update(&self.document, self.root, self.viewport, interaction)?;
+                    .update(&self.document, self.root, self.viewport, interaction)
+            })?;
             let mut rows_changed = false;
             for (root, dock) in &self.document.docks {
                 if let Some(bounds) = self.layout.bounds(*root) {
@@ -821,6 +822,9 @@ impl<'a> InputView<'a> {
         Ok(changed)
     }
     pub fn scene(&self, clear: Color) -> DisplayList {
+        Counter::PaintNs.measure(self.root, || self.paint_scene(clear))
+    }
+    fn paint_scene(&self, clear: Color) -> DisplayList {
         let active = self
             .focused()
             .and_then(|root| self.active_cell(root, self.document.tables.get(&root)?.active()));

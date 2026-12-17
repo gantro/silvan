@@ -4,3 +4,4 @@ assets/fonts/NotoSans-LICENSE text eol=lf
 assets/leaf.svg text eol=lf
 docs/media/*.png binary
 docs/media/*.apng binary
+benchmarks/results/**/*.ppm binary

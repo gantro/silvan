@@ -46,6 +46,10 @@ pub struct SurfaceRenderer {
     instance: wgpu::Instance,
     adapter: wgpu::Adapter,
     scene: PreparedScene,
+    #[cfg(feature = "devtools")]
+    timer: Option<crate::timing::Timer>,
+    #[cfg(feature = "devtools")]
+    pub last_profile: Option<crate::SurfaceProfile>,
 }
 
 impl SurfaceRenderer {
@@ -79,6 +83,19 @@ impl SurfaceRenderer {
     where
         W: wgpu::DisplayAndWindowHandle + Debug + Send + Sync + 'static,
     {
+        Self::on_instance_with_profiling(instance, window, scene, textures, false)
+    }
+    /// Opt into desktop timestamps when creating a device for a replay.
+    pub fn on_instance_with_profiling<W>(
+        instance: wgpu::Instance,
+        window: Arc<W>,
+        scene: &DisplayList,
+        textures: &crate::ExternalTextures,
+        profiling: bool,
+    ) -> Result<Self, RenderError>
+    where
+        W: wgpu::DisplayAndWindowHandle + Debug + Send + Sync + 'static,
+    {
         let surface = instance.create_surface(window)?;
         let adapter = silvan_schema::profile::RenderMetric::AdapterNs
             .measure(|| renderer::adapter(&instance, Some(&surface)))?;
@@ -90,9 +107,18 @@ impl SurfaceRenderer {
             .into_iter()
             .find(wgpu::TextureFormat::has_srgb_suffix)
             .ok_or("surface has no sRGB render format")?;
-        let mut renderer = Renderer::new(&adapter, config.format, textures, false)?;
+        let mut renderer = Renderer::new(
+            &adapter,
+            config.format,
+            textures,
+            profiling && cfg!(feature = "devtools"),
+        )?;
         let scene = renderer.prepare(scene, 1.0, None)?;
         Ok(Self {
+            #[cfg(feature = "devtools")]
+            timer: crate::timing::Timer::new(&renderer.device),
+            #[cfg(feature = "devtools")]
+            last_profile: None,
             surface,
             config,
             configured: false,
@@ -144,6 +170,20 @@ impl SurfaceRenderer {
             .map_err(|_| "renderer lock poisoned")?
             .prepare(scene, 1., None)?;
         Ok(Some(Self {
+            #[cfg(feature = "devtools")]
+            timer: if self.timer.is_some() {
+                crate::timing::Timer::new(
+                    &self
+                        .renderer
+                        .lock()
+                        .map_err(|_| "renderer lock poisoned")?
+                        .device,
+                )
+            } else {
+                None
+            },
+            #[cfg(feature = "devtools")]
+            last_profile: None,
             surface,
             config,
             configured: false,
@@ -228,6 +268,8 @@ impl SurfaceRenderer {
             self.configured = true;
         }
         renderer.refresh_scale(&mut self.scene, scale)?;
+        #[cfg(feature = "devtools")]
+        let acquired = std::time::Instant::now();
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) => frame,
             wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
@@ -245,23 +287,79 @@ impl SurfaceRenderer {
                 return Err("surface acquisition failed validation".into());
             }
         };
+        #[cfg(feature = "devtools")]
+        let encoding = std::time::Instant::now();
         let view = frame.texture.create_view(&Default::default());
         let mut encoder = renderer.device.create_command_encoder(&Default::default());
-        renderer.encode(
+        #[cfg(feature = "devtools")]
+        let queries = self.timer.as_ref().map(|t| (&t.queries, true));
+        #[cfg(not(feature = "devtools"))]
+        let queries = None;
+        let _draws = renderer.encode(
             &mut self.scene,
             &mut encoder,
             &view,
             [width, height],
             scale,
-            None,
+            queries,
         )?;
         let queue = renderer.queue.clone();
-        if queue.submit([encoder.finish()]).is_none() {
+        #[cfg(feature = "devtools")]
+        let gpu = Arc::new(std::sync::OnceLock::new());
+        #[cfg(feature = "devtools")]
+        if let Some(timer) = &self.timer {
+            timer.finish(
+                &mut encoder,
+                &renderer.device,
+                queue.get_timestamp_period(),
+                gpu.clone(),
+            );
+        }
+        let commands = encoder.finish();
+        #[cfg(feature = "devtools")]
+        let submitting = std::time::Instant::now();
+        if queue.submit([commands]).is_none() {
             return Ok(FrameStatus::DeviceLost);
+        }
+        #[cfg(feature = "devtools")]
+        {
+            let submitted = std::time::Instant::now();
+            self.last_profile = Some(crate::SurfaceProfile {
+                acquire: encoding - acquired,
+                encode: submitting - encoding,
+                submit: submitted - submitting,
+                submitted,
+                draws: _draws,
+                gpu,
+            });
         }
         drop(renderer);
         before_present();
         queue.present(frame);
         Ok(FrameStatus::Presented)
+    }
+
+    /// Drain asynchronous timing callbacks outside a measured interval.
+    #[cfg(feature = "devtools")]
+    pub fn drain(&self) -> Result<crate::DeviceSnapshot, RenderError> {
+        let mut renderer = self.renderer.lock().map_err(|_| "renderer lock poisoned")?;
+        renderer.collect_retired_textures();
+        renderer.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: Some(std::time::Duration::from_secs(10)),
+        })?;
+        #[cfg(any(feature = "slug", feature = "raster-text"))]
+        let glyph_bytes = renderer.glyphs.stats.raster_bytes + renderer.glyphs.stats.slug_bytes;
+        #[cfg(not(any(feature = "slug", feature = "raster-text")))]
+        let glyph_bytes = 0;
+        Ok(crate::DeviceSnapshot {
+            allocated_bytes: renderer
+                .device
+                .generate_allocator_report()
+                .map(|r| r.total_allocated_bytes),
+            glyph_bytes,
+            producer_bindings: renderer.external.entries.len(),
+            producer_targets: renderer.external.target_count(),
+        })
     }
 }

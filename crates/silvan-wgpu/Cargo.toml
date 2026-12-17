@@ -12,6 +12,7 @@ readme = "README.md"
 include.workspace = true
 
 [features]
+devtools = []
 headless = []
 raster-text = ["silvan-text/raster-text"]
 slug = ["silvan-text/slug"]

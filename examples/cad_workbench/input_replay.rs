@@ -239,7 +239,7 @@ pub fn run(v: &mut InputView<'_>, a: &Sheet, b: &Sheet) -> silvan::Result<()> {
         send(v, pen(Move, n as f32))?;
     }
     assert_eq!(live(v), messages);
-    assert_eq!(a.nav.pose.get().pan, [480., 0.]);
+    assert!((a.nav.window_pan(v, canvas)[0] - 480.).abs() < 1e-3);
     assert_eq!(a.nav.samples.get() - samples, 481);
     v.handle(InputEvent::WindowBlur)?;
     v.handle(InputEvent::WindowFocus)?;
@@ -276,7 +276,7 @@ pub fn run(v: &mut InputView<'_>, a: &Sheet, b: &Sheet) -> silvan::Result<()> {
             },
         )?;
     }
-    assert_eq!(a.nav.pose.get().pan, [4., 0.]);
+    assert!((a.nav.window_pan(v, canvas)[0] - 4.).abs() < 1e-4);
     assert!((a.nav.pose.get().log_zoom - 2f32.ln()).abs() < 1e-5);
     clear(v, a, b);
     for (phase, dx, z) in [(Down, 0., 1.), (Move, -4., 0.5), (Up, 0., 1.)] {

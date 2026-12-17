@@ -79,8 +79,9 @@ jobs:
       - run: python tests/test_workspace.py
       - run: python tests/test_release.py
       - run: python tests/test_cad_bench.py
+      - run: python tests/test_workbench.py
       - run: cargo run --locked -p silvan --example cad_workbench -- --input-replay
-      - run: cargo test --locked -p silvan --example cad_workbench
+      - run: cargo test --locked -p silvan --example cad_workbench --features devtools,headless
       - run: python tools/verify_assets.py
       - run: cargo test --locked -p silvan --no-default-features --features macros --test virtual_list
       - name: Verify downstream compiled assets and the second-target build
@@ -112,6 +113,7 @@ jobs:
           cargo run --locked -p silvan --example workspace -- --smoke
           cargo run --locked -p silvan --example cad_workbench -- --smoke
           cargo run --locked -p silvan --example cad_workbench -- --input-smoke
+          cargo run --locked -p silvan --example cad_workbench --features devtools,headless -- --scenario target/cad-session
           SILVAN_GANTT_SMOKE=1 cargo run --locked -p silvan --example gantt
           cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
           cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke preview-first
@@ -160,6 +162,7 @@ jobs:
           xvfb-run -a cargo run --locked -p silvan --example commands -- --smoke
           xvfb-run -a cargo run --locked -p silvan --example workspace -- --smoke
           xvfb-run -a cargo run --locked -p silvan --example cad_workbench -- --smoke
+          xvfb-run -a cargo run --locked -p silvan --example cad_workbench --features devtools,headless -- --scenario target/cad-session
           SILVAN_GANTT_SMOKE=1 xvfb-run -a cargo run --locked -p silvan --example gantt
           xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
           xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke preview-first

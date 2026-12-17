@@ -19,6 +19,7 @@ from verify_assets import ROOT, verify
 # Only the enumerated guides and benchmark files accompany those targets.
 SOURCE_DIRS = ("assets", "benchmarks", "crates", "examples", "tests")
 SOURCE_FILES = (
+    "docs/workbench.md",
     "Cargo.toml", "Cargo.lock", "LICENSE", "README.md", "assets/README.md", "examples/README.md",
     "benchmarks/README.md", "benchmarks/run.py", "benchmarks/budgets.json",
     "benchmarks/results/v0.4.0-windows-dx12.json", "benchmarks/results/v0.4.1-windows-dx12.json",

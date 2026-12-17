@@ -27,6 +27,9 @@ pub enum Counter {
     SemanticVisits,
     EffectCleanupNs,
     InputRefreshNs,
+    SignalFlushNs,
+    LayoutUpdateNs,
+    PaintNs,
     ProjectionNs,
 }
 

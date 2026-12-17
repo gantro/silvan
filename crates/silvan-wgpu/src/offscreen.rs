@@ -265,7 +265,7 @@ impl OffscreenRenderer {
             view,
             [width, height],
             scale,
-            self.timer.as_ref().map(|(q, _)| q),
+            self.timer.as_ref().map(|(q, _)| (q, false)),
         )?;
         let encode_time = start.elapsed();
         let mut mark = self.profiling.then(Instant::now);

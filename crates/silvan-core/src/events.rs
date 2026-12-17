@@ -102,6 +102,8 @@ pub(crate) struct EventContext {
     pub request: Option<CaptureRequest>,
     pub canvas_hit: Option<u64>,
     pub canvas_position: Option<[f32; 2]>,
+    #[cfg(feature = "canvas")]
+    pub canvas_pan: Option<[f32; 2]>,
     pub wheel: Option<([f32; 2], [f32; 2])>,
     pub modifiers: Modifiers,
     pub button: Option<MouseButton>,
@@ -157,10 +159,16 @@ impl DomEvent {
             _ => self.context.modifiers,
         }
     }
-    /// Pointer or wheel position in the target canvas's intrinsic drawing coordinates.
+    /// Pointer, wheel or device sample position in the target canvas's intrinsic drawing coordinates.
     /// Captured events can lie outside the drawing. Other events return None.
     pub fn canvas_position(&self) -> Option<[f32; 2]> {
         self.context.canvas_position
+    }
+    /// Trackpad or two-contact pan in the target canvas's intrinsic units.
+    /// The raw device event retains its logical window pixel delta.
+    #[cfg(feature = "canvas")]
+    pub fn canvas_pan(&self) -> Option<[f32; 2]> {
+        self.context.canvas_pan
     }
     /// Frontmost keyed region of the interactive target canvas.
     pub fn canvas_hit(&self) -> Option<u64> {

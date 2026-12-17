@@ -163,6 +163,22 @@ impl PropertyGrid {
         let m = self.0.model.borrow();
         (m.undo.len(), m.redo.len())
     }
+    /// Committed overrides in stable (part, property) order. Drafts and
+    /// values restored to their original snapshot are excluded.
+    pub fn overrides(&self) -> Vec<(Part, PropertyId, f64)> {
+        self.revision();
+        let mut values: Vec<_> = self
+            .0
+            .model
+            .borrow()
+            .values
+            .iter()
+            .map(|(&(part, id), &value)| (part, id, value))
+            .collect();
+        values.retain(|&(part, id, value)| (self.0.initial)(part, id) != Some(value));
+        values.sort_unstable_by_key(|&(part, id, _)| (part, id));
+        values
+    }
     pub fn value(&self, part: Part, id: PropertyId) -> Option<f64> {
         self.revision();
         self.0

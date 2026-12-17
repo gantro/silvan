@@ -3,6 +3,8 @@
 mod bench;
 mod controller;
 mod navigation;
+#[cfg(all(feature = "devtools", feature = "headless", feature = "accessibility"))]
+mod studio;
 mod units;
 use controller::Message;
 #[cfg(feature = "accessibility")]
@@ -101,8 +103,16 @@ struct Sheet {
 }
 impl Sheet {
     fn new(comma: bool, keys: &[u64]) -> Self {
+        Self::from_snapshot(comma, keys, 100, Default::default())
+    }
+    fn from_snapshot(
+        comma: bool,
+        keys: &[u64],
+        groups: u64,
+        values: std::collections::BTreeMap<(u64, u64), f64>,
+    ) -> Self {
         let parts = Explorer::new(
-            (0..100)
+            (0..groups)
                 .map(|group| {
                     TreeItem::new(group, format!("Group {group:02}")).with_children(
                         (0..100)
@@ -125,9 +135,11 @@ impl Sheet {
             &parts,
             catalog(comma),
             8,
-            |k, id| {
+            move |k, id| {
                 if k < 1000 || id == 5 {
                     None
+                } else if let Some(&value) = values.get(&(k, id)) {
+                    Some(value)
                 } else if id == 1 {
                     Some(10. + (k - 1000) as f64 / 10.)
                 } else {
@@ -340,6 +352,28 @@ fn verify(v: &mut InputView<'_>, a: &Sheet, b: &Sheet) -> silvan::Result<()> {
 
 fn main() -> silvan::Result<()> {
     let args = std::env::args().collect::<Vec<_>>();
+    if args.get(1).is_some_and(|s| {
+        matches!(
+            s.as_str(),
+            "--studio"
+                | "--scenario"
+                | "--endurance"
+                | "--frames"
+                | "--resize"
+                | "--monitor-walk"
+                | "--launch"
+                | "--fatal"
+                | "--recover"
+                | "--export"
+        )
+    }) {
+        #[cfg(all(feature = "devtools", feature = "headless", feature = "accessibility"))]
+        return studio::run(&args[1..]);
+        #[cfg(not(all(feature = "devtools", feature = "headless", feature = "accessibility")))]
+        return Err(
+            "Build with devtools, headless and accessibility for the integrated workbench.".into(),
+        );
+    }
     if args.iter().any(|s| s == "--bench") {
         #[cfg(all(feature = "devtools", feature = "accessibility"))]
         return bench::run();
@@ -408,7 +442,7 @@ fn main() -> silvan::Result<()> {
                             )?;
                         }
                         assert_eq!(v.captured(), Some(canvas));
-                        assert_eq!(a.nav.pose.get().pan, [18., 0.]);
+                        assert!((a.nav.window_pan(v, canvas)[0] - 18.).abs() < 1e-4);
                         initial_scale = scale;
                         phase = 1;
                         a.status.set("Monitor probe armed".into());

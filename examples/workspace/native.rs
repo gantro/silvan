@@ -39,6 +39,8 @@ struct Host {
     cycles: usize,
     initial_failure: bool,
     advance: bool,
+    monitor_smoke: bool,
+    await_move_from: Option<u64>,
     times: Rc<RefCell<Vec<u128>>>,
     finished: Rc<Cell<bool>>,
 }
@@ -94,7 +96,11 @@ impl Host {
             dock.stage_floating(window)
         } else {
             self.serial += 1;
-            let bounds = Rect::new(display.bounds.x + 80., display.bounds.y + 70., 320., 245.);
+            let panel = dock.placement(p).ok_or("Missing inspector panel")?;
+            let bounds = owner
+                .placement()
+                .ok_or("Missing workspace placement")?
+                .floating_bounds(panel.content.unwrap_or(panel.tab), [320., 245.]);
             dock.prepare_detach(
                 p,
                 DockWindowId(self.serial),
@@ -108,6 +114,7 @@ impl Host {
         v.refresh()?;
         let source = field(v, p);
         let auto = self.cycles > 0;
+        let verify_position = self.monitor_smoke;
         if auto {
             v.focus_node(source)?;
             v.handle(InputEvent::Key {
@@ -140,6 +147,7 @@ impl Host {
         let opener = self
             .opener
             .clone()
+            .with_floating_panel()
             .with_close_handler(|| Message::Action(Action::Return))
             .with_handoff(move |from, to| {
                 let state = from
@@ -179,6 +187,18 @@ impl Host {
                     InputWindowEvent::Opened => *child.host.borrow_mut() = Some(handle.clone()),
                     InputWindowEvent::Presented if !presented => {
                         presented = true;
+                        if verify_position {
+                            let actual = handle.placement().unwrap();
+                            let monitor = actual.monitor.unwrap();
+                            let [x, y] = actual.origin.ok_or("Window origins unavailable")?;
+                            println!("inspector\t{bounds:?}\t{actual:?}");
+                            assert_eq!(monitor.monitor, display.monitor);
+                            assert_eq!(actual.scale, display.scale);
+                            assert!((actual.size[0] - bounds.width).abs() <= 1.);
+                            assert!((actual.size[1] - bounds.height).abs() <= 1.);
+                            // The decorated window can be shifted inward at a display edge.
+                            assert!((x - bounds.x).abs() < 48. && (y - bounds.y).abs() < 80.);
+                        }
                         if auto {
                             times.borrow_mut().push(start.elapsed().as_nanos());
                             check(v, p, &child);
@@ -389,12 +409,23 @@ impl Host {
                 *self.studio.host.borrow_mut() = Some(h.clone());
                 if self.cycles > 0 {
                     println!("native_scale\t{}", h.placement().unwrap().scale);
+                    if self.monitor_smoke {
+                        self.await_move_from = Some(area(h).monitor);
+                        println!("Move the workspace to the other monitor.");
+                    }
                 }
                 if self.path.is_some() && self.cycles == 0 {
                     h.send(native::Message::Action(Action::Load));
                 }
             }
             Presented if self.advance => {
+                if let Some(first) = self.await_move_from {
+                    if area(h).monitor == first {
+                        return Ok(WindowAction::Keep);
+                    }
+                    self.await_move_from = None;
+                    println!("workspace\t{:?}", h.placement().unwrap());
+                }
                 self.advance = false;
                 let index = self.times.borrow().len();
                 let panel = if index.is_multiple_of(2) { A } else { B };
@@ -508,6 +539,8 @@ pub fn run(cycles: usize, path: Option<String>) -> silvan::Result<()> {
         cycles,
         initial_failure: cycles != 0,
         advance: cycles != 0,
+        monitor_smoke: std::env::args().any(|a| a == "--monitor-smoke"),
+        await_move_from: None,
         times: times.clone(),
         finished: done.clone(),
     };

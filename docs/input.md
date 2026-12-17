@@ -226,13 +226,16 @@ Windows inherit the builder setting and retain their own choice across surface a
 
 ### Extended device input
 
+**Pen, touch and trackpad input are experimental in 0.6.0.** Automated tests cover these paths. Physical device testing is deferred. Keep keyboard and mouse alternatives available, and check which channels the platform actually delivers.
+
 Attach `on:device` to a focusable drawing surface. The innermost matching listener on the hit path becomes the target. Capture and bubble listeners still run. Extract `EventData::Device(event)` and handle `silvan::devices::DeviceEvent` as in the [workbench camera](../examples/cad_workbench/navigation.rs). Other surfaces keep ordinary mouse, touch and wheel behavior.
 
 - `Sample` carries an extra button, pen, single contact or trackpad packet. Positions use logical window pixels. Use `e.canvas_position()` for the local canvas coordinates of a spatial sample. Pressure spans 0 to 1. Tilt has separate X and Y values in degrees. Each channel can be `None`. A reported zero is meaningful.
 - The second contact cancels the single-contact tool. `Transform` begins with the two stable contact IDs, then reports center, relative pan and the new distance divided by the old distance. Lifting either contact ends the transform. A coincident pair yields neutral zoom. Native trackpad zoom uses the same multiplicative convention. A pixel wheel can supply pan without identifying the physical device. Line wheels retain ordinary scrolling.
+- For a camera translated in intrinsic canvas units, use `e.canvas_position()` for both ends of an absolute drag. Use `e.canvas_pan()` for trackpad and two-contact deltas. This applies the inverse canvas scaling and rotation without translating a direction vector. The original packet still contains logical window pixels.
 - Stage the original camera or stroke on Down, apply deltas in delivery order and commit once on Up. On `Cancel`, roll back. A trackpad Move without a Down is a discrete update. Never coalesce relative motion, contact updates or freehand samples. Reserve `LatestPerFrame` for absolute mouse tools based on the original grab position. The OS may already have combined samples before delivery.
 - Escape, blur, modal entry, capture loss and target retirement abort active gestures. Call `view.cancel_input()?` before changing tools or replacing coordinate systems. The Winit host cancels capture on scale changes or device removal. A custom host should call `handle_device` before translating to the legacy path. Only `None` permits fallback. Suppress promoted mouse packets at the native source. On Windows, the adapter checks the pointer promotion signature and queries pen validity masks when available.
-- `device_capabilities()` reports channels observed in the view and the current controller connection. Use **Inspect input** after a gesture to refresh the workbench status. A dash means no observation. Pen, trackpad and hardware-specific claims require a physical run. Generic touch data never implies a pen.
+- `device_capabilities()` reports channels observed in the view and the current controller connection. Use **Inspect input** after a gesture to refresh the workbench status. A dash means no observation. Generic touch data never implies a pen.
 
 ### Six-axis controllers
 
@@ -317,6 +320,8 @@ The controller fits nested minima into the current bounds and compresses them pr
 Keep `PanelId`, `DocumentId`, `ViewId` and `DockWindowId` independent. `Documents<T>` keeps a saved value, revision, pending write and undo history per model. Each attached `ViewState` has its own camera and active tool. Closing one of several views leaves the model open. A dirty last view returns `CloseDecision::Prompt`. Pass that revision to `discard` or `save_and_close`. Send the ticket and value to the worker, then call `finish_save` on the UI thread. A failed write leaves the draft intact. A successful older write advances the saved baseline without closing newer edits. Check the result before retiring any view.
 
 For [native detachment](../examples/workspace/native.rs), use the following order.
+
+Read the panel's content rectangle from `Dock::placement` before detaching. Use the owner's `WindowPlacement::floating_bounds` to convert it into logical desktop bounds. Pass the normalized ticket position and size to the new window. With `WindowOpener::with_floating_panel()`, the host uses the owner's scale and fits the decorated window onto its display. Windows keeps the tool above its owner. Other desktop window managers may choose placement or stacking. Close the floating window before its owner.
 
 1. Call `InputView::prepare_transfer` to cancel capture, pending shortcuts and uncommitted composition. Refresh, then call `Dock::prepare_detach`. The source keeps ownership while the request is pending.
 2. Use `WindowOpener::with_handoff` on a runtime open request. The handler receives the live owner and hidden destination after native and GPU setup. Take `editor_transfer` from the source and call `restore_editor` on the destination. It carries committed text, directed selection, local edit history and focus. Keep document and camera state in the application.

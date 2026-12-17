@@ -16,6 +16,10 @@ pub use external::{
 pub use glyphs::GlyphCacheStats;
 pub use wgpu;
 mod surface;
+#[cfg(feature = "devtools")]
+mod timing;
+#[cfg(feature = "devtools")]
+pub use timing::{DeviceSnapshot, SurfaceProfile};
 
 #[cfg(feature = "headless")]
 pub use offscreen::{FrameProfile, InstanceUpload, OffscreenRenderer, ReadbackProfile};

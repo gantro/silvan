@@ -37,6 +37,25 @@ impl Navigation {
     pub fn active(&self) -> bool {
         self.origin.get().is_some()
     }
+    /// Project camera displacement to logical pixels for input replay checks.
+    pub fn window_pan(&self, v: &InputView<'_>, canvas: NodeId) -> [f32; 2] {
+        let [a, b, c, d, _, _] = v.layout.canvas_to_window(canvas).unwrap().as_coeffs();
+        let [x, y] = self.pose.get().pan.map(f64::from);
+        [(a * x + c * y) as f32, (b * x + d * y) as f32]
+    }
+    pub(super) fn begin_pan(&self, event: &mut silvan::DomEvent) {
+        if let Some(point) = event.canvas_position() {
+            event.claim_pointer(PointerSampling::LatestPerFrame);
+            self.start(point);
+        }
+    }
+    pub(super) fn move_pan(&self, event: &silvan::DomEvent, finish: bool) {
+        if let Some(point) = event.canvas_position() {
+            self.drag(point, finish);
+        } else {
+            self.cancel();
+        }
+    }
     fn start(&self, at: [f32; 2]) {
         self.origin.set(Some((self.pose.get(), at)));
     }
@@ -51,7 +70,7 @@ impl Navigation {
             }
         }
     }
-    fn cancel(&self) {
+    pub(super) fn cancel(&self) {
         if let Some((initial, _)) = self.origin.take() {
             self.pose.set(initial);
         }
@@ -85,7 +104,10 @@ impl Navigation {
         }
         true
     }
-    fn device(&self, evt: DeviceEvent) {
+    fn device(&self, event: &silvan::DomEvent) {
+        let EventData::Device(evt) = event.data else {
+            return;
+        };
         use PointerPhase::*;
         if self.trace {
             println!("device {evt:?}");
@@ -119,12 +141,11 @@ impl Navigation {
                     });
                 }
             }
-            DeviceEvent::Sample(DeviceInput::Trackpad {
-                phase, pan, zoom, ..
-            })
-            | DeviceEvent::Transform {
-                phase, pan, zoom, ..
-            } => {
+            DeviceEvent::Sample(DeviceInput::Trackpad { phase, zoom, .. })
+            | DeviceEvent::Transform { phase, zoom, .. } => {
+                let Some(pan) = event.canvas_pan() else {
+                    return self.cancel();
+                };
                 if phase == Down {
                     self.start([0.; 2]);
                 }
@@ -139,9 +160,12 @@ impl Navigation {
                     DeviceInput::Pen(p) => p.phase,
                     _ => unreachable!(),
                 };
+                let Some(point) = event.canvas_position() else {
+                    return self.cancel();
+                };
                 match phase {
-                    Down => self.start(sample.position()),
-                    Move | Up => self.drag(sample.position(), phase == Up),
+                    Down => self.start(point),
+                    Move | Up => self.drag(point, phase == Up),
                     Cancel => self.cancel(),
                 }
             }
@@ -165,10 +189,10 @@ impl Navigation {
             <div>
                 <canvas class="plan" width="260" height="128" style="width:100%;height:128px"
                     tabindex="0" aria-label="Assembly view"
-                    on:device={move |e|if let EventData::Device(sample)=e.data { device.device(sample); }}
-                    on:pointerdown={move |e|{e.claim_pointer(PointerSampling::LatestPerFrame);press.start(e.position().unwrap());}}
-                    on:pointermove={move |e|motion.drag(e.position().unwrap(),false)}
-                    on:pointerup={move |e|{release.drag(e.position().unwrap(),true);e.prevent_default();}}
+                    on:device={move |e|device.device(e)}
+                    on:pointerdown={move |e|press.begin_pan(e)}
+                    on:pointermove={move |e|motion.move_pan(e,false)}
+                    on:pointerup={move |e|{release.move_pan(e,true);e.prevent_default();}}
                     on:pointercancel={move |_|cancel.cancel()}
                     on:wheel={move |e|if let Some([_,dy])=e.wheel_delta(){wheel.action(if dy<0.{"+"}else{"-"});e.prevent_default();}}
                     on:keydown={move |e|if let EventData::Key{key,modifiers,..}=&e.data && !modifiers.shortcut && !modifiers.alt && keys.action(key){e.prevent_default();}}/>
@@ -267,4 +291,74 @@ pub fn commands(a: &Sheet, b: &Sheet, dock: &Dock) -> Commands {
             if c.controller_connected{"connected"}else{"absent, use keys"}));
     }).unwrap();
     cmds
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use silvan::{CanvasGroup, Paint, PaintCommand, Pointer, PointerPhase::*, canvas::Point};
+
+    // Follow the center of the first plate in the actual retained drawing.
+    fn plate(commands: &[PaintCommand]) -> Option<Point> {
+        commands.iter().find_map(|cmd| {
+            let PaintCommand::Group(group, children) = cmd else {
+                return None;
+            };
+            if let CanvasGroup::Instance { transform, .. } = group
+                && let Some(PaintCommand::PaintRect(r, Paint::Solid(Color([89, 213, 207, 255])))) =
+                    children.first()
+            {
+                return Some(
+                    *transform
+                        * Point::new((r.x + r.width / 2.) as f64, (r.y + r.height / 2.) as f64),
+                );
+            }
+            plate(children)
+        })
+    }
+
+    fn center(v: &InputView<'_>, canvas: NodeId) -> [f32; 2] {
+        let scene = v.scene(Color([255; 4]));
+        let p = v.layout.canvas_to_window(canvas).unwrap() * plate(&scene.commands).unwrap();
+        [p.x as f32, p.y as f32]
+    }
+
+    #[test]
+    fn painted_plate_tracks_drag_through_canvas_scaling_and_zoom() -> silvan::Result<()> {
+        let (a, b) = (Sheet::new(false, &THREE), Sheet::new(false, &[1000]));
+        let (ui, _, commands) = root(&a, &b);
+        let mut v = app()?.mount(|| ui)?;
+        setup(&mut v, &a, &b, commands)?;
+        let id = find(&v, "class", "plan");
+        let pointer = |phase, position| InputEvent::Pointer {
+            pointer: Pointer::Mouse,
+            phase,
+            position,
+        };
+        let mut widths = vec![];
+        for width in [860., 1080., 1720.] {
+            v.handle(InputEvent::Resize([width, 720.]))?;
+            widths.push(v.layout.bounds(id).unwrap().width);
+            a.nav.action("Home");
+            a.nav.action("+");
+            a.nav.action("]");
+            v.refresh()?;
+            let [x, y] = center(&v, id);
+            v.handle(pointer(Down, [x, y]))?;
+            assert_eq!(v.captured(), Some(id));
+            for (phase, dx, dy) in [(Move, 35., 14.), (Move, -17., 6.), (Up, 11., 9.)] {
+                let expected = [x + dx, y + dy];
+                v.handle(pointer(phase, expected))?;
+                let actual = center(&v, id);
+                assert!(
+                    (actual[0] - expected[0]).abs() < 0.001
+                        && (actual[1] - expected[1]).abs() < 0.001,
+                    "width {width}: expected {expected:?}, got {actual:?}"
+                );
+            }
+            assert!(!a.nav.active() && v.captured().is_none());
+        }
+        assert!(widths[2] > widths[0] * 1.5, "{widths:?}");
+        Ok(())
+    }
 }

@@ -1,0 +1,821 @@
+{
+  "utc": "2026-12-16T19:47:35.305696+00:00",
+  "revision": "cee6132c0481+b849af55f5069df2",
+  "clean_export": false,
+  "machine": {
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor",
+    "os": "Windows-11-10.0.26300-SP0",
+    "architecture": "AMD64",
+    "power": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "backend": "dx12",
+  "reference": true,
+  "profile": "release",
+  "features": [
+    "default",
+    "devtools",
+    "headless"
+  ],
+  "display": "3840x2160 60Hz 150%, RTX 4060 DX12 32.0.16.1088",
+  "cache": "Fresh process each trace, OS and driver caches retained. Development build activity during 4K measurements.",
+  "fixture_sha256": {
+    "tools/cad/probe.rs": "5cb89020ffa38e4b004674adf10e88fb2e4d9c7dc264ee49b3d34b568ef05d01",
+    "tools/cad/contracts.rs": "9ab81b29abf97e740a2dd3ade42a5abb72019e7d933106bf2d90e604950f21a9",
+    "benchmarks/cad-budgets-v0.6.0.json": "a9b2b4f2a3ef9fbda1e09f47925a132127bcb7c269659db959b6c6f8da1586a4",
+    "assets/fonts/InterVariable.ttf": "4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf",
+    "assets/fonts/Inter-LICENSE": "40dfe0003dcd0bbde5a51ef5df205076e0e2921bd3ba190dae4ef783d74f919b"
+  },
+  "command": "cad_workbench --frames <kind> <scale> 60",
+  "cases": [
+    "B7"
+  ],
+  "seed": 1536,
+  "executable_sha256": "f6ad1508daaef88799eae5f179e11d799a76112132972f0119d7409ffe3252d2",
+  "columns": [
+    "revision",
+    "tick",
+    "first_ns",
+    "latest_ns",
+    "dispatch_ns",
+    "redraw_ns",
+    "submitted_ns",
+    "presented_ns",
+    "dispatch_work_ns",
+    "draw_ns",
+    "acquire_ns",
+    "encode_ns",
+    "submit_ns",
+    "draws",
+    "flush_ns",
+    "projection_ns",
+    "layout_update_ns",
+    "paint_ns",
+    "refresh_ns",
+    "layouts",
+    "painted",
+    "semantic",
+    "effects",
+    "instance_bytes",
+    "producer_ns",
+    "composition_ns",
+    "span_ns"
+  ],
+  "trials": [
+    {
+      "file": "pan-1-1.txt.gz",
+      "adapter": "NVIDIA GeForce RTX 4060",
+      "driver": "32.0.16.1088",
+      "backend": "Dx12",
+      "size": [
+        1920,
+        1080
+      ],
+      "scale": 1,
+      "native_scale": 1.5,
+      "refresh_millihertz": "Some(60000)",
+      "kind": "pan",
+      "idle": [
+        0,
+        0,
+        0
+      ],
+      "intended": 7200,
+      "delivered": 3600,
+      "coalesced": 3600,
+      "refresh_periods": 3600,
+      "final_revision": 7200,
+      "late_indices": [
+        3164
+      ],
+      "ms": {
+        "active": {
+          "p50": 1.1101,
+          "p95": 1.6313,
+          "p99": 2.0626
+        },
+        "span": {
+          "p50": 1.789952,
+          "p95": 1.820672,
+          "p99": 1.830912
+        },
+        "latency": {
+          "p50": 2.1544,
+          "p95": 7.2704,
+          "p99": 7.6489
+        },
+        "interval": {
+          "p50": 16.6189,
+          "p95": 17.1367,
+          "p99": 17.3009
+        },
+        "callback": {
+          "p50": 16.6198,
+          "p95": 17.1552,
+          "p99": 17.3569
+        },
+        "acquire": {
+          "p50": 0.008,
+          "p95": 0.0191,
+          "p99": 0.0264
+        },
+        "producer": {
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.001024
+        },
+        "composition": {
+          "p50": 1.785856,
+          "p95": 1.815552,
+          "p99": 1.826816
+        },
+        "dispatch": {
+          "p50": 0.4487,
+          "p95": 0.6414,
+          "p99": 0.9132
+        },
+        "redraw": {
+          "p50": 0.687,
+          "p95": 1.0444,
+          "p99": 1.2554
+        },
+        "encode": {
+          "p50": 0.2287,
+          "p95": 0.4087,
+          "p99": 0.5214
+        },
+        "submit": {
+          "p50": 0.0876,
+          "p95": 0.1586,
+          "p99": 0.2043
+        },
+        "first_age": {
+          "p50": 10.2551,
+          "p95": 15.7137,
+          "p99": 15.9954
+        }
+      },
+      "failures": []
+    },
+    {
+      "file": "orbit-1-1.txt.gz",
+      "adapter": "NVIDIA GeForce RTX 4060",
+      "driver": "32.0.16.1088",
+      "backend": "Dx12",
+      "size": [
+        1920,
+        1080
+      ],
+      "scale": 1,
+      "native_scale": 1.5,
+      "refresh_millihertz": "Some(60000)",
+      "kind": "orbit",
+      "idle": [
+        0,
+        0,
+        0
+      ],
+      "intended": 7200,
+      "delivered": 3601,
+      "coalesced": 3599,
+      "refresh_periods": 3600,
+      "final_revision": 7200,
+      "late_indices": [],
+      "ms": {
+        "active": {
+          "p50": 1.0844,
+          "p95": 1.4773,
+          "p99": 1.8278
+        },
+        "span": {
+          "p50": 2.185216,
+          "p95": 2.215936,
+          "p99": 2.231296
+        },
+        "latency": {
+          "p50": 1.7317,
+          "p95": 2.3164,
+          "p99": 2.5875
+        },
+        "interval": {
+          "p50": 16.7389,
+          "p95": 17.084,
+          "p99": 17.2537
+        },
+        "callback": {
+          "p50": 16.7323,
+          "p95": 17.1026,
+          "p99": 17.2924
+        },
+        "acquire": {
+          "p50": 0.0073,
+          "p95": 0.0162,
+          "p99": 0.0222
+        },
+        "producer": {
+          "p50": 0.461824,
+          "p95": 0.464896,
+          "p99": 0.46592
+        },
+        "composition": {
+          "p50": 1.719296,
+          "p95": 1.750016,
+          "p99": 1.765376
+        },
+        "dispatch": {
+          "p50": 0.4484,
+          "p95": 0.5808,
+          "p99": 0.7361
+        },
+        "redraw": {
+          "p50": 0.6412,
+          "p95": 0.9064,
+          "p99": 1.1775
+        },
+        "encode": {
+          "p50": 0.2195,
+          "p95": 0.3518,
+          "p99": 0.4955
+        },
+        "submit": {
+          "p50": 0.0872,
+          "p95": 0.1392,
+          "p99": 0.1858
+        },
+        "first_age": {
+          "p50": 10.1808,
+          "p95": 10.518,
+          "p99": 10.7603
+        }
+      },
+      "failures": []
+    },
+    {
+      "file": "drag-1-1.txt.gz",
+      "adapter": "NVIDIA GeForce RTX 4060",
+      "driver": "32.0.16.1088",
+      "backend": "Dx12",
+      "size": [
+        1920,
+        1080
+      ],
+      "scale": 1,
+      "native_scale": 1.5,
+      "refresh_millihertz": "Some(60000)",
+      "kind": "drag",
+      "idle": [
+        0,
+        0,
+        0
+      ],
+      "intended": 7200,
+      "delivered": 3601,
+      "coalesced": 3599,
+      "refresh_periods": 3600,
+      "final_revision": 7200,
+      "late_indices": [],
+      "ms": {
+        "active": {
+          "p50": 1.0745,
+          "p95": 1.2641,
+          "p99": 1.7366
+        },
+        "span": {
+          "p50": 1.8176,
+          "p95": 1.840128,
+          "p99": 1.856512
+        },
+        "latency": {
+          "p50": 1.6106,
+          "p95": 2.0646,
+          "p99": 2.2255
+        },
+        "interval": {
+          "p50": 16.6416,
+          "p95": 17.2003,
+          "p99": 17.4125
+        },
+        "callback": {
+          "p50": 16.6447,
+          "p95": 17.2245,
+          "p99": 17.4389
+        },
+        "acquire": {
+          "p50": 0.007,
+          "p95": 0.0109,
+          "p99": 0.0222
+        },
+        "producer": {
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.001024
+        },
+        "composition": {
+          "p50": 1.81248,
+          "p95": 1.835008,
+          "p99": 1.851392
+        },
+        "dispatch": {
+          "p50": 0.4567,
+          "p95": 0.5032,
+          "p99": 0.648
+        },
+        "redraw": {
+          "p50": 0.6216,
+          "p95": 0.7839,
+          "p99": 1.1502
+        },
+        "encode": {
+          "p50": 0.2032,
+          "p95": 0.2793,
+          "p99": 0.4563
+        },
+        "submit": {
+          "p50": 0.0784,
+          "p95": 0.1078,
+          "p99": 0.174
+        },
+        "first_age": {
+          "p50": 9.8274,
+          "p95": 10.3554,
+          "p99": 10.5977
+        }
+      },
+      "failures": []
+    },
+    {
+      "file": "burst-1-1.txt.gz",
+      "adapter": "NVIDIA GeForce RTX 4060",
+      "driver": "32.0.16.1088",
+      "backend": "Dx12",
+      "size": [
+        1920,
+        1080
+      ],
+      "scale": 1,
+      "native_scale": 1.5,
+      "refresh_millihertz": "Some(60000)",
+      "kind": "burst",
+      "idle": [
+        0,
+        0,
+        0
+      ],
+      "intended": 122400,
+      "delivered": 3601,
+      "coalesced": 118799,
+      "refresh_periods": 3600,
+      "final_revision": 122400,
+      "late_indices": [],
+      "ms": {
+        "active": {
+          "p50": 1.0678,
+          "p95": 1.276,
+          "p99": 1.7354
+        },
+        "span": {
+          "p50": 1.8176,
+          "p95": 1.840128,
+          "p99": 1.855488
+        },
+        "latency": {
+          "p50": 1.6198,
+          "p95": 2.0929,
+          "p99": 2.2293
+        },
+        "interval": {
+          "p50": 16.6176,
+          "p95": 17.2578,
+          "p99": 17.3995
+        },
+        "callback": {
+          "p50": 16.6245,
+          "p95": 17.2793,
+          "p99": 17.4295
+        },
+        "acquire": {
+          "p50": 0.0071,
+          "p95": 0.0108,
+          "p99": 0.0222
+        },
+        "producer": {
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.001024
+        },
+        "composition": {
+          "p50": 1.813504,
+          "p95": 1.836032,
+          "p99": 1.851392
+        },
+        "dispatch": {
+          "p50": 0.4507,
+          "p95": 0.5056,
+          "p99": 0.6392
+        },
+        "redraw": {
+          "p50": 0.6241,
+          "p95": 0.7917,
+          "p99": 1.1706
+        },
+        "encode": {
+          "p50": 0.2065,
+          "p95": 0.2896,
+          "p99": 0.4735
+        },
+        "submit": {
+          "p50": 0.0786,
+          "p95": 0.1095,
+          "p99": 0.1731
+        },
+        "first_age": {
+          "p50": 9.8846,
+          "p95": 10.5352,
+          "p99": 10.6781
+        }
+      },
+      "failures": []
+    },
+    {
+      "file": "pan-2-1.txt.gz",
+      "adapter": "NVIDIA GeForce RTX 4060",
+      "driver": "32.0.16.1088",
+      "backend": "Dx12",
+      "size": [
+        3840,
+        2160
+      ],
+      "scale": 2,
+      "native_scale": 1.5,
+      "refresh_millihertz": "Some(60000)",
+      "kind": "pan",
+      "idle": [
+        0,
+        0,
+        0
+      ],
+      "intended": 7200,
+      "delivered": 3601,
+      "coalesced": 3599,
+      "refresh_periods": 3600,
+      "final_revision": 7200,
+      "late_indices": [],
+      "ms": {
+        "active": {
+          "p50": 1.109,
+          "p95": 1.9377,
+          "p99": 2.1916
+        },
+        "span": {
+          "p50": 4.241408,
+          "p95": 9.475072,
+          "p99": 9.503744
+        },
+        "latency": {
+          "p50": 1.7019,
+          "p95": 2.2433,
+          "p99": 2.4257
+        },
+        "interval": {
+          "p50": 16.5994,
+          "p95": 17.1296,
+          "p99": 17.3367
+        },
+        "callback": {
+          "p50": 16.6048,
+          "p95": 17.1524,
+          "p99": 17.398
+        },
+        "acquire": {
+          "p50": 0.008,
+          "p95": 0.0255,
+          "p99": 0.0287
+        },
+        "producer": {
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "composition": {
+          "p50": 4.23936,
+          "p95": 9.472,
+          "p99": 9.499648
+        },
+        "dispatch": {
+          "p50": 0.4624,
+          "p95": 0.8189,
+          "p99": 0.9629
+        },
+        "redraw": {
+          "p50": 0.6774,
+          "p95": 1.2074,
+          "p99": 1.3024
+        },
+        "encode": {
+          "p50": 0.2288,
+          "p95": 0.4943,
+          "p99": 0.5457
+        },
+        "submit": {
+          "p50": 0.0878,
+          "p95": 0.1943,
+          "p99": 0.2129
+        },
+        "first_age": {
+          "p50": 10.1415,
+          "p95": 10.6421,
+          "p99": 10.859
+        }
+      },
+      "failures": []
+    },
+    {
+      "file": "orbit-2-1.txt.gz",
+      "adapter": "NVIDIA GeForce RTX 4060",
+      "driver": "32.0.16.1088",
+      "backend": "Dx12",
+      "size": [
+        3840,
+        2160
+      ],
+      "scale": 2,
+      "native_scale": 1.5,
+      "refresh_millihertz": "Some(60000)",
+      "kind": "orbit",
+      "idle": [
+        0,
+        0,
+        0
+      ],
+      "intended": 7200,
+      "delivered": 3601,
+      "coalesced": 3599,
+      "refresh_periods": 3600,
+      "final_revision": 7200,
+      "late_indices": [],
+      "ms": {
+        "active": {
+          "p50": 1.3181,
+          "p95": 2.0913,
+          "p99": 2.2631
+        },
+        "span": {
+          "p50": 4.64896,
+          "p95": 10.457088,
+          "p99": 10.513408
+        },
+        "latency": {
+          "p50": 1.7139,
+          "p95": 2.2776,
+          "p99": 2.4549
+        },
+        "interval": {
+          "p50": 16.6436,
+          "p95": 17.1638,
+          "p99": 17.3951
+        },
+        "callback": {
+          "p50": 16.6435,
+          "p95": 17.2163,
+          "p99": 17.5119
+        },
+        "acquire": {
+          "p50": 0.012,
+          "p95": 0.0263,
+          "p99": 0.0287
+        },
+        "producer": {
+          "p50": 0.376832,
+          "p95": 0.79872,
+          "p99": 0.871424
+        },
+        "composition": {
+          "p50": 4.255744,
+          "p95": 9.667584,
+          "p99": 9.767936
+        },
+        "dispatch": {
+          "p50": 0.5294,
+          "p95": 0.8797,
+          "p99": 0.9834
+        },
+        "redraw": {
+          "p50": 0.7936,
+          "p95": 1.2978,
+          "p99": 1.3654
+        },
+        "encode": {
+          "p50": 0.2889,
+          "p95": 0.552,
+          "p99": 0.5861
+        },
+        "submit": {
+          "p50": 0.1189,
+          "p95": 0.2134,
+          "p99": 0.2301
+        },
+        "first_age": {
+          "p50": 9.9788,
+          "p95": 10.5599,
+          "p99": 10.8155
+        }
+      },
+      "failures": [
+        "span.p95"
+      ]
+    },
+    {
+      "file": "drag-2-1.txt.gz",
+      "adapter": "NVIDIA GeForce RTX 4060",
+      "driver": "32.0.16.1088",
+      "backend": "Dx12",
+      "size": [
+        3840,
+        2160
+      ],
+      "scale": 2,
+      "native_scale": 1.5,
+      "refresh_millihertz": "Some(60000)",
+      "kind": "drag",
+      "idle": [
+        0,
+        0,
+        0
+      ],
+      "intended": 7200,
+      "delivered": 3601,
+      "coalesced": 3599,
+      "refresh_periods": 3600,
+      "final_revision": 7200,
+      "late_indices": [],
+      "ms": {
+        "active": {
+          "p50": 1.0612,
+          "p95": 1.4656,
+          "p99": 1.8789
+        },
+        "span": {
+          "p50": 4.261888,
+          "p95": 9.51808,
+          "p99": 9.544704
+        },
+        "latency": {
+          "p50": 1.6996,
+          "p95": 2.2774,
+          "p99": 2.5408
+        },
+        "interval": {
+          "p50": 16.5781,
+          "p95": 17.1545,
+          "p99": 17.3233
+        },
+        "callback": {
+          "p50": 16.5813,
+          "p95": 17.1789,
+          "p99": 17.3424
+        },
+        "acquire": {
+          "p50": 0.0072,
+          "p95": 0.0177,
+          "p99": 0.0245
+        },
+        "producer": {
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "composition": {
+          "p50": 4.258816,
+          "p95": 9.513984,
+          "p99": 9.541632
+        },
+        "dispatch": {
+          "p50": 0.4302,
+          "p95": 0.5822,
+          "p99": 0.7766
+        },
+        "redraw": {
+          "p50": 0.6406,
+          "p95": 0.9037,
+          "p99": 1.2197
+        },
+        "encode": {
+          "p50": 0.214,
+          "p95": 0.339,
+          "p99": 0.5026
+        },
+        "submit": {
+          "p50": 0.0823,
+          "p95": 0.1367,
+          "p99": 0.1907
+        },
+        "first_age": {
+          "p50": 10.1606,
+          "p95": 10.4869,
+          "p99": 10.7696
+        }
+      },
+      "failures": []
+    },
+    {
+      "file": "burst-2-1.txt.gz",
+      "adapter": "NVIDIA GeForce RTX 4060",
+      "driver": "32.0.16.1088",
+      "backend": "Dx12",
+      "size": [
+        3840,
+        2160
+      ],
+      "scale": 2,
+      "native_scale": 1.5,
+      "refresh_millihertz": "Some(60000)",
+      "kind": "burst",
+      "idle": [
+        0,
+        0,
+        0
+      ],
+      "intended": 122400,
+      "delivered": 3601,
+      "coalesced": 118799,
+      "refresh_periods": 3600,
+      "final_revision": 122400,
+      "late_indices": [],
+      "ms": {
+        "active": {
+          "p50": 1.0863,
+          "p95": 1.7056,
+          "p99": 1.9678
+        },
+        "span": {
+          "p50": 4.260864,
+          "p95": 9.516032,
+          "p99": 9.545728
+        },
+        "latency": {
+          "p50": 1.3124,
+          "p95": 1.8894,
+          "p99": 2.2313
+        },
+        "interval": {
+          "p50": 16.6567,
+          "p95": 17.1238,
+          "p99": 17.3025
+        },
+        "callback": {
+          "p50": 16.6573,
+          "p95": 17.1408,
+          "p99": 17.3535
+        },
+        "acquire": {
+          "p50": 0.008,
+          "p95": 0.0203,
+          "p99": 0.0257
+        },
+        "producer": {
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "composition": {
+          "p50": 4.258816,
+          "p95": 9.51296,
+          "p99": 9.541632
+        },
+        "dispatch": {
+          "p50": 0.4445,
+          "p95": 0.6703,
+          "p99": 0.8092
+        },
+        "redraw": {
+          "p50": 0.6737,
+          "p95": 1.1108,
+          "p99": 1.2403
+        },
+        "encode": {
+          "p50": 0.2244,
+          "p95": 0.4461,
+          "p99": 0.5156
+        },
+        "submit": {
+          "p50": 0.0842,
+          "p95": 0.1683,
+          "p99": 0.2019
+        },
+        "first_age": {
+          "p50": 9.7044,
+          "p95": 10.2047,
+          "p99": 10.3662
+        }
+      },
+      "failures": []
+    }
+  ],
+  "fixture": {
+    "workbench.json": "841ff23ab19f09ba3c53a34707856c2c735a4eb4737b7e15765ab07d8fbddb03",
+    "boxes.wgsl": "6e07dac50a5b69e09c75f4a1a8c7570d52c14d22460212df23dc8c341443718a"
+  },
+  "seconds": 60,
+  "warmup": 32,
+  "presentation": "FIFO, two frames in flight, borderless scripted scale"
+}

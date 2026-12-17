@@ -401,6 +401,23 @@ impl Document {
     pub fn new() -> Self {
         Self::default()
     }
+    /// Total signal subscriptions held by mounted effects.
+    #[cfg(feature = "devtools")]
+    pub fn subscription_count(&self) -> usize {
+        self.effects
+            .values()
+            .flatten()
+            .map(|e| e.subscriptions())
+            .sum()
+    }
+    /// Mounted reactive effects and input handlers, including event listeners.
+    #[cfg(feature = "devtools")]
+    pub fn binding_counts(&self) -> (usize, usize) {
+        (
+            self.effects.values().map(Vec::len).sum(),
+            self.handlers.len() + self.listeners.values().map(Vec::len).sum::<usize>(),
+        )
+    }
 
     pub fn node(&self, id: NodeId) -> Option<&Node> {
         self.nodes.get(id.key_for(self.id)?)

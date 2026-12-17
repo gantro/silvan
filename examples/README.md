@@ -54,7 +54,9 @@ overlap cycling in a native window. See [canvas selection](../docs/canvas.md#cyc
 
 ## CAD property workbench
 
-Run `cargo run --locked --release -p silvan --example cad_workbench`. Each assembly tab has its own 10,000 parts, 200 properties and in-memory history. The explorer and property grid share one selection. The drawing shows the first three selected parts. Use **Select three** to return to plates 1000, 1002 and 1004.
+For the [integrated workbench](../docs/workbench.md) run `cargo run --locked --release -p silvan --example cad_workbench --features devtools,headless -- --studio assembly.svnmodel`. This opens a drawing, a depth-tested live viewport, dockable inspector and independent scratch document. The guide includes the keyboard walkthrough, replay and offscreen export.
+
+Run `cargo run --locked --release -p silvan --example cad_workbench` for the compact inspector. Each assembly tab has its own 10,000 parts, 200 properties and in-memory history. The explorer and property grid share one selection. The drawing shows the first three selected parts. Use **Select three** to return to plates 1000, 1002 and 1004.
 
 1. Check the mixed **Width** field. Try `1 mm + 2 deg`, press Enter and check the inline error. Choose **Lock 1002**, enter `1/2 in + 2 mm` and press Enter. Check that none of the three widths changed.
 2. Unlock the part and press Enter in the field. Each width becomes 14.7 mm. **Undo** restores 10, 10.2 and 10.4 mm. **Redo** reapplies one transaction. Cycle **Change width units** five times to return to millimetres.
@@ -70,9 +72,11 @@ Add `-- --comma` to declare a decimal comma and try `0,5 in + 2 mm`. Add `-- --s
 3. Tab to **Assembly view**. The arrow keys pan, + and − zoom, [ and ] orbit and Home fits. Mouse users can drag to pan, wheel to zoom and click the camera buttons. Escape cancels a drag. The buttons also provide accessible actions. Motion is immediate even when the desktop requests reduced motion.
 4. Tab through Pan, Zoom, Orbit and Fit, then the inspector pager, column width and Dimensions header to **Width (mm)**. Type `1 mm + 2 deg` and press Enter. The field keeps the invalid draft. Press Primary+A, type `1/2 in + 2 mm`, and press Enter. The summary changes to 14.700 mm. Undo with Primary+Z and redo with Primary+Y. The same field keeps focus. Assembly B has independent selection and history.
 
-Run `cargo run --locked --release -p silvan --example cad_workbench -- --input-replay` for the [automated walkthrough](cad_workbench/input_replay.rs). It starts with one part and uses keyboard events for selection and editing. Use `--input-smoke` for the native window and worker disconnect, or `--trace-input` for a live log of the viewport packets. [Extended input](../docs/input.md#extended-device-input) and the [controller guide](../docs/input.md#six-axis-controllers) describe capabilities and fallback behavior.
+Run `cargo run --locked --release -p silvan --example cad_workbench -- --input-replay` for the [automated walkthrough](cad_workbench/input_replay.rs). It starts with one part and uses keyboard events for selection and editing. Use `--input-smoke` for the native window and worker disconnect, or `--trace-input` for a live log of the viewport packets. Pen, touch and trackpad input are experimental. [Extended input](../docs/input.md#extended-device-input) and the [controller guide](../docs/input.md#six-axis-controllers) describe capabilities and fallback behavior.
 
 ## Docking workspace
+
+To test a second display, run `cargo run --locked --release -p silvan --example workspace -- --monitor-smoke`. Move the workspace onto the other display. The test floats both inspectors in turn, checks their display, scale and position, and closes the windows. Use a desktop that reports absolute window positions.
 
 Run `cargo run --locked -p silvan --example workspace`. The eight drawing tabs share two document histories. Edit a part name, switch between its views and try **Zoom**. **Split view** moves B Plan into its own group. Drag a tab to preview its destination, then release to move it or press Escape to cancel. On a tab, Alt+Left and Alt+Right reorder it. Alt+Up and Alt+Down move it between groups. On a divider, use the matching arrows to resize and hold Shift for single-pixel steps.
 

@@ -14,7 +14,7 @@ include.workspace = true
 [features]
 accessibility = ["dep:accesskit_winit", "silvan-core/accessibility"]
 hot-reload = []
-devtools = ["silvan-core/devtools"]
+devtools = ["silvan-core/devtools", "silvan-wgpu/devtools"]
 
 [dependencies]
 accesskit_winit = { workspace = true, optional = true }

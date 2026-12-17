@@ -134,6 +134,10 @@ pub(crate) struct Effect {
 }
 
 impl Effect {
+    #[cfg(feature = "devtools")]
+    pub(crate) fn subscriptions(&self) -> usize {
+        self.dependencies.borrow().len()
+    }
     pub fn new(node: NodeId, update: Update, queue: &Rc<Queue>) -> Rc<Self> {
         Rc::new(Self {
             node,

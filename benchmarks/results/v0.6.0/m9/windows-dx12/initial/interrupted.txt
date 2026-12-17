@@ -1,0 +1,26 @@
+host	NVIDIA GeForce RTX 4060	32.0.16.1088	Dx12	1.5
+crop	100x40	2	067b0b2c396a8559	Dx12
+cycle	1	10000	067b0b2c396a8559	4	width	[2,0]	586861100	AB
+cycle	2	10000	067b0b2c396a8559	4	width	[2,0]	0	BA
+cycle	3	10000	067b0b2c396a8559	4	width	[2,0]	0	AB
+cycle	4	10000	067b0b2c396a8559	4	width	[2,0]	0	BA
+cycle	5	10000	067b0b2c396a8559	4	width	[2,0]	0	AB
+cycle	6	10000	067b0b2c396a8559	4	width	[2,0]	0	BA
+cycle	7	10000	067b0b2c396a8559	4	width	[2,0]	0	AB
+cycle	8	10000	067b0b2c396a8559	4	width	[2,0]	0	BA
+cycle	9	10000	067b0b2c396a8559	4	width	[2,0]	0	AB
+cycle	10	100000	cbb1822d3ca394bf	4	width	[2,0]	0	BA
+cycle	11	10000	067b0b2c396a8559	4	width	[2,0]	0	AB
+cycle	12	10000	067b0b2c396a8559	4	width	[2,0]	0	BA
+cycle	13	10000	067b0b2c396a8559	4	width	[2,0]	0	AB
+cycle	14	10000	067b0b2c396a8559	4	width	[2,0]	0	BA
+cycle	15	10000	067b0b2c396a8559	4	width	[2,0]	0	AB
+cycle	16	10000	067b0b2c396a8559	4	width	[2,0]	0	BA
+cycle	17	10000	067b0b2c396a8559	4	width	[2,0]	0	AB
+cycle	18	10000	067b0b2c396a8559	4	width	[2,0]	0	BA
+cycle	19	10000	067b0b2c396a8559	4	width	[2,0]	0	AB
+cycle	20	100000	cbb1822d3ca394bf	4	width	[2,0]	789190700	BA
+
+thread 'main' (24864) panicked at crates\silvan\..\..\examples\cad_workbench\studio\endurance.rs:119:38:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

@@ -249,7 +249,10 @@ fn main() -> silvan::Result<()> {
     }
     let cycles = if args.iter().any(|a| a == "--native") {
         100
-    } else if args.iter().any(|a| a == "--smoke") {
+    } else if args
+        .iter()
+        .any(|a| a == "--smoke" || a == "--monitor-smoke")
+    {
         2
     } else {
         0

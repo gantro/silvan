@@ -215,6 +215,7 @@ impl WheelMotion {
 }
 
 pub(super) struct DesktopInput<'a> {
+    pub replay_scale: Option<f64>,
     pub view: InputView<'a>,
     clear: Option<Color>,
     pointer: DesktopPointer,
@@ -229,6 +230,7 @@ pub(super) struct DesktopInput<'a> {
 impl<'a> DesktopInput<'a> {
     pub fn new(view: InputView<'a>, clear: Option<Color>) -> Self {
         Self {
+            replay_scale: None,
             view,
             clear,
             pointer: DesktopPointer::default(),
@@ -256,7 +258,7 @@ impl<'a> DesktopInput<'a> {
     }
     pub fn synchronize(&mut self, window: &Window) {
         if let Some(point) = self.pointer.cursor {
-            let scale = window.scale_factor();
+            let scale = self.scale(window);
             let cursor = self.view.cursor_at(point.map(|n| (n / scale) as f32));
             let icon = (cursor != "none").then(|| cursor.parse().unwrap_or(CursorIcon::Default));
             if self.cursor_icon != icon {
@@ -293,9 +295,10 @@ impl<'a> DesktopInput<'a> {
             self.ime_focus = focus;
         }
         if let Some(r) = area {
+            let ratio = self.scale(window) / window.scale_factor();
             window.set_ime_cursor_area(
-                LogicalPosition::new(f64::from(r.x), f64::from(r.y)),
-                LogicalSize::new(f64::from(r.width), f64::from(r.height)),
+                LogicalPosition::new(f64::from(r.x) * ratio, f64::from(r.y) * ratio),
+                LogicalSize::new(f64::from(r.width) * ratio, f64::from(r.height) * ratio),
             );
         }
     }
@@ -385,8 +388,11 @@ impl<'a> DesktopInput<'a> {
         Ok(changed)
     }
 
+    pub fn scale(&self, window: &Window) -> f64 {
+        self.replay_scale.unwrap_or_else(|| window.scale_factor())
+    }
     pub fn dispatch(&mut self, window: &Window, event: &WindowEvent) -> Result<bool, String> {
-        let scale = window.scale_factor();
+        let scale = self.scale(window);
         let logical = |p: [f64; 2]| p.map(|n| (n / scale) as f32);
         let modifiers = input_modifiers(self.modifiers);
         if let Some(sample) = self.devices.translate(event, self.pointer.cursor, scale)

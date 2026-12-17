@@ -14,6 +14,8 @@ enum Asset {
 #[must_use]
 #[derive(Clone)]
 pub struct App<'a> {
+    #[cfg(all(feature = "desktop", feature = "devtools"))]
+    replay_scale: Option<f64>,
     #[cfg(feature = "desktop")]
     position: Option<[f32; 2]>,
     title: String,
@@ -33,6 +35,8 @@ pub struct App<'a> {
 impl Default for App<'_> {
     fn default() -> Self {
         Self {
+            #[cfg(all(feature = "desktop", feature = "devtools"))]
+            replay_scale: None,
             title: "Silvan".into(),
             #[cfg(feature = "desktop")]
             position: None,
@@ -52,6 +56,13 @@ impl Default for App<'_> {
 }
 
 impl<'a> App<'a> {
+    /// Profile a scripted replay on a borderless surface at a fixed logical
+    /// scale. This does not change the monitor's actual DPI or refresh rate.
+    #[cfg(all(feature = "desktop", feature = "devtools"))]
+    pub fn profile_replay(mut self, scale: f64) -> Self {
+        self.replay_scale = Some(scale);
+        self
+    }
     /// Start with an 800 × 600 logical viewport and automatic text rendering.
     /// Register a font before mounting or running the application.
     pub fn new() -> Self {
@@ -269,6 +280,7 @@ impl<'a, M: Send + 'static> Windows<'a, M> {
     pub fn opener(&self) -> WindowOpener<'a, M> {
         WindowOpener {
             handoff: None,
+            floating: false,
             defaults: self.defaults.clone(),
             queue: self.native.queue(),
             close_request: None,
@@ -310,6 +322,8 @@ impl<'a> App<'a> {
         #[cfg(feature = "hot-reload")] watches: crate::hot_reload::Watches<M>,
     ) -> crate::Result<silvan_winit::WindowSpec<'a, M>> {
         let latency = self.frame_latency;
+        #[cfg(feature = "devtools")]
+        let scale = self.replay_scale;
         let position = self.position;
         let (title, size, clear) = (self.title.clone(), self.size, self.clear);
         #[cfg(feature = "hot-reload")]
@@ -336,11 +350,14 @@ impl<'a> App<'a> {
                 handler(event, view, handle)
             }
         };
-        Ok(
-            silvan_winit::WindowSpec::new(title, size, view, clear, handler)
-                .frame_latency(latency)
-                .position(position),
-        )
+        let spec = silvan_winit::WindowSpec::new(title, size, view, clear, handler)
+            .frame_latency(latency)
+            .position(position);
+        #[cfg(feature = "devtools")]
+        if let Some(scale) = scale {
+            return spec.profile_replay(scale);
+        }
+        Ok(spec)
     }
 }
 
@@ -349,6 +366,7 @@ impl<'a> App<'a> {
 #[cfg(feature = "desktop")]
 pub struct WindowOpener<'a, M: Send + 'static> {
     handoff: Option<Rc<silvan_winit::Handoff<'a>>>,
+    floating: bool,
     defaults: App<'a>,
     queue: silvan_winit::WindowQueue<'a, M>,
     close_request: Option<Rc<dyn Fn() -> M + 'a>>,
@@ -360,6 +378,7 @@ impl<M: Send + 'static> Clone for WindowOpener<'_, M> {
     fn clone(&self) -> Self {
         Self {
             handoff: self.handoff.clone(),
+            floating: self.floating,
             defaults: self.defaults.clone(),
             queue: self.queue.clone(),
             close_request: self.close_request.clone(),
@@ -370,6 +389,14 @@ impl<M: Send + 'static> Clone for WindowOpener<'_, M> {
 }
 #[cfg(feature = "desktop")]
 impl<'a, M: Send + 'static> WindowOpener<'a, M> {
+    /// Open a floating tool panel above the requesting window. Positions use
+    /// the owner's display scale. Native stacking and placement depend on the
+    /// window manager. Close the panel before retiring its owner.
+    pub fn with_floating_panel(mut self) -> Self {
+        self.floating = true;
+        self
+    }
+
     /// Initialize a hidden destination from its owner after native and GPU setup.
     /// Commit model ownership last. Returning Err discards the staged window.
     /// Refresh the owner when handling the open reply.
@@ -404,6 +431,7 @@ impl<'a, M: Send + 'static> WindowOpener<'a, M> {
         let settings = self.defaults.clone();
         let close = self.close_request.clone();
         let handoff = self.handoff.clone();
+        let floating = self.floating;
         #[cfg(feature = "hot-reload")]
         let watches = self.watches.clone();
         self.queue.request(
@@ -420,6 +448,9 @@ impl<'a, M: Send + 'static> WindowOpener<'a, M> {
                 }
                 if let Some(transfer) = handoff {
                     spec = spec.handoff(transfer);
+                }
+                if floating {
+                    spec = spec.floating_panel();
                 }
                 Ok(spec)
             },
