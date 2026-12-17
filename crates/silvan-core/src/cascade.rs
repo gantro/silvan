@@ -274,6 +274,30 @@ pub(crate) enum SelectionMode {
     None,
     All,
 }
+// Computed declarations have a bounded key space. The cascade removes
+// Custom(String) before expansion and stores author-defined names in Vars
+// with the standard randomized hasher. Mix the built-in discriminants once
+// so both the bucket and the high fingerprint bits vary on short CSS lists.
+#[derive(Default)]
+pub(crate) struct PropertyHasher(u64);
+
+impl std::hash::Hasher for PropertyHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write_isize(&mut self, tag: isize) {
+        self.0 = (tag as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3);
+        }
+    }
+}
+
+pub(crate) type ComputedValues =
+    HashMap<Property, Value, std::hash::BuildHasherDefault<PropertyHasher>>;
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ComputedStyle {
     pub(crate) user_select: SelectionMode,
@@ -287,11 +311,11 @@ pub struct ComputedStyle {
     pub(crate) placeholder: Option<Color>,
     pub(crate) selection_ink: Option<Color>,
     pub(crate) selection_fill: Option<Color>,
-    pub(crate) values: HashMap<Property, Value>,
+    pub(crate) values: ComputedValues,
     custom: Option<Arc<Vars>>,
 }
 // CSS Text Decoration propagates through in-flow boxes except atomic inline boxes.
-fn receives_decoration(values: &HashMap<Property, Value>) -> bool {
+fn receives_decoration(values: &ComputedValues) -> bool {
     !matches!(
         values.get(&Property::Position).and_then(Value::word),
         Some("absolute" | "fixed")
@@ -713,7 +737,7 @@ impl<'a> Cascade<'a> {
             );
             matched.sort_by_key(|(priority, _)| *priority);
         }
-        let mut values: HashMap<_, _> = parent
+        let mut values: ComputedValues = parent
             .values
             .iter()
             .filter(|(p, _)| inherited(p))

@@ -1,0 +1,344 @@
+{
+  "date_local": "2026-12-16",
+  "revision": "94a31c35c296+65b21272dac4eea9",
+  "machine": "Windows 11 26300 / Ryzen 5 5600X / RTX 4060 DX12 32.0.16.1088, 150%",
+  "profile": "Release facade consumer, accessibility, devtools and headless, warm OS and driver cache. Instrumented allocation diagnostic only.",
+  "workload": "300 workbench cycles per process, both close orders, device recreation every 20 cycles plus cycle 1, no endurance delay.",
+  "method": "Count all live allocations of the two selected sizes at start of next cycle. Additionally capture RtlCaptureStackBackTrace for allocations of those sizes during cycles 39 to 41 only. Remove pointers on free, symbolize survivors at cycle 300 with llvm-symbolizer and the local PDB. Sizes alone do not establish the owner of every allocation.",
+  "columns": [
+    "cycle",
+    "live_bytes",
+    "live_count_152",
+    "live_count_720"
+  ],
+  "runs": {
+    "control": {
+      "checkpoints": [
+        [
+          0,
+          2344310,
+          9,
+          1
+        ],
+        [
+          20,
+          2479523,
+          140,
+          44
+        ],
+        [
+          40,
+          2516459,
+          203,
+          82
+        ],
+        [
+          60,
+          2556387,
+          262,
+          125
+        ],
+        [
+          80,
+          2597643,
+          325,
+          169
+        ],
+        [
+          100,
+          2630483,
+          380,
+          203
+        ],
+        [
+          120,
+          2667379,
+          438,
+          242
+        ],
+        [
+          140,
+          2707347,
+          502,
+          284
+        ],
+        [
+          160,
+          2746859,
+          563,
+          326
+        ],
+        [
+          180,
+          2781707,
+          617,
+          363
+        ],
+        [
+          200,
+          2819667,
+          682,
+          402
+        ],
+        [
+          220,
+          2860051,
+          744,
+          445
+        ],
+        [
+          240,
+          2899867,
+          807,
+          487
+        ],
+        [
+          260,
+          2934147,
+          862,
+          523
+        ],
+        [
+          280,
+          2974683,
+          925,
+          566
+        ],
+        [
+          300,
+          3009059,
+          980,
+          602
+        ]
+      ],
+      "stack_table_overflow": 0,
+      "survivors_by_size": {
+        "720": 6,
+        "152": 9
+      }
+    },
+    "experiment_wm_destroy": {
+      "checkpoints": [
+        [
+          0,
+          2344128,
+          8,
+          1
+        ],
+        [
+          20,
+          2468525,
+          73,
+          43
+        ],
+        [
+          40,
+          2505421,
+          131,
+          82
+        ],
+        [
+          60,
+          2545389,
+          195,
+          124
+        ],
+        [
+          80,
+          2581261,
+          251,
+          162
+        ],
+        [
+          100,
+          2621229,
+          315,
+          204
+        ],
+        [
+          120,
+          2660021,
+          376,
+          245
+        ],
+        [
+          140,
+          2695893,
+          432,
+          283
+        ],
+        [
+          160,
+          2736885,
+          498,
+          326
+        ],
+        [
+          180,
+          2769837,
+          549,
+          361
+        ],
+        [
+          200,
+          2811701,
+          616,
+          405
+        ],
+        [
+          220,
+          2846701,
+          671,
+          442
+        ],
+        [
+          240,
+          2887541,
+          736,
+          485
+        ],
+        [
+          260,
+          2925045,
+          798,
+          524
+        ],
+        [
+          280,
+          2963685,
+          858,
+          565
+        ],
+        [
+          300,
+          3001437,
+          921,
+          604
+        ]
+      ],
+      "stack_table_overflow": 0,
+      "survivors_by_size": {
+        "720": 6,
+        "152": 9
+      }
+    },
+    "experiment_pre_adapter_drop": {
+      "checkpoints": [
+        [
+          0,
+          2344148,
+          8,
+          1
+        ],
+        [
+          20,
+          2467241,
+          70,
+          42
+        ],
+        [
+          40,
+          2508081,
+          135,
+          85
+        ],
+        [
+          60,
+          2546001,
+          195,
+          125
+        ],
+        [
+          80,
+          2581153,
+          251,
+          162
+        ],
+        [
+          100,
+          2619073,
+          311,
+          202
+        ],
+        [
+          120,
+          2658737,
+          373,
+          244
+        ],
+        [
+          140,
+          2700297,
+          438,
+          288
+        ],
+        [
+          160,
+          2733705,
+          492,
+          323
+        ],
+        [
+          180,
+          2773369,
+          554,
+          365
+        ],
+        [
+          200,
+          2812161,
+          615,
+          406
+        ],
+        [
+          220,
+          2857201,
+          681,
+          451
+        ],
+        [
+          240,
+          2886865,
+          737,
+          484
+        ],
+        [
+          260,
+          2927969,
+          799,
+          528
+        ],
+        [
+          280,
+          2961377,
+          853,
+          563
+        ],
+        [
+          300,
+          3001289,
+          916,
+          605
+        ]
+      ],
+      "stack_table_overflow": 0,
+      "survivors_by_size": {
+        "152": 9,
+        "720": 6
+      }
+    }
+  },
+  "control_stacks": [
+    {
+      "size": 152,
+      "frame": "<accesskit_windows::node::PlatformNode>::new",
+      "live": 9
+    },
+    {
+      "size": 720,
+      "frame": "<accesskit_windows::context::Context>::new",
+      "live": 6
+    }
+  ],
+  "diagnostic_sha256": "2abaa87d6b635f231bf167ed5563ddcab882c52ff329a87d6892a94b1ed64f03"
+}

@@ -876,7 +876,7 @@ The [M0 runner](#reproduce-or-audit) covers the original assessment and paired c
 
 ### M9 verification
 
-**Windows DX12, 16 December 2026.** [Raw measurements](results/v0.6.0/m9/windows-dx12/) on Windows 11 build 26300, Balanced power, Ryzen 5 5600X, RTX 4060 driver 32.0.16.1088, Rust 1.100.1, release, default features plus devtools and headless, bundled Inter. Reports include source fingerprints for successive working builds based on `cee6132`. The interactive traces and lifecycle runs include the executable SHA-256. OS and driver caches remained warm. Use a fresh output path for each series.
+**Windows DX12, 16 December 2026.** [Raw measurements](results/v0.6.0/m9/windows-dx12/) on Windows 11 build 26300, Balanced power, Ryzen 5 5600X, RTX 4060 driver 32.0.16.1088, Rust 1.100.1, release, default features plus devtools and headless, bundled Inter. Reports include source fingerprints for successive working builds based on `cee6132` and `94a31c3`. The interactive traces and lifecycle runs include the executable SHA-256. OS and driver caches remained warm. Use a fresh output path for each series.
 
 ```sh
 python benchmarks/workbench.py --reference --backend dx12 --display "3840x2160 60Hz 150%, RTX 4060 DX12 32.0.16.1088" --output target/m9
@@ -915,7 +915,7 @@ The decorated P1 list stood out. Readback p95 rose from 1.555 to 1.843 ms, with 
 | P1 map request | 0.65 µs | 0.75 µs | Six of ten pairs rose by over 5%. |
 | P1 map completion | 0.45 µs | 0.50 µs | Four of ten pairs rose by over 5%. |
 
-Only the style and layout stage is on a normal interactive path. The other three measure synchronous capture overhead. The update control calls layout directly and the offscreen producer timestamps are disabled. These observations do not isolate a cause. Keep the four deltas and the single clean-build increase open for review on the frozen candidate. No threshold was relaxed.
+Only style and layout are on the ordinary interactive path. The other three timings measure synchronous capture. The update control calls layout directly and the offscreen producer timestamps are disabled. The [performance follow-up](#m9-performance-follow-up) revisits these deltas, the single clean build and B6 on the same machine.
 
 The [B6 repeat](results/v0.6.0/m9/windows-dx12/paired.json) used the M8 source kit and M9 in five alternating pairs. Native handoff changed from 23.235 to 23.467 ms. The original increases above 5% for native handoff, decimal-comma apply and reject did not recur. Empty access-enabled pan repeated at 3.8 versus 4.0 µs. Plain empty pan also took 3.8 and 4.0 µs, plain 100k pan 4.7 and 5.1 µs, and decimal-comma edit 735.2 and 788.4 µs. All B6 gates passed. Retain these deltas for the next comparison.
 
@@ -926,7 +926,75 @@ python tools/cad/repeat_release.py --output target/release-pairs --probes
 python tools/cad/compare_inspector.py target/m8-kit/dist/silvan-0.5.0/silvan-0.5.0-source.zip --candidate m9 --display "3840x2160 60Hz 150%, RTX 4060 DX12 32.0.16.1088" --output target/m9/paired.json
 ```
 
+#### M9 performance follow-up
+
+The 16 December follow-up used the Windows DX12 reference host described above. The release suite, fixed budgets and 5% review rule stayed unchanged. Each series alternated which version ran first. Release pairs compare with `9c0c4f1`. The B6 pairs use the verified M8 source kit. Times below are medians of process p95s unless stated otherwise. Separate series had different absolute timings, so compare the two versions within each series.
+
+**Build cost.** [Five clean pairs](results/v0.6.0/m9/windows-dx12/performance/build-pairs.json) used Git archives of 0.5.0 and `94a31c3`, empty target directories, four jobs, debug information disabled and a warm offline dependency cache. Median clean builds took 30.636 and 32.164 s (+4.99%). Median template rebuilds took 1,066.167 and 1,052.252 ms. Each of the 50 edits rebuilt only the consumer and produced the expected new text. The original 15.5% clean-build increase did not repeat. The macros-only development executable grew from a median 533,504 to 592,384 bytes. This is a separate size cost from the release gallery.
+
+**First pass.** Build `94a31c35c296+2476a0c4469e7ff6` avoids building a discarded set and vector of changed nodes when refreshing input. Text children retain their computed style, while the paragraph supplies their geometry. Offscreen targets reuse a map completion slot across submissions. Failed readbacks still evict the target. The row packing algorithm and timing boundaries are unchanged.
+
+All ten [release runs](results/v0.6.0/m9/windows-dx12/performance/release/comparison.json) passed fixed limits. [Ten independent pairs](results/v0.6.0/m9/windows-dx12/performance/release/probe-summary.json) measured P1 map request at 0.85 → 0.55 µs, map completion at 0.55 → 0.40 µs and pixel copy at 81.80 → 74.65 µs. The pixel copy improvement varied by process. Style and layout still took 25.35 → 27.80 µs. Signal effects and P1 instance uploads also crossed 5% in both series. The [companion repeat](results/v0.6.0/m9/windows-dx12/performance/release/companions.json) cleared the dashboard and editor flags. Caret movement in a 1,000-line note measured 172.6 → 170.8 µs with no increase over 5% in any pair. In the [first B6 repeat](results/v0.6.0/m9/windows-dx12/performance/paired.json), all absolute gates passed, but decimal-comma edits and other short timings varied.
+
+**Second pass.** Build `94a31c35c296+65b21272dac4eea9` uses the built-in property tags for computed style lookups. The cascade still handles custom property names, selectors and other user-provided strings with randomized hashing. Public flushes preserve first-change order and only allocate a separate deduplication set after eight distinct nodes have changed. Input refresh still drains the same queue, runs radio reconciliation and records key conflicts.
+
+All ten [release runs](results/v0.6.0/m9/windows-dx12/performance/final/release/comparison.json) met the fixed budgets. The [independent replay](results/v0.6.0/m9/windows-dx12/performance/final/release/probes.json) ran the same two executables with no intervening builds. The [recomputed summary](results/v0.6.0/m9/windows-dx12/performance/final/release/probe-summary.json) preserves the counts of pairs above 5%. Each cell below shows 0.5.0 → updated M9.
+
+| Median p95 in µs | Five release pairs | Ten independent pairs | Independent pairs over 5% |
+| --- | ---: | ---: | ---: |
+| Signal effects | 0.90 → 0.60 | 0.75 → 0.55 | 0 |
+| Style and layout | 32.20 → 27.30 | 28.05 → 24.95 | 2 |
+| P1 map request | 1.00 → 0.70 | 0.75 → 0.50 | 2 |
+| P1 map completion | 0.80 → 0.50 | 0.50 → 0.40 | 0 |
+| P1 pixel copy | 93.20 → 103.20 | 79.25 → 80.75 | 4 |
+| P1 scroll through readback | 3,186.70 → 2,981.60 | 1,890.70 → 1,752.50 | 3 |
+
+**Decision on the original four timings.** Close the style and map regressions. Pixel copy exceeded 5% in one of five full-suite pairs. Its median increase of 10.73% fell to 1.89% in the independent series. Close that finding as non-repeating. Readback still copies all 400 padded rows into 576,000 tightly packed RGBA bytes. All 80 draws, 32 instance writes and 129,360 uploaded bytes remained present. Neither interactive frames nor captures require a budget exception.
+
+**Build and control reruns.** A final clean pair measured [0.5.0](results/v0.6.0/m9/windows-dx12/performance/final/build-050.json) at 36.331 s and [the optimized build](results/v0.6.0/m9/windows-dx12/performance/final/build.json) at 31.716 s. Median template edits took 1,092.691 and 1,061.330 ms. Only the consumer rebuilt. This pair confirms that the earlier 15.5% slowdown is not consistent. It does not establish a build speedup. The release gallery grew by 275,968 bytes (2.07%). The macros-only development binary grew by 58,368 bytes (10.94%). The latter measures a development consumer linked to the expanded document and input implementation. Both sizes remain visible for candidate review.
+
+| Final control | Result |
+| --- | --- |
+| [B1](results/v0.6.0/m9/windows-dx12/performance/final/update.json) | Bounded updates passed. Median pan p95 0.028 ms. |
+| [B2 and B3](results/v0.6.0/m9/windows-dx12/performance/final/assembly.json) | Cold 100k mount 2.773 ms median. Selection and expansion of the 10k explorer measured 0.247 and 1.484 ms p95. |
+| [B4](results/v0.6.0/m9/windows-dx12/performance/final/geometry.json) and [B5](results/v0.6.0/m9/windows-dx12/performance/final/live_views.json) | All geometry checks passed. All five view runs passed, median p95 17.483 ms. |
+| [B6 against M8](results/v0.6.0/m9/windows-dx12/performance/final/paired.json) | All absolute gates passed. Command dispatch 0.0299 → 0.0214 ms, restore 3.722 → 3.312 ms, native handoff 22.666 → 20.997 ms. Comma edit 0.785 → 0.701 ms, apply 1.252 → 1.040 ms, rejection 0.873 → 0.757 ms. Empty pan was 3.8 µs in both builds with either accessibility mode. |
+| [Device replay](results/v0.6.0/m9/windows-dx12/performance/final/devices.json) | All ten processes matched. Zero stuck buttons, live captures or extra edits. |
+| [B9 companions](results/v0.6.0/m9/windows-dx12/performance/final/release/companions.json) | All ten repeats passed. The 1,000-line edit flag did not persist (1,402.3 → 1,431.7 µs). Dashboard readback 3.517 → 3.335 ms. |
+
+For the additional B9 comparisons, run the following immediately after the five release pairs and the normal `--probes` replay. Use the same output directory and leave the compiled executables in place. The comparison command reports a nonzero exit for any increase over 5%, even if all fixed budgets pass. The two results are recorded separately.
+
+```sh
+python tools/cad/repeat_release.py --output target/release-pairs --companions
+python tools/cad/repeat_release.py --output target/release-pairs --reverse
+```
+
+**B6 decision.** Only plain pan with 100k parts exceeded the 5% review threshold in the five optimized pairs (4.6 → 6.2 µs, three pairs above 5%). The [ten-pair inspector repeat](results/v0.6.0/m9/windows-dx12/performance/final/properties-repeat.json) verified both executable hashes, alternated launch order and rechecked both sets of five processes per build. Plain 100k pan measured 4.7 → 4.7 µs. Both empty pans measured 3.85 → 3.85 µs. Comma edit measured 830 → 849 µs. Each of the 20 processes also exercised eight delayed workers. Close the original pan and edit findings as non-repeating.
+
+The longer repeat had increases in access-enabled pan at 10k (4.70 → 5.20 µs) and 100k (4.70 → 5.95 µs), and in comma apply (1.283 → 1.448 ms). All three went the other way in the five pairs, with limits of 4, 5 and 16 ms respectively. Retain both sets of measurements for qualification.
+
+**B9 order check.** The [reverse series](results/v0.6.0/m9/windows-dx12/performance/final/release/reverse.json) repeated ten pairs with opposite starting order and identical executable digests. Style and layout measured 27.20 → 25.15 µs, P1 map request 0.90 → 0.60 µs, completion 0.50 → 0.45 µs and copy 87.10 → 71.20 µs. P1 scroll through readback fell from 2.543 to 2.242 ms. The four original findings remained closed.
+
+Of the 22 timings over 5% in the final five pairs, the companion replay covered one and the independent release probes covered 21. Four also crossed 5% in the first ten probe pairs. P1 instance upload (17.30 → 18.55 µs) and 4× Slug warm encoding (518.00 → 574.25 µs) no longer did in the reverse series (22.15 → 17.95 µs and 509.10 → 513.00 µs). Close those two as inconsistent across the two launch orders.
+
+**List wait and canvas preparation.** Both exceeded 5% in all three short series. Run `python tools/cad/profile_stages.py target/release-pairs` on the same source to investigate. The [diagnostic](../tools/cad/profile_stages.py) instruments temporary copies with separate Cargo targets. It retains the [raw stages](results/v0.6.0/m9/windows-dx12/performance/final/release/stages.json) from five more alternating pairs of fresh processes. Each uses 32 warmups followed by 256 measured frames per workload. The original release runs and fixed limits stand.
+
+| Median process p95 in ms | First ten pairs | Reverse ten pairs | Longer profile |
+| --- | ---: | ---: | ---: |
+| List blocking poll | 0.1914 → 0.2361 | 0.1930 → 0.2671 | 0.1878 → 0.1860 |
+| List scroll through readback | 1.2383 → 1.2218 | 1.3803 → 1.2080 | 0.8587 → 0.7772 |
+| Canvas preparation | 1.1637 → 1.2443 | 1.0841 → 1.2559 | 1.1626 → 1.2056 |
+| Canvas render and readback after preparation | 6.5081 → 6.3296 | 6.6355 → 6.3919 | Outside the additional profile |
+
+The list wait measures the CPU blocking inside device polling, including callbacks. It depends on how much work is still pending at the poll. It is the second slowest sample of 32. Both versions wrote 69,520 instance bytes and measured 4.096 µs of GPU paint. In the longer profile, two of five M9 wait p95s were above 240 µs and the other three were at most 186 µs. Median wait p99 fell from 902.5 to 864.6 µs. Accept the short wait variation for synchronous captures. Scroll through readback improved in each paired series above, and desktop frames do not map an offscreen buffer to display the list.
+
+The release canvas p95 is the maximum of just 16 frames. In the diagnostic, the worst of the first 16 fell in frame one or two in eight of ten processes. The longer median p95 for constructing 32 paths measured 17.0 → 17.3 µs. Display-list creation took 0.1 µs in both builds. Preparing the GPU scene and dropping the list took 1.1501 → 1.1877 ms. The short runs kept 32 draws, 45,056 uploaded bytes and 24.576 µs of GPU paint. Accept the residual 43 µs increase in sustained preparation (+3.70%). It is small against the 8 ms active CPU budget. Keep the short maxima visible on the frozen candidate. Neither the profile nor the GPU clock identifies a single cause of these peaks. Preparation and render are separate intervals, so their percentiles cannot establish a combined frame time.
+
 #### Desktop frame results
+
+**Performance rerun.** The [fixed build](results/v0.6.0/m9/windows-dx12/performance/final/frames.json) passed all eight 60-second traces at 1080p and 4K. All final revisions arrived and both windows settled to zero submissions. Of 288,000 revisions, 28,807 were submitted and 259,193 coalesced. Worst per-trace p95s were 1.840 ms active CPU, 7.433 ms GPU span, 7.141 ms latest input to submission and 17.338 ms submission interval. Worst p99 latency and interval were 7.341 and 17.606 ms. These are separate maxima. This single series is a regression check. The full five-series results below belong to the earlier build.
+
+One interval exceeded 25 ms. At row 2028 in the [1080p burst](results/v0.6.0/m9/windows-dx12/performance/final/burst-1-1.txt.gz), the 37.976 ms gap between submissions included a 29.743 ms gap between redraw starts. Drawing through submission took 9.434 ms. Acquisition took 0.029 ms and the GPU span was 0.635 ms. The clocks do not establish the cause of the delay.
 
 **All 40 [native traces](results/v0.6.0/m9/windows-dx12/frames.json) passed.** Each case used five fresh processes, 32 warmups, a 60-second independent input clock and two native windows. DX12 used FIFO with two frames in flight on a 60 Hz 3840 × 2160 display at 150% OS scale. Borderless surfaces used the specified physical dimensions and fixed replay scales. AccessKit adapters were installed and the application generated an access tree on each dispatch. This measures application work without a screen reader. Each raw gzip file has a display line, idle counts and one row per active submission. Column names, per-run percentiles, ranges and pass counts are in the report.
 
@@ -973,3 +1041,15 @@ Checkpoints alternate between cycles immediately following a device recreation a
 The [second 1,000-cycle run](results/v0.6.0/m9/windows-dx12/recheck/lifecycle.json) used the updated menu and resize build without competing compilations. It finished in 279.944 seconds. The ten launches measured 690.94 ms median and 729.55 ms maximum. All 51 device recreations completed, with p50, p95 and p99 of 664.14, 735.03 and 791.70 ms. Both runs produced the same [crop](results/v0.6.0/m9/windows-dx12/recheck/crop.ppm) and hashes.
 
 The [20 checkpoints](results/v0.6.0/m9/windows-dx12/recheck/endurance.txt) matched the original live counts. Peak extra heap was 791,576 bytes. The prescribed median changes were −109,664 bytes for live heap and −65,536 bytes for GPU memory. Comparing cycles 100 and 1,000 again showed a 789,952-byte heap increase. The working-set medians rose from 331,665,408 to 373,497,856 bytes. Collect allocator call sites and native memory attribution on the long run before closing this finding.
+
+**Allocation follow-up.** A temporary Windows diagnostic consumer repeated 300 cycles with the same document, UI Automation and recovery workload. It counted outstanding allocation sizes every 20 cycles, when the device was in the same recovery phase. Between cycles 100 and 300 the control grew by 378,576 bytes. The net change in 152-byte and 720-byte allocations accounted for 378,480 bytes. These size counts include any allocation of the same size.
+
+The [allocation report](results/v0.6.0/m9/windows-dx12/performance/allocation-trace.json) also identifies the call sites sampled in cycles 39–41. After cycle 300 the nine surviving 152-byte allocations came from `accesskit_windows::node::PlatformNode::new`. Six 720-byte allocations came from `accesskit_windows::context::Context::new`. The trace used Windows stack capture and the local PDB. All sampled pointers of these sizes fit the tracking table. AccessKit platform nodes hold weak context references. Allocation survival alone does not establish that a document, tree or renderer remains live.
+
+Two experiments released the [Windows UI Automation raised-event map](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcoreapi/nf-uiautomationcoreapi-uiareturnrawelementprovider) at window destruction or immediately before dropping the adapter. Both retained the same sampled counts, with 380,208 and 382,216 bytes of growth respectively. Neither experiment is part of the runtime. Keep B8 open to measure provider lifetimes and the native working set over eight hours, with accessibility enabled. The short trace cannot establish whether these references eventually expire.
+
+**Optimized build.** The [lifecycle report](results/v0.6.0/m9/windows-dx12/performance/final/lifecycle.json) and [raw log](results/v0.6.0/m9/windows-dx12/performance/final/endurance.txt) use the same executable as the eight-trace performance rerun. The crop and recovered model matched. Ten launches took 713.08 ms median and 801.92 ms maximum. The functional run finished 1,000 cycles in 285.659 s. All 20 live counts matched. The 51 device recoveries took 602.44, 639.79 and 651.68 ms at p50, p95 and p99.
+
+Peak extra live heap was 1,707,232 bytes. First to last five-checkpoint median growth was 862,384 bytes. Accounted GPU memory peaked at zero extra bytes, with a median change of −65,536 bytes. These changes meet the short-run limits. The working-set medians rose from 341,639,168 to 370,515,968 bytes. From cycles 100 to 1,000 live heap grew by 1,711,176 bytes, more than in either earlier run.
+
+For a like-phase comparison on the same desktop, the [unmodified M9 executable](results/v0.6.0/m9/windows-dx12/performance/before-endurance.json) from the independent source-kit build ran 300 cycles. Between cycles 100 and 300, its [raw checkpoints](results/v0.6.0/m9/windows-dx12/performance/before-endurance.txt) showed 373,056 bytes of growth, compared with 384,888 on the optimized build. The earlier executable ran during packaging. Use that run only for live allocation counts. The trend predates the optimizations. These data do not explain the difference between sessions or establish a long-term bound. The eight-hour session and outstanding physical checks remain open.

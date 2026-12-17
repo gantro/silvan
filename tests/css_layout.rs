@@ -26,6 +26,40 @@ fn near(actual: f32, expected: f32) {
 }
 
 #[test]
+fn text_fragments_follow_inherited_style_and_reflow_on_resize() {
+    let mut doc = Document::new();
+    let wide = signal(false);
+    let class = wide.clone();
+    let text = wide.clone();
+    let root = doc.mount(html! {
+        <main class={move || if class.get() { "wide" } else { "" }}>
+            {move || if text.get() { "Wide word" } else { "Ink" }}
+        </main>
+    });
+    let mut tree = layout(
+        &[],
+        &[css!(
+            "main { display:flex; color:red; font-size:12px }
+         .wide { display:grid; color:blue; font-size:24px }"
+        )],
+    );
+    update(&mut tree, &doc, root, [160., 80.]);
+    let id = child(&doc, root, 0);
+    assert_eq!(tree.style(id).unwrap().color(), Color([255, 0, 0, 255]));
+    let small = tree.bounds(id).unwrap();
+    wide.set(true);
+    doc.flush();
+    update(&mut tree, &doc, root, [320., 100.]);
+    assert_eq!(tree.style(id).unwrap().color(), Color([0, 0, 255, 255]));
+    let large = tree.bounds(id).unwrap();
+    assert!(large.width > small.width && large.height > small.height);
+    wide.set(false);
+    doc.flush();
+    update(&mut tree, &doc, root, [160., 80.]);
+    assert_eq!(tree.bounds(id), Some(small));
+}
+
+#[test]
 fn file_and_inline_templates_preserve_word_boundaries_and_ignore_block_indentation() {
     let file = silvan::html_file!(
         "../crates/silvan-compiler/tests/fixtures/inline_separators.html",

@@ -526,7 +526,7 @@ impl<'a> InputView<'a> {
         #[cfg(feature = "canvas")]
         let mut first = true;
         loop {
-            Counter::SignalFlushNs.measure(self.root, || self.document.flush());
+            Counter::SignalFlushNs.measure(self.root, || self.document.flush_into(|_| {}));
             #[cfg(feature = "devtools")]
             if self.force_full {
                 self.layout.invalidate_projection();

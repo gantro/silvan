@@ -7,6 +7,31 @@ const GREEN: Color = Color([0, 255, 0, 255]);
 const BLUE: Color = Color([0, 0, 255, 255]);
 
 #[test]
+fn repeated_readbacks_refresh_pixels_and_strip_row_padding()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let mut scene = DisplayList {
+        clear: BLACK,
+        commands: vec![],
+    };
+    let mut gpu = OffscreenRenderer::profiled(&scene)?;
+    // Reuse the same target and map callback slot, then resize across a
+    // 256-byte row boundary. Keep earlier results alive across submissions.
+    for width in [65, 64, 63, 360] {
+        let mut frames = Vec::new();
+        for color in [RED, BLUE, GREEN] {
+            scene.clear = color;
+            gpu.set_scene(&scene)?;
+            frames.push((gpu.render(width, 7, 1.)?, color));
+            assert!(gpu.last_readback().is_some());
+        }
+        for (pixels, color) in frames {
+            assert_eq!(pixels, color.0.repeat(width as usize * 7));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn offscreen_matches_paint_order_clips_and_image_texels()
 -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let image = Arc::new(Image::from_rgba8(

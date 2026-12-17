@@ -10,6 +10,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"benchmarks"))
 import workbench as bench
+import compare_inspector
+import properties
+import repeat_release
 
 RESULTS = ROOT / "benchmarks/results/v0.6.0/m9/windows-dx12"
 
@@ -42,6 +45,144 @@ class WorkbenchChecks(unittest.TestCase):
     def test_packaged_shader_matches_the_frozen_fixture(self):
         self.assertEqual((ROOT/"examples/cad_workbench/studio/boxes.wgsl").read_text(),
                          (ROOT/"tools/cad/boxes.wgsl").read_text())
+
+    def test_release_regression_replays(self):
+        initial = RESULTS/"release"
+        followup = RESULTS/"performance"/"release"
+        final = RESULTS/"performance"/"final"/"release"
+        for folder in (initial, followup, final):
+            comparison = repeat_release.comparison(folder)
+            self.assertEqual(comparison, json.loads((folder/"comparison.json").read_text()))
+            self.assertFalse(comparison["budget_failures"])
+        old = repeat_release.probe_summary(initial)
+        original = repeat_release.comparison(initial)["above_five_percent"]
+        flagged = {k for k in original if k in old and old[k]["above_five_percent"]}
+        self.assertEqual(flagged, {"updates.style_layout_p95_ms", "p1_list.pixel_copy_p95_ms",
+                                   "p1_list.map_request_p95_ms", "p1_list.map_finish_p95_ms"})
+        for folder in (followup, final):
+            measured = repeat_release.probe_summary(folder)
+            self.assertEqual(measured, json.loads((folder/"probe-summary.json").read_text()))
+            self.assertTrue(flagged <= measured.keys())
+            repeats = json.loads((folder/"companions.json").read_text())["runs"]
+            self.assertEqual(len(repeats), 10)
+            for i, row in enumerate(repeats):
+                version = ("current", "base", "base", "current")[i % 4]
+                self.assertEqual(row["version"], version)
+                self.assertFalse(row["failures"])
+                self.assertEqual(row["metrics"]["dashboard.warm_frames"], 64)
+                self.assertEqual(len(row["editor_edits"]), 12)
+        reverse = repeat_release.probe_summary(final, reverse=True)
+        self.assertEqual(reverse.keys(), measured.keys())
+        for k in flagged:
+            self.assertFalse(measured[k]["above_five_percent"], k)
+            self.assertFalse(reverse[k]["above_five_percent"], k)
+        repeated = {k for k in comparison["above_five_percent"] if k in measured and
+                    measured[k]["above_five_percent"] and reverse[k]["above_five_percent"]}
+        self.assertEqual(repeated, {"list.wait_p95_ms", "canvas.prepare_p95_ms"})
+
+    def test_list_wait_and_canvas_stage_profiles(self):
+        folder = RESULTS/"performance"/"final"/"release"
+        profile = json.loads((folder/"stages.json").read_text())
+        self.assertEqual(len(profile["runs"]), 10)
+        self.assertEqual(profile["warmup"], 32)
+        self.assertEqual(len(set(profile["sha256"].values())), 2)
+        for i, pair in enumerate(profile["runs"]):
+            tag = ("current", "base", "base", "current")[i % 4]
+            control = json.loads((folder/f"{tag}-1.json").read_text())
+            self.assertEqual(pair["version"], tag)
+            self.assertEqual(profile["revisions"][tag], control["revision"])
+            self.assertEqual(profile["machine"], control["machine"])
+            for name, count in (("list", 5), ("canvas", 4)):
+                self.assertEqual(len(pair[name]), 32+256)
+                for row in pair[name]:
+                    self.assertEqual(len(row), count)
+                    self.assertTrue(all(isinstance(v, int) and v >= 0 for v in row))
+                    if name == "canvas":
+                        self.assertEqual(sum(row[:-1]), row[-1])
+                    else:
+                        self.assertLessEqual(sum(row[:-1]), row[-1])
+
+    def test_pre_optimization_heap_control(self):
+        folder = RESULTS/"performance"
+        before = json.loads((folder/"before-endurance.json").read_text())
+        baseline = bench.endurance((folder/"before-endurance.txt").read_text(), 300)
+        self.assertEqual(before["endurance"], baseline)
+        self.assertFalse(baseline["failures"])
+        self.assertFalse(baseline["full_duration"])
+        final = json.loads((folder/"final"/"lifecycle.json").read_text())
+        self.assertNotEqual(before["executable_sha256"], final["executable_sha256"])
+        self.assertEqual(baseline["counts"], final["endurance"]["counts"])
+
+    def test_probe_summary_rejects_unpaired_or_incomplete_data(self):
+        original = RESULTS/"release"
+        with tempfile.TemporaryDirectory() as temp:
+            dest = Path(temp)
+            for tag in ("base", "current"):
+                name = f"{tag}-1.json"
+                (dest/name).write_bytes((original/name).read_bytes())
+            source = json.loads((original/"probes.json").read_text())
+            for key in ("version", "machine", "metrics", "runs"):
+                bad = copy.deepcopy(source)
+                row = bad["runs"][0]
+                if key == "version":
+                    row["version"] = "base"
+                elif key == "machine":
+                    row["machine"].pop("driver")
+                elif key == "metrics":
+                    row["metrics"].pop("updates.style_layout_p95_ms")
+                else:
+                    bad["runs"].pop()
+                (dest/"probes.json").write_text(json.dumps(bad))
+                with self.assertRaises(ValueError):
+                    repeat_release.probe_summary(dest)
+
+    def test_paired_controls(self):
+        folder = RESULTS/"performance"
+        for directory in (folder, folder/"final"):
+            report = json.loads((directory/"paired.json").read_text())
+            self.assertEqual(compare_inspector.audit(report), report["summary"])
+            release = json.loads((directory/"release/current-1.json").read_text())
+            self.assertEqual(report["revision"], release["revision"])
+        costs = json.loads((folder/"build-pairs.json").read_text())
+        self.assertEqual(len(costs["runs"]), 5)
+        for i, pair in enumerate(costs["runs"]):
+            self.assertEqual(pair["order"], ["m9", "base"] if i % 2 else ["base", "m9"])
+            self.assertEqual(pair["base"]["revision"], repeat_release.BASE)
+            for tag in pair["order"]:
+                self.assertEqual(pair[tag]["rebuilt"], ["build-probe"])
+                self.assertEqual(len(pair[tag]["template_edits_ns"]), 5)
+                self.assertGreater(min([pair[tag]["clean_ns"], *pair[tag]["template_edits_ns"]]), 0)
+
+    def test_property_repeats_use_the_paired_workbench_binaries(self):
+        folder = RESULTS/"performance"/"final"
+        controls = json.loads((folder/"paired.json").read_text())
+        repeat = json.loads((folder/"properties-repeat.json").read_text())
+        self.assertEqual(repeat["revision"], controls["revision"])
+        self.assertEqual(repeat["kit_sha256"], controls["kit_sha256"])
+        self.assertEqual(len(repeat["runs"]), 10)
+        for i, pair in enumerate(repeat["runs"]):
+            self.assertEqual(pair["order"], ["m8", "m9"] if i % 2 else ["m9", "m8"])
+        for tag in ("m8", "m9"):
+            self.assertEqual(repeat["executables_sha256"][tag],
+                             controls["executables_sha256"][tag]["cad_workbench"])
+            for start in (0, 5):
+                group = [r[tag] for r in repeat["runs"][start:start+5]]
+                summary = properties.evaluate(dict(controls, sizes=properties.SIZES,
+                                                   delay_ms=500, runs=group))
+                self.assertFalse(summary["failures"])
+
+    def test_integrated_rerun_uses_one_candidate(self):
+        folder = RESULTS/"performance"/"final"
+        bench.audit(folder)
+        def report(name):
+            return json.loads((folder/(name+".json")).read_text())
+        revision = report("release/current-1")["revision"]
+        for name in ("update", "assembly", "geometry", "live_views", "devices",
+                     "paired", "build", "frames", "lifecycle"):
+            self.assertEqual(report(name)["revision"], revision)
+        self.assertEqual(report("frames")["executable_sha256"], report("lifecycle")["executable_sha256"])
+        self.assertFalse(report("frames")["summary"]["full_sampling"])
+        self.assertFalse(report("lifecycle")["endurance"]["full_duration"])
 
     def test_incomplete_trace(self):
         lines = self.trace.splitlines()

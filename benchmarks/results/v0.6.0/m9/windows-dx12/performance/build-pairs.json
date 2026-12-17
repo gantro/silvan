@@ -1,0 +1,201 @@
+{
+  "machine": {
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor",
+    "os": "Windows 11 build 26300",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "command": "python tools/baseline/build_cost.py OUTPUT --revision REVISION",
+  "cache": "Isolated empty targets, offline crate cache, warm OS caches. Each clean build is followed by five template edits.",
+  "runs": [
+    {
+      "order": [
+        "base",
+        "m9"
+      ],
+      "base": {
+        "revision": "9c0c4f160df67fb92289290dda8fa98b9893e5f7",
+        "clean_ns": 31091703900,
+        "template_edits_ns": [
+          1097108900,
+          1184790500,
+          1089140800,
+          972608100,
+          1152621200
+        ],
+        "binary_bytes": 539136,
+        "rebuilt": [
+          "build-probe"
+        ],
+        "profile": "dev debug=0, incremental, 4 jobs, macros only"
+      },
+      "m9": {
+        "revision": "94a31c35c2962e90a1b115f18a35447c46a2446e",
+        "clean_ns": 32164257500,
+        "template_edits_ns": [
+          1119880200,
+          1117199800,
+          1021503900,
+          1134866100,
+          1067786800
+        ],
+        "binary_bytes": 592384,
+        "rebuilt": [
+          "build-probe"
+        ],
+        "profile": "dev debug=0, incremental, 4 jobs, macros only"
+      }
+    },
+    {
+      "order": [
+        "m9",
+        "base"
+      ],
+      "m9": {
+        "revision": "94a31c35c2962e90a1b115f18a35447c46a2446e",
+        "clean_ns": 31262870500,
+        "template_edits_ns": [
+          1009932500,
+          1016248700,
+          1044031400,
+          1034223900,
+          1177343700
+        ],
+        "binary_bytes": 592384,
+        "rebuilt": [
+          "build-probe"
+        ],
+        "profile": "dev debug=0, incremental, 4 jobs, macros only"
+      },
+      "base": {
+        "revision": "9c0c4f160df67fb92289290dda8fa98b9893e5f7",
+        "clean_ns": 30257079000,
+        "template_edits_ns": [
+          1232727300,
+          972612300,
+          1025448000,
+          1053288900,
+          1006464500
+        ],
+        "binary_bytes": 533504,
+        "rebuilt": [
+          "build-probe"
+        ],
+        "profile": "dev debug=0, incremental, 4 jobs, macros only"
+      }
+    },
+    {
+      "order": [
+        "base",
+        "m9"
+      ],
+      "base": {
+        "revision": "9c0c4f160df67fb92289290dda8fa98b9893e5f7",
+        "clean_ns": 30636294500,
+        "template_edits_ns": [
+          1089469600,
+          1045729900,
+          978667200,
+          1001738700,
+          1032890100
+        ],
+        "binary_bytes": 533504,
+        "rebuilt": [
+          "build-probe"
+        ],
+        "profile": "dev debug=0, incremental, 4 jobs, macros only"
+      },
+      "m9": {
+        "revision": "94a31c35c2962e90a1b115f18a35447c46a2446e",
+        "clean_ns": 32180667200,
+        "template_edits_ns": [
+          1133525500,
+          1038527300,
+          1111597800,
+          933647100,
+          1146627400
+        ],
+        "binary_bytes": 592384,
+        "rebuilt": [
+          "build-probe"
+        ],
+        "profile": "dev debug=0, incremental, 4 jobs, macros only"
+      }
+    },
+    {
+      "order": [
+        "m9",
+        "base"
+      ],
+      "m9": {
+        "revision": "94a31c35c2962e90a1b115f18a35447c46a2446e",
+        "clean_ns": 31464365000,
+        "template_edits_ns": [
+          1018687000,
+          1094779400,
+          1093835800,
+          1049556800,
+          1035717000
+        ],
+        "binary_bytes": 592384,
+        "rebuilt": [
+          "build-probe"
+        ],
+        "profile": "dev debug=0, incremental, 4 jobs, macros only"
+      },
+      "base": {
+        "revision": "9c0c4f160df67fb92289290dda8fa98b9893e5f7",
+        "clean_ns": 31518150600,
+        "template_edits_ns": [
+          1066166500,
+          974433100,
+          982887200,
+          1119195300,
+          1161840500
+        ],
+        "binary_bytes": 533504,
+        "rebuilt": [
+          "build-probe"
+        ],
+        "profile": "dev debug=0, incremental, 4 jobs, macros only"
+      }
+    },
+    {
+      "order": [
+        "base",
+        "m9"
+      ],
+      "base": {
+        "revision": "9c0c4f160df67fb92289290dda8fa98b9893e5f7",
+        "clean_ns": 30371158300,
+        "template_edits_ns": [
+          1179062700,
+          1011871800,
+          1171608800,
+          1085063100,
+          1159784600
+        ],
+        "binary_bytes": 533504,
+        "rebuilt": [
+          "build-probe"
+        ],
+        "profile": "dev debug=0, incremental, 4 jobs, macros only"
+      },
+      "m9": {
+        "revision": "94a31c35c2962e90a1b115f18a35447c46a2446e",
+        "clean_ns": 32343896300,
+        "template_edits_ns": [
+          1052252300,
+          1133876900,
+          1044490700,
+          898260000,
+          1071194900
+        ],
+        "binary_bytes": 592384,
+        "rebuilt": [
+          "build-probe"
+        ],
+        "profile": "dev debug=0, incremental, 4 jobs, macros only"
+      }
+    }
+  ]
+}

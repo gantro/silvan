@@ -1,5 +1,5 @@
 use std::{
-    sync::mpsc,
+    sync::{Arc, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -24,6 +24,7 @@ struct ReadbackTarget {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     buffer: wgpu::Buffer,
+    mapping: Arc<OnceLock<Result<(), wgpu::BufferAsyncError>>>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -229,7 +230,7 @@ impl OffscreenRenderer {
         }
         // Cache only the last size. Restore the target only after a successful
         // unmap, so a failed readback never leaves a mapped buffer in the cache.
-        let target = self
+        let mut target = self
             .target
             .take()
             .filter(|t| t.texture.width() == width && t.texture.height() == height)
@@ -250,13 +251,15 @@ impl OffscreenRenderer {
                     texture,
                     view,
                     buffer,
+                    mapping: Arc::default(),
                 }
             });
         let ReadbackTarget {
             texture,
             view,
             buffer,
-        } = &target;
+            mapping,
+        } = &mut target;
         let mut encoder = device.create_command_encoder(&Default::default());
         let start = Instant::now();
         let draw_calls = self.renderer.encode(
@@ -307,10 +310,13 @@ impl OffscreenRenderer {
             .submit([commands])
             .ok_or("offscreen submission failed")?;
         let submit = lap();
-        let (sender, receiver) = mpsc::channel();
+        // Each target has at most one map in flight. Reuse the completion
+        // slot after unmapping rather than creating a channel per frame.
+        Arc::make_mut(mapping).take();
+        let completion = mapping.clone();
         let slice = buffer.slice(..);
         slice.map_async(wgpu::MapMode::Read, move |result| {
-            let _ = sender.send(result);
+            let _ = completion.set(result);
         });
         let map_request = lap();
         device.poll(wgpu::PollType::Wait {
@@ -318,7 +324,7 @@ impl OffscreenRenderer {
             timeout: None,
         })?;
         let wait = lap();
-        receiver.recv()??;
+        mapping.wait().clone()?;
         let mapped = slice.get_mapped_range()?;
         let map_finish = lap();
         let mut pixels = Vec::with_capacity(row as usize * height as usize);

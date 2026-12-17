@@ -661,7 +661,27 @@ impl Document {
     /// or use [Self::try_flush] to receive a rejection directly.
     pub fn flush(&mut self) -> Vec<NodeId> {
         let mut changed = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = None;
+        self.flush_into(|id| {
+            // Most batches update one or two nodes. Index only larger
+            // batches, preserving first-change order and linear total work.
+            let fresh = if changed.len() < 8 {
+                !changed.contains(&id)
+            } else {
+                seen.get_or_insert_with(|| changed.iter().copied().collect::<HashSet<_>>())
+                    .insert(id)
+            };
+            if fresh {
+                changed.push(id);
+            }
+        });
+        changed.retain(|&id| self.node(id).is_some());
+        changed
+    }
+
+    // InputView tracks invalidations by revision. Let it drain the same queue
+    // without allocating a deduplicated list that it immediately discards.
+    pub(crate) fn flush_into(&mut self, mut changed: impl FnMut(NodeId)) {
         loop {
             let next = self.pending.borrow_mut().pop_front();
             let Some(next) = next else { break };
@@ -673,14 +693,12 @@ impl Document {
                 self.conflicts.retain(|(node, _)| *node != effect.node);
             }
             match effect.evaluate(self) {
-                Ok(true) if seen.insert(effect.node) => changed.push(effect.node),
-                Ok(_) => {}
+                Ok(true) => changed(effect.node),
+                Ok(false) => {}
                 Err(error) => self.conflicts.push_back((effect.node, error)),
             }
         }
         self.resolve_radios();
-        changed.retain(|&id| self.node(id).is_some());
-        changed
     }
 
     /// Drain the batch and return the first unreported conflict, if any.

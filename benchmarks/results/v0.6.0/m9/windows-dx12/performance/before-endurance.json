@@ -1,0 +1,57 @@
+{
+  "backend": "dx12",
+  "machine": {
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor",
+    "os": "Windows-11-10.0.26300-SP0",
+    "architecture": "AMD64",
+    "power": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "profile": "release",
+  "features": [
+    "default",
+    "devtools",
+    "headless"
+  ],
+  "display": "3840x2160 60Hz 150%, RTX 4060 DX12 32.0.16.1088",
+  "cache": "new processes, warm OS and driver caches",
+  "kit_sha256": "6936efb50dbb75daf1dacef35a6ee3f7317e18dcbe5d5e3dad35a034b41189b8",
+  "executable_sha256": "b16520db8d8a85c5f0aa110aa1f66b801d22f4c24438721156526453a5b1ad74",
+  "measurement": "Pre-optimization extracted example, same desktop and accessibility configuration. Heap control, no timing claim.",
+  "endurance": {
+    "cycles": 300,
+    "elapsed_ms": 156764,
+    "device_recoveries": 16,
+    "recovery_ms": {
+      "p50": 1067.9406,
+      "p95": 1187.5785,
+      "p99": 1187.5785
+    },
+    "counts": {
+      "windows": 1,
+      "documents": 1,
+      "render_targets": 1,
+      "access_adapters": 1,
+      "captures": 0,
+      "pickers": 0,
+      "rows": 2,
+      "effects": 16,
+      "handlers": 0,
+      "signal_subscriptions": 14,
+      "producer_bindings": 0,
+      "producer_targets": 0
+    },
+    "growth": {
+      "heap": {
+        "max_extra_bytes": 397532,
+        "median_growth_bytes": null
+      },
+      "gpu": {
+        "max_extra_bytes": 0,
+        "median_growth_bytes": null
+      }
+    },
+    "failures": [],
+    "full_duration": false
+  }
+}

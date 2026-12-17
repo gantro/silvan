@@ -1,0 +1,2670 @@
+{
+  "utc": "2026-12-17T03:16:58.167719+00:00",
+  "revision": "94a31c35c296+65b21272dac4eea9",
+  "clean_export": false,
+  "machine": {
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor",
+    "os": "Windows-11-10.0.26300-SP0",
+    "architecture": "AMD64",
+    "power": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "backend": "dx12",
+  "reference": true,
+  "profile": "release",
+  "features": [
+    "default",
+    "devtools",
+    "headless"
+  ],
+  "display": "3840x2160 60Hz 150%, RTX 4060 DX12 32.0.16.1088",
+  "cache": "Fresh process each trace, OS and driver caches retained",
+  "fixture_sha256": {
+    "tools/cad/probe.rs": "5cb89020ffa38e4b004674adf10e88fb2e4d9c7dc264ee49b3d34b568ef05d01",
+    "tools/cad/contracts.rs": "9ab81b29abf97e740a2dd3ade42a5abb72019e7d933106bf2d90e604950f21a9",
+    "benchmarks/cad-budgets-v0.6.0.json": "a9b2b4f2a3ef9fbda1e09f47925a132127bcb7c269659db959b6c6f8da1586a4",
+    "assets/fonts/InterVariable.ttf": "4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf",
+    "assets/fonts/Inter-LICENSE": "40dfe0003dcd0bbde5a51ef5df205076e0e2921bd3ba190dae4ef783d74f919b"
+  },
+  "command": [
+    "benchmarks/workbench.py",
+    "--only",
+    "frames",
+    "--reference",
+    "--backend",
+    "dx12",
+    "--display",
+    "3840x2160 60Hz 150%, RTX 4060 DX12 32.0.16.1088",
+    "--output",
+    "benchmarks/results/v0.6.0/m9/windows-dx12/performance/final"
+  ],
+  "cases": [
+    "B7"
+  ],
+  "seed": 1536,
+  "executable_sha256": "58a062b8d6aa5b7960cd06a9f0eb495a3099c14100c1841408a8fdf3dcb4a4e2",
+  "columns": [
+    "revision",
+    "tick",
+    "first_ns",
+    "latest_ns",
+    "dispatch_ns",
+    "redraw_ns",
+    "submitted_ns",
+    "presented_ns",
+    "dispatch_work_ns",
+    "draw_ns",
+    "acquire_ns",
+    "encode_ns",
+    "submit_ns",
+    "draws",
+    "flush_ns",
+    "projection_ns",
+    "layout_update_ns",
+    "paint_ns",
+    "refresh_ns",
+    "layouts",
+    "painted",
+    "semantic",
+    "effects",
+    "instance_bytes",
+    "prepare_ns",
+    "producer_ns",
+    "composition_ns",
+    "span_ns"
+  ],
+  "trials": [
+    {
+      "file": "pan-1-1.txt.gz",
+      "adapter": "NVIDIA GeForce RTX 4060",
+      "driver": "32.0.16.1088",
+      "backend": "Dx12",
+      "size": [
+        1920,
+        1080
+      ],
+      "scale": 1,
+      "native_scale": 1.5,
+      "refresh_millihertz": "Some(60000)",
+      "kind": "pan",
+      "idle": [
+        0,
+        0,
+        0
+      ],
+      "intended": 7200,
+      "delivered": 3601,
+      "coalesced": 3599,
+      "refresh_periods": 3600,
+      "final_revision": 7200,
+      "late_indices": [],
+      "ms": {
+        "active": {
+          "p50": 1.2204,
+          "p95": 1.6216,
+          "p99": 1.9335
+        },
+        "span": {
+          "p50": 0.754688,
+          "p95": 0.827392,
+          "p99": 0.867328
+        },
+        "latency": {
+          "p50": 1.666,
+          "p95": 2.1758,
+          "p99": 2.348
+        },
+        "interval": {
+          "p50": 16.6563,
+          "p95": 17.2543,
+          "p99": 17.4947
+        },
+        "callback": {
+          "p50": 16.6607,
+          "p95": 17.2721,
+          "p99": 17.5233
+        },
+        "acquire": {
+          "p50": 0.0103,
+          "p95": 0.0209,
+          "p99": 0.0249
+        },
+        "producer": {
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.001024
+        },
+        "composition": {
+          "p50": 0.750592,
+          "p95": 0.82432,
+          "p99": 0.863232
+        },
+        "dispatch": {
+          "p50": 0.4895,
+          "p95": 0.653,
+          "p99": 0.8153
+        },
+        "redraw": {
+          "p50": 0.7382,
+          "p95": 0.9838,
+          "p99": 1.2137
+        },
+        "encode": {
+          "p50": 0.2607,
+          "p95": 0.3848,
+          "p99": 0.4972
+        },
+        "submit": {
+          "p50": 0.1032,
+          "p95": 0.1551,
+          "p99": 0.1974
+        },
+        "first_age": {
+          "p50": 9.8488,
+          "p95": 10.5203,
+          "p99": 10.7331
+        }
+      },
+      "failures": []
+    },
+    {
+      "file": "orbit-1-1.txt.gz",
+      "adapter": "NVIDIA GeForce RTX 4060",
+      "driver": "32.0.16.1088",
+      "backend": "Dx12",
+      "size": [
+        1920,
+        1080
+      ],
+      "scale": 1,
+      "native_scale": 1.5,
+      "refresh_millihertz": "Some(60000)",
+      "kind": "orbit",
+      "idle": [
+        0,
+        0,
+        0
+      ],
+      "intended": 7200,
+      "delivered": 3601,
+      "coalesced": 3599,
+      "refresh_periods": 3600,
+      "final_revision": 7200,
+      "late_indices": [],
+      "ms": {
+        "active": {
+          "p50": 1.2502,
+          "p95": 1.8145,
+          "p99": 2.0263
+        },
+        "span": {
+          "p50": 0.892928,
+          "p95": 1.027072,
+          "p99": 1.93536
+        },
+        "latency": {
+          "p50": 1.8003,
+          "p95": 2.2889,
+          "p99": 2.4992
+        },
+        "interval": {
+          "p50": 16.6447,
+          "p95": 17.2335,
+          "p99": 17.5257
+        },
+        "callback": {
+          "p50": 16.6463,
+          "p95": 17.2629,
+          "p99": 17.5713
+        },
+        "acquire": {
+          "p50": 0.0114,
+          "p95": 0.0238,
+          "p99": 0.0272
+        },
+        "producer": {
+          "p50": 0.2304,
+          "p95": 0.282624,
+          "p99": 0.310272
+        },
+        "composition": {
+          "p50": 0.672768,
+          "p95": 0.760832,
+          "p99": 1.540096
+        },
+        "dispatch": {
+          "p50": 0.5059,
+          "p95": 0.7019,
+          "p99": 0.8437
+        },
+        "redraw": {
+          "p50": 0.7522,
+          "p95": 1.2033,
+          "p99": 1.2895
+        },
+        "encode": {
+          "p50": 0.2746,
+          "p95": 0.4928,
+          "p99": 0.5423
+        },
+        "submit": {
+          "p50": 0.1133,
+          "p95": 0.1887,
+          "p99": 0.2172
+        },
+        "first_age": {
+          "p50": 10.2213,
+          "p95": 10.7483,
+          "p99": 10.9611
+        }
+      },
+      "failures": []
+    },
+    {
+      "file": "drag-1-1.txt.gz",
+      "adapter": "NVIDIA GeForce RTX 4060",
+      "driver": "32.0.16.1088",
+      "backend": "Dx12",
+      "size": [
+        1920,
+        1080
+      ],
+      "scale": 1,
+      "native_scale": 1.5,
+      "refresh_millihertz": "Some(60000)",
+      "kind": "drag",
+      "idle": [
+        0,
+        0,
+        0
+      ],
+      "intended": 7200,
+      "delivered": 3601,
+      "coalesced": 3599,
+      "refresh_periods": 3600,
+      "final_revision": 7200,
+      "late_indices": [],
+      "ms": {
+        "active": {
+          "p50": 1.2791,
+          "p95": 1.8397,
+          "p99": 2.1367
+        },
+        "span": {
+          "p50": 0.666624,
+          "p95": 5.485568,
+          "p99": 7.672832
+        },
+        "latency": {
+          "p50": 1.8903,
+          "p95": 4.8509,
+          "p99": 5.0556
+        },
+        "interval": {
+          "p50": 16.6611,
+          "p95": 17.2617,
+          "p99": 17.482
+        },
+        "callback": {
+          "p50": 16.6646,
+          "p95": 17.2769,
+          "p99": 17.534
+        },
+        "acquire": {
+          "p50": 0.0134,
+          "p95": 2.8779,
+          "p99": 3.0248
+        },
+        "producer": {
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.001024
+        },
+        "composition": {
+          "p50": 0.664576,
+          "p95": 5.48352,
+          "p99": 7.66976
+        },
+        "dispatch": {
+          "p50": 0.5128,
+          "p95": 0.7169,
+          "p99": 0.9026
+        },
+        "redraw": {
+          "p50": 0.7855,
+          "p95": 3.8543,
+          "p99": 4.0562
+        },
+        "encode": {
+          "p50": 0.283,
+          "p95": 0.5202,
+          "p99": 0.603
+        },
+        "submit": {
+          "p50": 0.1146,
+          "p95": 0.1989,
+          "p99": 0.2414
+        },
+        "first_age": {
+          "p50": 10.2772,
+          "p95": 13.1609,
+          "p99": 13.3651
+        }
+      },
+      "failures": []
+    },
+    {
+      "file": "burst-1-1.txt.gz",
+      "adapter": "NVIDIA GeForce RTX 4060",
+      "driver": "32.0.16.1088",
+      "backend": "Dx12",
+      "size": [
+        1920,
+        1080
+      ],
+      "scale": 1,
+      "native_scale": 1.5,
+      "refresh_millihertz": "Some(60000)",
+      "kind": "burst",
+      "idle": [
+        0,
+        0,
+        0
+      ],
+      "intended": 122400,
+      "delivered": 3600,
+      "coalesced": 118800,
+      "refresh_periods": 3600,
+      "final_revision": 122400,
+      "late_indices": [
+        2028
+      ],
+      "ms": {
+        "active": {
+          "p50": 1.2888,
+          "p95": 1.6841,
+          "p99": 1.9932
+        },
+        "span": {
+          "p50": 0.69632,
+          "p95": 0.857088,
+          "p99": 3.994624
+        },
+        "latency": {
+          "p50": 2.1188,
+          "p95": 7.1407,
+          "p99": 7.341
+        },
+        "interval": {
+          "p50": 16.6481,
+          "p95": 17.1906,
+          "p99": 17.5053
+        },
+        "callback": {
+          "p50": 16.6508,
+          "p95": 17.2119,
+          "p99": 17.5226
+        },
+        "acquire": {
+          "p50": 0.0125,
+          "p95": 0.0235,
+          "p99": 0.0276
+        },
+        "producer": {
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "composition": {
+          "p50": 0.695296,
+          "p95": 0.854016,
+          "p99": 3.9936
+        },
+        "dispatch": {
+          "p50": 0.5017,
+          "p95": 0.656,
+          "p99": 0.8158
+        },
+        "redraw": {
+          "p50": 0.8055,
+          "p95": 1.0661,
+          "p99": 1.2712
+        },
+        "encode": {
+          "p50": 0.2816,
+          "p95": 0.4028,
+          "p99": 0.5206
+        },
+        "submit": {
+          "p50": 0.1127,
+          "p95": 0.1614,
+          "p99": 0.2044
+        },
+        "first_age": {
+          "p50": 10.4696,
+          "p95": 15.4287,
+          "p99": 15.679
+        }
+      },
+      "failures": []
+    },
+    {
+      "file": "pan-2-1.txt.gz",
+      "adapter": "NVIDIA GeForce RTX 4060",
+      "driver": "32.0.16.1088",
+      "backend": "Dx12",
+      "size": [
+        3840,
+        2160
+      ],
+      "scale": 2,
+      "native_scale": 1.5,
+      "refresh_millihertz": "Some(60000)",
+      "kind": "pan",
+      "idle": [
+        0,
+        0,
+        0
+      ],
+      "intended": 7200,
+      "delivered": 3601,
+      "coalesced": 3599,
+      "refresh_periods": 3600,
+      "final_revision": 7200,
+      "late_indices": [],
+      "ms": {
+        "active": {
+          "p50": 1.3184,
+          "p95": 1.7378,
+          "p99": 2.0756
+        },
+        "span": {
+          "p50": 4.134912,
+          "p95": 7.433216,
+          "p99": 8.087552
+        },
+        "latency": {
+          "p50": 1.9695,
+          "p95": 2.5649,
+          "p99": 2.8184
+        },
+        "interval": {
+          "p50": 16.66,
+          "p95": 17.3379,
+          "p99": 17.6063
+        },
+        "callback": {
+          "p50": 16.6657,
+          "p95": 17.383,
+          "p99": 17.6485
+        },
+        "acquire": {
+          "p50": 0.0128,
+          "p95": 0.0236,
+          "p99": 0.0297
+        },
+        "producer": {
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "composition": {
+          "p50": 4.13184,
+          "p95": 7.430144,
+          "p99": 8.08448
+        },
+        "dispatch": {
+          "p50": 0.5266,
+          "p95": 0.6461,
+          "p99": 0.8261
+        },
+        "redraw": {
+          "p50": 0.7975,
+          "p95": 1.1519,
+          "p99": 1.3466
+        },
+        "encode": {
+          "p50": 0.2933,
+          "p95": 0.4592,
+          "p99": 0.5674
+        },
+        "submit": {
+          "p50": 0.1246,
+          "p95": 0.2014,
+          "p99": 0.2451
+        },
+        "first_age": {
+          "p50": 10.3546,
+          "p95": 10.9321,
+          "p99": 11.157
+        }
+      },
+      "failures": []
+    },
+    {
+      "file": "orbit-2-1.txt.gz",
+      "adapter": "NVIDIA GeForce RTX 4060",
+      "driver": "32.0.16.1088",
+      "backend": "Dx12",
+      "size": [
+        3840,
+        2160
+      ],
+      "scale": 2,
+      "native_scale": 1.5,
+      "refresh_millihertz": "Some(60000)",
+      "kind": "orbit",
+      "idle": [
+        0,
+        0,
+        0
+      ],
+      "intended": 7200,
+      "delivered": 3601,
+      "coalesced": 3599,
+      "refresh_periods": 3600,
+      "final_revision": 7200,
+      "late_indices": [],
+      "ms": {
+        "active": {
+          "p50": 1.2953,
+          "p95": 1.8321,
+          "p99": 2.0832
+        },
+        "span": {
+          "p50": 1.605632,
+          "p95": 2.313216,
+          "p99": 6.243328
+        },
+        "latency": {
+          "p50": 1.4111,
+          "p95": 2.1642,
+          "p99": 2.4229
+        },
+        "interval": {
+          "p50": 16.6562,
+          "p95": 17.2193,
+          "p99": 17.5261
+        },
+        "callback": {
+          "p50": 16.6578,
+          "p95": 17.2377,
+          "p99": 17.5621
+        },
+        "acquire": {
+          "p50": 0.0132,
+          "p95": 0.0243,
+          "p99": 0.0275
+        },
+        "producer": {
+          "p50": 0.39936,
+          "p95": 0.567296,
+          "p99": 4.359168
+        },
+        "composition": {
+          "p50": 1.231872,
+          "p95": 1.439744,
+          "p99": 5.169152
+        },
+        "dispatch": {
+          "p50": 0.5177,
+          "p95": 0.7253,
+          "p99": 0.8914
+        },
+        "redraw": {
+          "p50": 0.7938,
+          "p95": 1.1654,
+          "p99": 1.3157
+        },
+        "encode": {
+          "p50": 0.2854,
+          "p95": 0.4748,
+          "p99": 0.5527
+        },
+        "submit": {
+          "p50": 0.116,
+          "p95": 0.1874,
+          "p99": 0.2213
+        },
+        "first_age": {
+          "p50": 9.8291,
+          "p95": 10.4215,
+          "p99": 10.6929
+        }
+      },
+      "failures": []
+    },
+    {
+      "file": "drag-2-1.txt.gz",
+      "adapter": "NVIDIA GeForce RTX 4060",
+      "driver": "32.0.16.1088",
+      "backend": "Dx12",
+      "size": [
+        3840,
+        2160
+      ],
+      "scale": 2,
+      "native_scale": 1.5,
+      "refresh_millihertz": "Some(60000)",
+      "kind": "drag",
+      "idle": [
+        0,
+        0,
+        0
+      ],
+      "intended": 7200,
+      "delivered": 3601,
+      "coalesced": 3599,
+      "refresh_periods": 3600,
+      "final_revision": 7200,
+      "late_indices": [],
+      "ms": {
+        "active": {
+          "p50": 1.2637,
+          "p95": 1.7467,
+          "p99": 2.0054
+        },
+        "span": {
+          "p50": 1.210368,
+          "p95": 3.354624,
+          "p99": 3.807232
+        },
+        "latency": {
+          "p50": 1.6597,
+          "p95": 2.1743,
+          "p99": 2.3521
+        },
+        "interval": {
+          "p50": 16.6654,
+          "p95": 17.2522,
+          "p99": 17.51
+        },
+        "callback": {
+          "p50": 16.6679,
+          "p95": 17.2746,
+          "p99": 17.5377
+        },
+        "acquire": {
+          "p50": 0.0119,
+          "p95": 0.0229,
+          "p99": 0.0262
+        },
+        "producer": {
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "composition": {
+          "p50": 1.207296,
+          "p95": 3.351552,
+          "p99": 3.802112
+        },
+        "dispatch": {
+          "p50": 0.514,
+          "p95": 0.7076,
+          "p99": 0.8502
+        },
+        "redraw": {
+          "p50": 0.7642,
+          "p95": 1.0915,
+          "p99": 1.2528
+        },
+        "encode": {
+          "p50": 0.2705,
+          "p95": 0.4358,
+          "p99": 0.5228
+        },
+        "submit": {
+          "p50": 0.1079,
+          "p95": 0.1711,
+          "p99": 0.2074
+        },
+        "first_age": {
+          "p50": 9.8681,
+          "p95": 10.4869,
+          "p99": 10.7457
+        }
+      },
+      "failures": []
+    },
+    {
+      "file": "burst-2-1.txt.gz",
+      "adapter": "NVIDIA GeForce RTX 4060",
+      "driver": "32.0.16.1088",
+      "backend": "Dx12",
+      "size": [
+        3840,
+        2160
+      ],
+      "scale": 2,
+      "native_scale": 1.5,
+      "refresh_millihertz": "Some(60000)",
+      "kind": "burst",
+      "idle": [
+        0,
+        0,
+        0
+      ],
+      "intended": 122400,
+      "delivered": 3601,
+      "coalesced": 118799,
+      "refresh_periods": 3600,
+      "final_revision": 122400,
+      "late_indices": [],
+      "ms": {
+        "active": {
+          "p50": 1.287,
+          "p95": 1.7383,
+          "p99": 1.9978
+        },
+        "span": {
+          "p50": 1.107968,
+          "p95": 1.46432,
+          "p99": 1.523712
+        },
+        "latency": {
+          "p50": 2.0522,
+          "p95": 2.6693,
+          "p99": 2.8678
+        },
+        "interval": {
+          "p50": 16.6476,
+          "p95": 17.2334,
+          "p99": 17.5261
+        },
+        "callback": {
+          "p50": 16.6543,
+          "p95": 17.2559,
+          "p99": 17.5477
+        },
+        "acquire": {
+          "p50": 0.0133,
+          "p95": 0.0233,
+          "p99": 0.0273
+        },
+        "producer": {
+          "p50": 0.0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "composition": {
+          "p50": 1.104896,
+          "p95": 1.461248,
+          "p99": 1.519616
+        },
+        "dispatch": {
+          "p50": 0.5147,
+          "p95": 0.6543,
+          "p99": 0.8125
+        },
+        "redraw": {
+          "p50": 0.7815,
+          "p95": 1.1423,
+          "p99": 1.2724
+        },
+        "encode": {
+          "p50": 0.2874,
+          "p95": 0.443,
+          "p99": 0.5323
+        },
+        "submit": {
+          "p50": 0.1159,
+          "p95": 0.1712,
+          "p99": 0.2037
+        },
+        "first_age": {
+          "p50": 10.3843,
+          "p95": 10.9117,
+          "p99": 11.1297
+        }
+      },
+      "failures": []
+    }
+  ],
+  "fixture": {
+    "workbench.json": "841ff23ab19f09ba3c53a34707856c2c735a4eb4737b7e15765ab07d8fbddb03",
+    "boxes.wgsl": "6e07dac50a5b69e09c75f4a1a8c7570d52c14d22460212df23dc8c341443718a"
+  },
+  "seconds": 60,
+  "warmup": 32,
+  "repeats": 1,
+  "presentation": "FIFO, two frames in flight, borderless scripted scale",
+  "summary": {
+    "full_sampling": false,
+    "cases": {
+      "pan.1": {
+        "active": {
+          "p50": {
+            "median": 1.2204,
+            "low": 1.2204,
+            "high": 1.2204
+          },
+          "p95": {
+            "median": 1.6216,
+            "low": 1.6216,
+            "high": 1.6216,
+            "passes": 1
+          },
+          "p99": {
+            "median": 1.9335,
+            "low": 1.9335,
+            "high": 1.9335
+          }
+        },
+        "span": {
+          "p50": {
+            "median": 0.754688,
+            "low": 0.754688,
+            "high": 0.754688
+          },
+          "p95": {
+            "median": 0.827392,
+            "low": 0.827392,
+            "high": 0.827392,
+            "passes": 1
+          },
+          "p99": {
+            "median": 0.867328,
+            "low": 0.867328,
+            "high": 0.867328
+          }
+        },
+        "latency": {
+          "p50": {
+            "median": 1.666,
+            "low": 1.666,
+            "high": 1.666
+          },
+          "p95": {
+            "median": 2.1758,
+            "low": 2.1758,
+            "high": 2.1758,
+            "passes": 1
+          },
+          "p99": {
+            "median": 2.348,
+            "low": 2.348,
+            "high": 2.348,
+            "passes": 1
+          }
+        },
+        "interval": {
+          "p50": {
+            "median": 16.6563,
+            "low": 16.6563,
+            "high": 16.6563
+          },
+          "p95": {
+            "median": 17.2543,
+            "low": 17.2543,
+            "high": 17.2543,
+            "passes": 1
+          },
+          "p99": {
+            "median": 17.4947,
+            "low": 17.4947,
+            "high": 17.4947,
+            "passes": 1
+          }
+        },
+        "callback": {
+          "p50": {
+            "median": 16.6607,
+            "low": 16.6607,
+            "high": 16.6607
+          },
+          "p95": {
+            "median": 17.2721,
+            "low": 17.2721,
+            "high": 17.2721
+          },
+          "p99": {
+            "median": 17.5233,
+            "low": 17.5233,
+            "high": 17.5233
+          }
+        },
+        "acquire": {
+          "p50": {
+            "median": 0.0103,
+            "low": 0.0103,
+            "high": 0.0103
+          },
+          "p95": {
+            "median": 0.0209,
+            "low": 0.0209,
+            "high": 0.0209
+          },
+          "p99": {
+            "median": 0.0249,
+            "low": 0.0249,
+            "high": 0.0249
+          }
+        },
+        "producer": {
+          "p50": {
+            "median": 0.0,
+            "low": 0.0,
+            "high": 0.0
+          },
+          "p95": {
+            "median": 0.0,
+            "low": 0.0,
+            "high": 0.0
+          },
+          "p99": {
+            "median": 0.001024,
+            "low": 0.001024,
+            "high": 0.001024
+          }
+        },
+        "composition": {
+          "p50": {
+            "median": 0.750592,
+            "low": 0.750592,
+            "high": 0.750592
+          },
+          "p95": {
+            "median": 0.82432,
+            "low": 0.82432,
+            "high": 0.82432
+          },
+          "p99": {
+            "median": 0.863232,
+            "low": 0.863232,
+            "high": 0.863232
+          }
+        },
+        "dispatch": {
+          "p50": {
+            "median": 0.4895,
+            "low": 0.4895,
+            "high": 0.4895
+          },
+          "p95": {
+            "median": 0.653,
+            "low": 0.653,
+            "high": 0.653
+          },
+          "p99": {
+            "median": 0.8153,
+            "low": 0.8153,
+            "high": 0.8153
+          }
+        },
+        "redraw": {
+          "p50": {
+            "median": 0.7382,
+            "low": 0.7382,
+            "high": 0.7382
+          },
+          "p95": {
+            "median": 0.9838,
+            "low": 0.9838,
+            "high": 0.9838
+          },
+          "p99": {
+            "median": 1.2137,
+            "low": 1.2137,
+            "high": 1.2137
+          }
+        },
+        "encode": {
+          "p50": {
+            "median": 0.2607,
+            "low": 0.2607,
+            "high": 0.2607
+          },
+          "p95": {
+            "median": 0.3848,
+            "low": 0.3848,
+            "high": 0.3848
+          },
+          "p99": {
+            "median": 0.4972,
+            "low": 0.4972,
+            "high": 0.4972
+          }
+        },
+        "submit": {
+          "p50": {
+            "median": 0.1032,
+            "low": 0.1032,
+            "high": 0.1032
+          },
+          "p95": {
+            "median": 0.1551,
+            "low": 0.1551,
+            "high": 0.1551
+          },
+          "p99": {
+            "median": 0.1974,
+            "low": 0.1974,
+            "high": 0.1974
+          }
+        },
+        "first_age": {
+          "p50": {
+            "median": 9.8488,
+            "low": 9.8488,
+            "high": 9.8488
+          },
+          "p95": {
+            "median": 10.5203,
+            "low": 10.5203,
+            "high": 10.5203
+          },
+          "p99": {
+            "median": 10.7331,
+            "low": 10.7331,
+            "high": 10.7331
+          }
+        }
+      },
+      "orbit.1": {
+        "active": {
+          "p50": {
+            "median": 1.2502,
+            "low": 1.2502,
+            "high": 1.2502
+          },
+          "p95": {
+            "median": 1.8145,
+            "low": 1.8145,
+            "high": 1.8145,
+            "passes": 1
+          },
+          "p99": {
+            "median": 2.0263,
+            "low": 2.0263,
+            "high": 2.0263
+          }
+        },
+        "span": {
+          "p50": {
+            "median": 0.892928,
+            "low": 0.892928,
+            "high": 0.892928
+          },
+          "p95": {
+            "median": 1.027072,
+            "low": 1.027072,
+            "high": 1.027072,
+            "passes": 1
+          },
+          "p99": {
+            "median": 1.93536,
+            "low": 1.93536,
+            "high": 1.93536
+          }
+        },
+        "latency": {
+          "p50": {
+            "median": 1.8003,
+            "low": 1.8003,
+            "high": 1.8003
+          },
+          "p95": {
+            "median": 2.2889,
+            "low": 2.2889,
+            "high": 2.2889,
+            "passes": 1
+          },
+          "p99": {
+            "median": 2.4992,
+            "low": 2.4992,
+            "high": 2.4992,
+            "passes": 1
+          }
+        },
+        "interval": {
+          "p50": {
+            "median": 16.6447,
+            "low": 16.6447,
+            "high": 16.6447
+          },
+          "p95": {
+            "median": 17.2335,
+            "low": 17.2335,
+            "high": 17.2335,
+            "passes": 1
+          },
+          "p99": {
+            "median": 17.5257,
+            "low": 17.5257,
+            "high": 17.5257,
+            "passes": 1
+          }
+        },
+        "callback": {
+          "p50": {
+            "median": 16.6463,
+            "low": 16.6463,
+            "high": 16.6463
+          },
+          "p95": {
+            "median": 17.2629,
+            "low": 17.2629,
+            "high": 17.2629
+          },
+          "p99": {
+            "median": 17.5713,
+            "low": 17.5713,
+            "high": 17.5713
+          }
+        },
+        "acquire": {
+          "p50": {
+            "median": 0.0114,
+            "low": 0.0114,
+            "high": 0.0114
+          },
+          "p95": {
+            "median": 0.0238,
+            "low": 0.0238,
+            "high": 0.0238
+          },
+          "p99": {
+            "median": 0.0272,
+            "low": 0.0272,
+            "high": 0.0272
+          }
+        },
+        "producer": {
+          "p50": {
+            "median": 0.2304,
+            "low": 0.2304,
+            "high": 0.2304
+          },
+          "p95": {
+            "median": 0.282624,
+            "low": 0.282624,
+            "high": 0.282624
+          },
+          "p99": {
+            "median": 0.310272,
+            "low": 0.310272,
+            "high": 0.310272
+          }
+        },
+        "composition": {
+          "p50": {
+            "median": 0.672768,
+            "low": 0.672768,
+            "high": 0.672768
+          },
+          "p95": {
+            "median": 0.760832,
+            "low": 0.760832,
+            "high": 0.760832
+          },
+          "p99": {
+            "median": 1.540096,
+            "low": 1.540096,
+            "high": 1.540096
+          }
+        },
+        "dispatch": {
+          "p50": {
+            "median": 0.5059,
+            "low": 0.5059,
+            "high": 0.5059
+          },
+          "p95": {
+            "median": 0.7019,
+            "low": 0.7019,
+            "high": 0.7019
+          },
+          "p99": {
+            "median": 0.8437,
+            "low": 0.8437,
+            "high": 0.8437
+          }
+        },
+        "redraw": {
+          "p50": {
+            "median": 0.7522,
+            "low": 0.7522,
+            "high": 0.7522
+          },
+          "p95": {
+            "median": 1.2033,
+            "low": 1.2033,
+            "high": 1.2033
+          },
+          "p99": {
+            "median": 1.2895,
+            "low": 1.2895,
+            "high": 1.2895
+          }
+        },
+        "encode": {
+          "p50": {
+            "median": 0.2746,
+            "low": 0.2746,
+            "high": 0.2746
+          },
+          "p95": {
+            "median": 0.4928,
+            "low": 0.4928,
+            "high": 0.4928
+          },
+          "p99": {
+            "median": 0.5423,
+            "low": 0.5423,
+            "high": 0.5423
+          }
+        },
+        "submit": {
+          "p50": {
+            "median": 0.1133,
+            "low": 0.1133,
+            "high": 0.1133
+          },
+          "p95": {
+            "median": 0.1887,
+            "low": 0.1887,
+            "high": 0.1887
+          },
+          "p99": {
+            "median": 0.2172,
+            "low": 0.2172,
+            "high": 0.2172
+          }
+        },
+        "first_age": {
+          "p50": {
+            "median": 10.2213,
+            "low": 10.2213,
+            "high": 10.2213
+          },
+          "p95": {
+            "median": 10.7483,
+            "low": 10.7483,
+            "high": 10.7483
+          },
+          "p99": {
+            "median": 10.9611,
+            "low": 10.9611,
+            "high": 10.9611
+          }
+        }
+      },
+      "drag.1": {
+        "active": {
+          "p50": {
+            "median": 1.2791,
+            "low": 1.2791,
+            "high": 1.2791
+          },
+          "p95": {
+            "median": 1.8397,
+            "low": 1.8397,
+            "high": 1.8397,
+            "passes": 1
+          },
+          "p99": {
+            "median": 2.1367,
+            "low": 2.1367,
+            "high": 2.1367
+          }
+        },
+        "span": {
+          "p50": {
+            "median": 0.666624,
+            "low": 0.666624,
+            "high": 0.666624
+          },
+          "p95": {
+            "median": 5.485568,
+            "low": 5.485568,
+            "high": 5.485568,
+            "passes": 1
+          },
+          "p99": {
+            "median": 7.672832,
+            "low": 7.672832,
+            "high": 7.672832
+          }
+        },
+        "latency": {
+          "p50": {
+            "median": 1.8903,
+            "low": 1.8903,
+            "high": 1.8903
+          },
+          "p95": {
+            "median": 4.8509,
+            "low": 4.8509,
+            "high": 4.8509,
+            "passes": 1
+          },
+          "p99": {
+            "median": 5.0556,
+            "low": 5.0556,
+            "high": 5.0556,
+            "passes": 1
+          }
+        },
+        "interval": {
+          "p50": {
+            "median": 16.6611,
+            "low": 16.6611,
+            "high": 16.6611
+          },
+          "p95": {
+            "median": 17.2617,
+            "low": 17.2617,
+            "high": 17.2617,
+            "passes": 1
+          },
+          "p99": {
+            "median": 17.482,
+            "low": 17.482,
+            "high": 17.482,
+            "passes": 1
+          }
+        },
+        "callback": {
+          "p50": {
+            "median": 16.6646,
+            "low": 16.6646,
+            "high": 16.6646
+          },
+          "p95": {
+            "median": 17.2769,
+            "low": 17.2769,
+            "high": 17.2769
+          },
+          "p99": {
+            "median": 17.534,
+            "low": 17.534,
+            "high": 17.534
+          }
+        },
+        "acquire": {
+          "p50": {
+            "median": 0.0134,
+            "low": 0.0134,
+            "high": 0.0134
+          },
+          "p95": {
+            "median": 2.8779,
+            "low": 2.8779,
+            "high": 2.8779
+          },
+          "p99": {
+            "median": 3.0248,
+            "low": 3.0248,
+            "high": 3.0248
+          }
+        },
+        "producer": {
+          "p50": {
+            "median": 0.0,
+            "low": 0.0,
+            "high": 0.0
+          },
+          "p95": {
+            "median": 0.0,
+            "low": 0.0,
+            "high": 0.0
+          },
+          "p99": {
+            "median": 0.001024,
+            "low": 0.001024,
+            "high": 0.001024
+          }
+        },
+        "composition": {
+          "p50": {
+            "median": 0.664576,
+            "low": 0.664576,
+            "high": 0.664576
+          },
+          "p95": {
+            "median": 5.48352,
+            "low": 5.48352,
+            "high": 5.48352
+          },
+          "p99": {
+            "median": 7.66976,
+            "low": 7.66976,
+            "high": 7.66976
+          }
+        },
+        "dispatch": {
+          "p50": {
+            "median": 0.5128,
+            "low": 0.5128,
+            "high": 0.5128
+          },
+          "p95": {
+            "median": 0.7169,
+            "low": 0.7169,
+            "high": 0.7169
+          },
+          "p99": {
+            "median": 0.9026,
+            "low": 0.9026,
+            "high": 0.9026
+          }
+        },
+        "redraw": {
+          "p50": {
+            "median": 0.7855,
+            "low": 0.7855,
+            "high": 0.7855
+          },
+          "p95": {
+            "median": 3.8543,
+            "low": 3.8543,
+            "high": 3.8543
+          },
+          "p99": {
+            "median": 4.0562,
+            "low": 4.0562,
+            "high": 4.0562
+          }
+        },
+        "encode": {
+          "p50": {
+            "median": 0.283,
+            "low": 0.283,
+            "high": 0.283
+          },
+          "p95": {
+            "median": 0.5202,
+            "low": 0.5202,
+            "high": 0.5202
+          },
+          "p99": {
+            "median": 0.603,
+            "low": 0.603,
+            "high": 0.603
+          }
+        },
+        "submit": {
+          "p50": {
+            "median": 0.1146,
+            "low": 0.1146,
+            "high": 0.1146
+          },
+          "p95": {
+            "median": 0.1989,
+            "low": 0.1989,
+            "high": 0.1989
+          },
+          "p99": {
+            "median": 0.2414,
+            "low": 0.2414,
+            "high": 0.2414
+          }
+        },
+        "first_age": {
+          "p50": {
+            "median": 10.2772,
+            "low": 10.2772,
+            "high": 10.2772
+          },
+          "p95": {
+            "median": 13.1609,
+            "low": 13.1609,
+            "high": 13.1609
+          },
+          "p99": {
+            "median": 13.3651,
+            "low": 13.3651,
+            "high": 13.3651
+          }
+        }
+      },
+      "burst.1": {
+        "active": {
+          "p50": {
+            "median": 1.2888,
+            "low": 1.2888,
+            "high": 1.2888
+          },
+          "p95": {
+            "median": 1.6841,
+            "low": 1.6841,
+            "high": 1.6841,
+            "passes": 1
+          },
+          "p99": {
+            "median": 1.9932,
+            "low": 1.9932,
+            "high": 1.9932
+          }
+        },
+        "span": {
+          "p50": {
+            "median": 0.69632,
+            "low": 0.69632,
+            "high": 0.69632
+          },
+          "p95": {
+            "median": 0.857088,
+            "low": 0.857088,
+            "high": 0.857088,
+            "passes": 1
+          },
+          "p99": {
+            "median": 3.994624,
+            "low": 3.994624,
+            "high": 3.994624
+          }
+        },
+        "latency": {
+          "p50": {
+            "median": 2.1188,
+            "low": 2.1188,
+            "high": 2.1188
+          },
+          "p95": {
+            "median": 7.1407,
+            "low": 7.1407,
+            "high": 7.1407,
+            "passes": 1
+          },
+          "p99": {
+            "median": 7.341,
+            "low": 7.341,
+            "high": 7.341,
+            "passes": 1
+          }
+        },
+        "interval": {
+          "p50": {
+            "median": 16.6481,
+            "low": 16.6481,
+            "high": 16.6481
+          },
+          "p95": {
+            "median": 17.1906,
+            "low": 17.1906,
+            "high": 17.1906,
+            "passes": 1
+          },
+          "p99": {
+            "median": 17.5053,
+            "low": 17.5053,
+            "high": 17.5053,
+            "passes": 1
+          }
+        },
+        "callback": {
+          "p50": {
+            "median": 16.6508,
+            "low": 16.6508,
+            "high": 16.6508
+          },
+          "p95": {
+            "median": 17.2119,
+            "low": 17.2119,
+            "high": 17.2119
+          },
+          "p99": {
+            "median": 17.5226,
+            "low": 17.5226,
+            "high": 17.5226
+          }
+        },
+        "acquire": {
+          "p50": {
+            "median": 0.0125,
+            "low": 0.0125,
+            "high": 0.0125
+          },
+          "p95": {
+            "median": 0.0235,
+            "low": 0.0235,
+            "high": 0.0235
+          },
+          "p99": {
+            "median": 0.0276,
+            "low": 0.0276,
+            "high": 0.0276
+          }
+        },
+        "producer": {
+          "p50": {
+            "median": 0.0,
+            "low": 0.0,
+            "high": 0.0
+          },
+          "p95": {
+            "median": 0.0,
+            "low": 0.0,
+            "high": 0.0
+          },
+          "p99": {
+            "median": 0.0,
+            "low": 0.0,
+            "high": 0.0
+          }
+        },
+        "composition": {
+          "p50": {
+            "median": 0.695296,
+            "low": 0.695296,
+            "high": 0.695296
+          },
+          "p95": {
+            "median": 0.854016,
+            "low": 0.854016,
+            "high": 0.854016
+          },
+          "p99": {
+            "median": 3.9936,
+            "low": 3.9936,
+            "high": 3.9936
+          }
+        },
+        "dispatch": {
+          "p50": {
+            "median": 0.5017,
+            "low": 0.5017,
+            "high": 0.5017
+          },
+          "p95": {
+            "median": 0.656,
+            "low": 0.656,
+            "high": 0.656
+          },
+          "p99": {
+            "median": 0.8158,
+            "low": 0.8158,
+            "high": 0.8158
+          }
+        },
+        "redraw": {
+          "p50": {
+            "median": 0.8055,
+            "low": 0.8055,
+            "high": 0.8055
+          },
+          "p95": {
+            "median": 1.0661,
+            "low": 1.0661,
+            "high": 1.0661
+          },
+          "p99": {
+            "median": 1.2712,
+            "low": 1.2712,
+            "high": 1.2712
+          }
+        },
+        "encode": {
+          "p50": {
+            "median": 0.2816,
+            "low": 0.2816,
+            "high": 0.2816
+          },
+          "p95": {
+            "median": 0.4028,
+            "low": 0.4028,
+            "high": 0.4028
+          },
+          "p99": {
+            "median": 0.5206,
+            "low": 0.5206,
+            "high": 0.5206
+          }
+        },
+        "submit": {
+          "p50": {
+            "median": 0.1127,
+            "low": 0.1127,
+            "high": 0.1127
+          },
+          "p95": {
+            "median": 0.1614,
+            "low": 0.1614,
+            "high": 0.1614
+          },
+          "p99": {
+            "median": 0.2044,
+            "low": 0.2044,
+            "high": 0.2044
+          }
+        },
+        "first_age": {
+          "p50": {
+            "median": 10.4696,
+            "low": 10.4696,
+            "high": 10.4696
+          },
+          "p95": {
+            "median": 15.4287,
+            "low": 15.4287,
+            "high": 15.4287
+          },
+          "p99": {
+            "median": 15.679,
+            "low": 15.679,
+            "high": 15.679
+          }
+        }
+      },
+      "pan.2": {
+        "active": {
+          "p50": {
+            "median": 1.3184,
+            "low": 1.3184,
+            "high": 1.3184
+          },
+          "p95": {
+            "median": 1.7378,
+            "low": 1.7378,
+            "high": 1.7378,
+            "passes": 1
+          },
+          "p99": {
+            "median": 2.0756,
+            "low": 2.0756,
+            "high": 2.0756
+          }
+        },
+        "span": {
+          "p50": {
+            "median": 4.134912,
+            "low": 4.134912,
+            "high": 4.134912
+          },
+          "p95": {
+            "median": 7.433216,
+            "low": 7.433216,
+            "high": 7.433216,
+            "passes": 1
+          },
+          "p99": {
+            "median": 8.087552,
+            "low": 8.087552,
+            "high": 8.087552
+          }
+        },
+        "latency": {
+          "p50": {
+            "median": 1.9695,
+            "low": 1.9695,
+            "high": 1.9695
+          },
+          "p95": {
+            "median": 2.5649,
+            "low": 2.5649,
+            "high": 2.5649,
+            "passes": 1
+          },
+          "p99": {
+            "median": 2.8184,
+            "low": 2.8184,
+            "high": 2.8184,
+            "passes": 1
+          }
+        },
+        "interval": {
+          "p50": {
+            "median": 16.66,
+            "low": 16.66,
+            "high": 16.66
+          },
+          "p95": {
+            "median": 17.3379,
+            "low": 17.3379,
+            "high": 17.3379,
+            "passes": 1
+          },
+          "p99": {
+            "median": 17.6063,
+            "low": 17.6063,
+            "high": 17.6063,
+            "passes": 1
+          }
+        },
+        "callback": {
+          "p50": {
+            "median": 16.6657,
+            "low": 16.6657,
+            "high": 16.6657
+          },
+          "p95": {
+            "median": 17.383,
+            "low": 17.383,
+            "high": 17.383
+          },
+          "p99": {
+            "median": 17.6485,
+            "low": 17.6485,
+            "high": 17.6485
+          }
+        },
+        "acquire": {
+          "p50": {
+            "median": 0.0128,
+            "low": 0.0128,
+            "high": 0.0128
+          },
+          "p95": {
+            "median": 0.0236,
+            "low": 0.0236,
+            "high": 0.0236
+          },
+          "p99": {
+            "median": 0.0297,
+            "low": 0.0297,
+            "high": 0.0297
+          }
+        },
+        "producer": {
+          "p50": {
+            "median": 0.0,
+            "low": 0.0,
+            "high": 0.0
+          },
+          "p95": {
+            "median": 0.0,
+            "low": 0.0,
+            "high": 0.0
+          },
+          "p99": {
+            "median": 0.0,
+            "low": 0.0,
+            "high": 0.0
+          }
+        },
+        "composition": {
+          "p50": {
+            "median": 4.13184,
+            "low": 4.13184,
+            "high": 4.13184
+          },
+          "p95": {
+            "median": 7.430144,
+            "low": 7.430144,
+            "high": 7.430144
+          },
+          "p99": {
+            "median": 8.08448,
+            "low": 8.08448,
+            "high": 8.08448
+          }
+        },
+        "dispatch": {
+          "p50": {
+            "median": 0.5266,
+            "low": 0.5266,
+            "high": 0.5266
+          },
+          "p95": {
+            "median": 0.6461,
+            "low": 0.6461,
+            "high": 0.6461
+          },
+          "p99": {
+            "median": 0.8261,
+            "low": 0.8261,
+            "high": 0.8261
+          }
+        },
+        "redraw": {
+          "p50": {
+            "median": 0.7975,
+            "low": 0.7975,
+            "high": 0.7975
+          },
+          "p95": {
+            "median": 1.1519,
+            "low": 1.1519,
+            "high": 1.1519
+          },
+          "p99": {
+            "median": 1.3466,
+            "low": 1.3466,
+            "high": 1.3466
+          }
+        },
+        "encode": {
+          "p50": {
+            "median": 0.2933,
+            "low": 0.2933,
+            "high": 0.2933
+          },
+          "p95": {
+            "median": 0.4592,
+            "low": 0.4592,
+            "high": 0.4592
+          },
+          "p99": {
+            "median": 0.5674,
+            "low": 0.5674,
+            "high": 0.5674
+          }
+        },
+        "submit": {
+          "p50": {
+            "median": 0.1246,
+            "low": 0.1246,
+            "high": 0.1246
+          },
+          "p95": {
+            "median": 0.2014,
+            "low": 0.2014,
+            "high": 0.2014
+          },
+          "p99": {
+            "median": 0.2451,
+            "low": 0.2451,
+            "high": 0.2451
+          }
+        },
+        "first_age": {
+          "p50": {
+            "median": 10.3546,
+            "low": 10.3546,
+            "high": 10.3546
+          },
+          "p95": {
+            "median": 10.9321,
+            "low": 10.9321,
+            "high": 10.9321
+          },
+          "p99": {
+            "median": 11.157,
+            "low": 11.157,
+            "high": 11.157
+          }
+        }
+      },
+      "orbit.2": {
+        "active": {
+          "p50": {
+            "median": 1.2953,
+            "low": 1.2953,
+            "high": 1.2953
+          },
+          "p95": {
+            "median": 1.8321,
+            "low": 1.8321,
+            "high": 1.8321,
+            "passes": 1
+          },
+          "p99": {
+            "median": 2.0832,
+            "low": 2.0832,
+            "high": 2.0832
+          }
+        },
+        "span": {
+          "p50": {
+            "median": 1.605632,
+            "low": 1.605632,
+            "high": 1.605632
+          },
+          "p95": {
+            "median": 2.313216,
+            "low": 2.313216,
+            "high": 2.313216,
+            "passes": 1
+          },
+          "p99": {
+            "median": 6.243328,
+            "low": 6.243328,
+            "high": 6.243328
+          }
+        },
+        "latency": {
+          "p50": {
+            "median": 1.4111,
+            "low": 1.4111,
+            "high": 1.4111
+          },
+          "p95": {
+            "median": 2.1642,
+            "low": 2.1642,
+            "high": 2.1642,
+            "passes": 1
+          },
+          "p99": {
+            "median": 2.4229,
+            "low": 2.4229,
+            "high": 2.4229,
+            "passes": 1
+          }
+        },
+        "interval": {
+          "p50": {
+            "median": 16.6562,
+            "low": 16.6562,
+            "high": 16.6562
+          },
+          "p95": {
+            "median": 17.2193,
+            "low": 17.2193,
+            "high": 17.2193,
+            "passes": 1
+          },
+          "p99": {
+            "median": 17.5261,
+            "low": 17.5261,
+            "high": 17.5261,
+            "passes": 1
+          }
+        },
+        "callback": {
+          "p50": {
+            "median": 16.6578,
+            "low": 16.6578,
+            "high": 16.6578
+          },
+          "p95": {
+            "median": 17.2377,
+            "low": 17.2377,
+            "high": 17.2377
+          },
+          "p99": {
+            "median": 17.5621,
+            "low": 17.5621,
+            "high": 17.5621
+          }
+        },
+        "acquire": {
+          "p50": {
+            "median": 0.0132,
+            "low": 0.0132,
+            "high": 0.0132
+          },
+          "p95": {
+            "median": 0.0243,
+            "low": 0.0243,
+            "high": 0.0243
+          },
+          "p99": {
+            "median": 0.0275,
+            "low": 0.0275,
+            "high": 0.0275
+          }
+        },
+        "producer": {
+          "p50": {
+            "median": 0.39936,
+            "low": 0.39936,
+            "high": 0.39936
+          },
+          "p95": {
+            "median": 0.567296,
+            "low": 0.567296,
+            "high": 0.567296
+          },
+          "p99": {
+            "median": 4.359168,
+            "low": 4.359168,
+            "high": 4.359168
+          }
+        },
+        "composition": {
+          "p50": {
+            "median": 1.231872,
+            "low": 1.231872,
+            "high": 1.231872
+          },
+          "p95": {
+            "median": 1.439744,
+            "low": 1.439744,
+            "high": 1.439744
+          },
+          "p99": {
+            "median": 5.169152,
+            "low": 5.169152,
+            "high": 5.169152
+          }
+        },
+        "dispatch": {
+          "p50": {
+            "median": 0.5177,
+            "low": 0.5177,
+            "high": 0.5177
+          },
+          "p95": {
+            "median": 0.7253,
+            "low": 0.7253,
+            "high": 0.7253
+          },
+          "p99": {
+            "median": 0.8914,
+            "low": 0.8914,
+            "high": 0.8914
+          }
+        },
+        "redraw": {
+          "p50": {
+            "median": 0.7938,
+            "low": 0.7938,
+            "high": 0.7938
+          },
+          "p95": {
+            "median": 1.1654,
+            "low": 1.1654,
+            "high": 1.1654
+          },
+          "p99": {
+            "median": 1.3157,
+            "low": 1.3157,
+            "high": 1.3157
+          }
+        },
+        "encode": {
+          "p50": {
+            "median": 0.2854,
+            "low": 0.2854,
+            "high": 0.2854
+          },
+          "p95": {
+            "median": 0.4748,
+            "low": 0.4748,
+            "high": 0.4748
+          },
+          "p99": {
+            "median": 0.5527,
+            "low": 0.5527,
+            "high": 0.5527
+          }
+        },
+        "submit": {
+          "p50": {
+            "median": 0.116,
+            "low": 0.116,
+            "high": 0.116
+          },
+          "p95": {
+            "median": 0.1874,
+            "low": 0.1874,
+            "high": 0.1874
+          },
+          "p99": {
+            "median": 0.2213,
+            "low": 0.2213,
+            "high": 0.2213
+          }
+        },
+        "first_age": {
+          "p50": {
+            "median": 9.8291,
+            "low": 9.8291,
+            "high": 9.8291
+          },
+          "p95": {
+            "median": 10.4215,
+            "low": 10.4215,
+            "high": 10.4215
+          },
+          "p99": {
+            "median": 10.6929,
+            "low": 10.6929,
+            "high": 10.6929
+          }
+        }
+      },
+      "drag.2": {
+        "active": {
+          "p50": {
+            "median": 1.2637,
+            "low": 1.2637,
+            "high": 1.2637
+          },
+          "p95": {
+            "median": 1.7467,
+            "low": 1.7467,
+            "high": 1.7467,
+            "passes": 1
+          },
+          "p99": {
+            "median": 2.0054,
+            "low": 2.0054,
+            "high": 2.0054
+          }
+        },
+        "span": {
+          "p50": {
+            "median": 1.210368,
+            "low": 1.210368,
+            "high": 1.210368
+          },
+          "p95": {
+            "median": 3.354624,
+            "low": 3.354624,
+            "high": 3.354624,
+            "passes": 1
+          },
+          "p99": {
+            "median": 3.807232,
+            "low": 3.807232,
+            "high": 3.807232
+          }
+        },
+        "latency": {
+          "p50": {
+            "median": 1.6597,
+            "low": 1.6597,
+            "high": 1.6597
+          },
+          "p95": {
+            "median": 2.1743,
+            "low": 2.1743,
+            "high": 2.1743,
+            "passes": 1
+          },
+          "p99": {
+            "median": 2.3521,
+            "low": 2.3521,
+            "high": 2.3521,
+            "passes": 1
+          }
+        },
+        "interval": {
+          "p50": {
+            "median": 16.6654,
+            "low": 16.6654,
+            "high": 16.6654
+          },
+          "p95": {
+            "median": 17.2522,
+            "low": 17.2522,
+            "high": 17.2522,
+            "passes": 1
+          },
+          "p99": {
+            "median": 17.51,
+            "low": 17.51,
+            "high": 17.51,
+            "passes": 1
+          }
+        },
+        "callback": {
+          "p50": {
+            "median": 16.6679,
+            "low": 16.6679,
+            "high": 16.6679
+          },
+          "p95": {
+            "median": 17.2746,
+            "low": 17.2746,
+            "high": 17.2746
+          },
+          "p99": {
+            "median": 17.5377,
+            "low": 17.5377,
+            "high": 17.5377
+          }
+        },
+        "acquire": {
+          "p50": {
+            "median": 0.0119,
+            "low": 0.0119,
+            "high": 0.0119
+          },
+          "p95": {
+            "median": 0.0229,
+            "low": 0.0229,
+            "high": 0.0229
+          },
+          "p99": {
+            "median": 0.0262,
+            "low": 0.0262,
+            "high": 0.0262
+          }
+        },
+        "producer": {
+          "p50": {
+            "median": 0.0,
+            "low": 0.0,
+            "high": 0.0
+          },
+          "p95": {
+            "median": 0.0,
+            "low": 0.0,
+            "high": 0.0
+          },
+          "p99": {
+            "median": 0.0,
+            "low": 0.0,
+            "high": 0.0
+          }
+        },
+        "composition": {
+          "p50": {
+            "median": 1.207296,
+            "low": 1.207296,
+            "high": 1.207296
+          },
+          "p95": {
+            "median": 3.351552,
+            "low": 3.351552,
+            "high": 3.351552
+          },
+          "p99": {
+            "median": 3.802112,
+            "low": 3.802112,
+            "high": 3.802112
+          }
+        },
+        "dispatch": {
+          "p50": {
+            "median": 0.514,
+            "low": 0.514,
+            "high": 0.514
+          },
+          "p95": {
+            "median": 0.7076,
+            "low": 0.7076,
+            "high": 0.7076
+          },
+          "p99": {
+            "median": 0.8502,
+            "low": 0.8502,
+            "high": 0.8502
+          }
+        },
+        "redraw": {
+          "p50": {
+            "median": 0.7642,
+            "low": 0.7642,
+            "high": 0.7642
+          },
+          "p95": {
+            "median": 1.0915,
+            "low": 1.0915,
+            "high": 1.0915
+          },
+          "p99": {
+            "median": 1.2528,
+            "low": 1.2528,
+            "high": 1.2528
+          }
+        },
+        "encode": {
+          "p50": {
+            "median": 0.2705,
+            "low": 0.2705,
+            "high": 0.2705
+          },
+          "p95": {
+            "median": 0.4358,
+            "low": 0.4358,
+            "high": 0.4358
+          },
+          "p99": {
+            "median": 0.5228,
+            "low": 0.5228,
+            "high": 0.5228
+          }
+        },
+        "submit": {
+          "p50": {
+            "median": 0.1079,
+            "low": 0.1079,
+            "high": 0.1079
+          },
+          "p95": {
+            "median": 0.1711,
+            "low": 0.1711,
+            "high": 0.1711
+          },
+          "p99": {
+            "median": 0.2074,
+            "low": 0.2074,
+            "high": 0.2074
+          }
+        },
+        "first_age": {
+          "p50": {
+            "median": 9.8681,
+            "low": 9.8681,
+            "high": 9.8681
+          },
+          "p95": {
+            "median": 10.4869,
+            "low": 10.4869,
+            "high": 10.4869
+          },
+          "p99": {
+            "median": 10.7457,
+            "low": 10.7457,
+            "high": 10.7457
+          }
+        }
+      },
+      "burst.2": {
+        "active": {
+          "p50": {
+            "median": 1.287,
+            "low": 1.287,
+            "high": 1.287
+          },
+          "p95": {
+            "median": 1.7383,
+            "low": 1.7383,
+            "high": 1.7383,
+            "passes": 1
+          },
+          "p99": {
+            "median": 1.9978,
+            "low": 1.9978,
+            "high": 1.9978
+          }
+        },
+        "span": {
+          "p50": {
+            "median": 1.107968,
+            "low": 1.107968,
+            "high": 1.107968
+          },
+          "p95": {
+            "median": 1.46432,
+            "low": 1.46432,
+            "high": 1.46432,
+            "passes": 1
+          },
+          "p99": {
+            "median": 1.523712,
+            "low": 1.523712,
+            "high": 1.523712
+          }
+        },
+        "latency": {
+          "p50": {
+            "median": 2.0522,
+            "low": 2.0522,
+            "high": 2.0522
+          },
+          "p95": {
+            "median": 2.6693,
+            "low": 2.6693,
+            "high": 2.6693,
+            "passes": 1
+          },
+          "p99": {
+            "median": 2.8678,
+            "low": 2.8678,
+            "high": 2.8678,
+            "passes": 1
+          }
+        },
+        "interval": {
+          "p50": {
+            "median": 16.6476,
+            "low": 16.6476,
+            "high": 16.6476
+          },
+          "p95": {
+            "median": 17.2334,
+            "low": 17.2334,
+            "high": 17.2334,
+            "passes": 1
+          },
+          "p99": {
+            "median": 17.5261,
+            "low": 17.5261,
+            "high": 17.5261,
+            "passes": 1
+          }
+        },
+        "callback": {
+          "p50": {
+            "median": 16.6543,
+            "low": 16.6543,
+            "high": 16.6543
+          },
+          "p95": {
+            "median": 17.2559,
+            "low": 17.2559,
+            "high": 17.2559
+          },
+          "p99": {
+            "median": 17.5477,
+            "low": 17.5477,
+            "high": 17.5477
+          }
+        },
+        "acquire": {
+          "p50": {
+            "median": 0.0133,
+            "low": 0.0133,
+            "high": 0.0133
+          },
+          "p95": {
+            "median": 0.0233,
+            "low": 0.0233,
+            "high": 0.0233
+          },
+          "p99": {
+            "median": 0.0273,
+            "low": 0.0273,
+            "high": 0.0273
+          }
+        },
+        "producer": {
+          "p50": {
+            "median": 0.0,
+            "low": 0.0,
+            "high": 0.0
+          },
+          "p95": {
+            "median": 0.0,
+            "low": 0.0,
+            "high": 0.0
+          },
+          "p99": {
+            "median": 0.0,
+            "low": 0.0,
+            "high": 0.0
+          }
+        },
+        "composition": {
+          "p50": {
+            "median": 1.104896,
+            "low": 1.104896,
+            "high": 1.104896
+          },
+          "p95": {
+            "median": 1.461248,
+            "low": 1.461248,
+            "high": 1.461248
+          },
+          "p99": {
+            "median": 1.519616,
+            "low": 1.519616,
+            "high": 1.519616
+          }
+        },
+        "dispatch": {
+          "p50": {
+            "median": 0.5147,
+            "low": 0.5147,
+            "high": 0.5147
+          },
+          "p95": {
+            "median": 0.6543,
+            "low": 0.6543,
+            "high": 0.6543
+          },
+          "p99": {
+            "median": 0.8125,
+            "low": 0.8125,
+            "high": 0.8125
+          }
+        },
+        "redraw": {
+          "p50": {
+            "median": 0.7815,
+            "low": 0.7815,
+            "high": 0.7815
+          },
+          "p95": {
+            "median": 1.1423,
+            "low": 1.1423,
+            "high": 1.1423
+          },
+          "p99": {
+            "median": 1.2724,
+            "low": 1.2724,
+            "high": 1.2724
+          }
+        },
+        "encode": {
+          "p50": {
+            "median": 0.2874,
+            "low": 0.2874,
+            "high": 0.2874
+          },
+          "p95": {
+            "median": 0.443,
+            "low": 0.443,
+            "high": 0.443
+          },
+          "p99": {
+            "median": 0.5323,
+            "low": 0.5323,
+            "high": 0.5323
+          }
+        },
+        "submit": {
+          "p50": {
+            "median": 0.1159,
+            "low": 0.1159,
+            "high": 0.1159
+          },
+          "p95": {
+            "median": 0.1712,
+            "low": 0.1712,
+            "high": 0.1712
+          },
+          "p99": {
+            "median": 0.2037,
+            "low": 0.2037,
+            "high": 0.2037
+          }
+        },
+        "first_age": {
+          "p50": {
+            "median": 10.3843,
+            "low": 10.3843,
+            "high": 10.3843
+          },
+          "p95": {
+            "median": 10.9117,
+            "low": 10.9117,
+            "high": 10.9117
+          },
+          "p99": {
+            "median": 11.1297,
+            "low": 11.1297,
+            "high": 11.1297
+          }
+        }
+      }
+    },
+    "failures": []
+  }
+}

@@ -836,6 +836,14 @@ impl<'a> LayoutTree<'a> {
             inline,
             &mut self.fonts.borrow_mut(),
         );
+        // Text children always project into a paragraph, even in flex and
+        // grid containers. Keep their inherited style for shaping and paint,
+        // but leave box geometry to the flow that actually enters Taffy.
+        if parent.is_some() && dom.text().is_some() {
+            node.parent = parent;
+            node.style = style;
+            return Ok(());
+        }
         if env.root && dom.tag().is_some() {
             env.root = false;
             env.rem = style.font_size();

@@ -11,6 +11,27 @@ use std::{
 };
 
 #[test]
+fn flush_reports_one_change_per_node_across_small_and_large_batches() {
+    for count in [1, 7, 8, 9, 48] {
+        let mut doc = Document::new();
+        let source = signal(0);
+        let ids: Vec<_> = (0..count)
+            .map(|_| {
+                let (a, b) = (source.clone(), source.clone());
+                doc.mount(html! {
+                    <div title={move || a.get().to_string()} class={move || b.get().to_string()}/>
+                })
+            })
+            .collect();
+        for value in [1, 2] {
+            source.set(value);
+            assert_eq!(doc.flush(), ids);
+            assert!(doc.flush().is_empty());
+        }
+    }
+}
+
+#[test]
 fn recycled_subscriptions_preserve_fifo_and_ignore_retired_queued_effects() {
     let mut doc = Document::new();
     let source = signal(0);

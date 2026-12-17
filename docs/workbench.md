@@ -87,4 +87,4 @@ fn downstream_extension() -> silvan::Result<()> {
 }
 ```
 
-For an independent review, record the build command, kit hash, platform, what you changed, the resulting pixel and property values, and any step that required an undocumented hook. Submit those observations with the qualification record. The [M9 record](roadmap-v0.6.0.md#m9-integrated-workbench) covers both the automated guide test and the independent subagent review.
+For an independent review, record the build command, kit hash, platform, what you changed, the resulting pixel and property values, and any step that required an undocumented hook. Submit those observations with the qualification record. The M9 qualification record covers both the automated guide test and the independent subagent review.

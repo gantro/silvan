@@ -58,7 +58,7 @@ pub(crate) fn text_options(s: &ComputedStyle) -> silvan_text::paragraph::TextOpt
         rtl: Some(s.word(P::Direction) == Some("rtl")),
     }
 }
-pub(crate) fn font_request(s: &std::collections::HashMap<P, Value>) -> FontRequest {
+pub(crate) fn font_request(s: &crate::cascade::ComputedValues) -> FontRequest {
     let weight = match s.get(&P::FontWeight) {
         Some(Value::Number(n)) => *n as u16,
         Some(v) if v.word() == Some("bold") => 700,
