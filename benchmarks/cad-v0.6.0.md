@@ -990,6 +990,48 @@ The list wait measures the CPU blocking inside device polling, including callbac
 
 The release canvas p95 is the maximum of just 16 frames. In the diagnostic, the worst of the first 16 fell in frame one or two in eight of ten processes. The longer median p95 for constructing 32 paths measured 17.0 → 17.3 µs. Display-list creation took 0.1 µs in both builds. Preparing the GPU scene and dropping the list took 1.1501 → 1.1877 ms. The short runs kept 32 draws, 45,056 uploaded bytes and 24.576 µs of GPU paint. Accept the residual 43 µs increase in sustained preparation (+3.70%). It is small against the 8 ms active CPU budget. Keep the short maxima visible on the frozen candidate. Neither the profile nor the GPU clock identifies a single cause of these peaks. Preparation and render are separate intervals, so their percentiles cannot establish a combined frame time.
 
+#### M9 Windows review replay
+
+The [Windows review actions](../docs/roadmap-v0.6.0.md#m9-windows-review-actions) use working source `d27729024913+80c3f8e6c0283cf5` on the reference Windows 11 DX12 machine. Native replays use release builds with default features, devtools and headless, a fresh process per trace and warm OS and driver caches. The 3840 × 2160 desktop runs at 60 Hz and 150%, with the second display at 100%. Run the following commands from the workspace root in order. The full sampling flag applies only to B7.
+
+```sh
+cargo run --locked --release -p silvan --example cad_workbench --features devtools,headless -- --recovery-smoke
+python benchmarks/workbench.py --only lifecycle --cycles 1000 --reference --backend dx12 --display "3840x2160 60Hz 150%, 1680x1050 100%, RTX 4060 DX12 32.0.16.1088" --output target/review
+python benchmarks/workbench.py --only resize --reference --backend dx12 --display "3840x2160 60Hz 150%, 1680x1050 100%, RTX 4060 DX12 32.0.16.1088" --output target/review
+python benchmarks/workbench.py --only frames --full --reference --backend dx12 --display "3840x2160 60Hz 150%, 1680x1050 100%, RTX 4060 DX12 32.0.16.1088" --output target/review
+python benchmarks/workbench.py --only controls --reference --backend dx12 --display "3840x2160 60Hz 150%, 1680x1050 100%, RTX 4060 DX12 32.0.16.1088" --output target/review
+python benchmarks/workbench.py --validate --output target/review
+python benchmarks/workbench.py --only frames --full --reference --backend dx12 --display "3840x2160 60Hz 150%, 1680x1050 100%, RTX 4060 DX12 32.0.16.1088" --output target/review/repeat
+python benchmarks/workbench.py --validate --output target/review/repeat
+```
+
+The [interactive viewport test](results/v0.6.0/m9/windows-dx12/review/recovery-smoke.txt) passed. Both windows started with unsaved widths (18 and 21 mm) and separate 17 mm drafts. After a producer rejected registration, the test observed a fresh depth render, checked both selections, committed values, revisions, undo depths and draft text, then replaced the peer's draft with 27 mm.
+
+**Lifecycle and resize.** The [review binary](results/v0.6.0/m9/windows-dx12/review/lifecycle.json) used SHA-256 `8db2deb0fad79963c5f1d142b9c3826fa52d33a006055e8a4976c82d9d4b8cb8`. Both close orders, forced-exit recovery, crop verification and ten launches passed. Launch took 679.06 ms median and 733.19 ms maximum. Four [resize presentations](results/v0.6.0/m9/windows-dx12/review/resize.txt) at 150% took 17.541, 16.170, 14.929 and 13.931 ms. All hit plate 1000, and neither idle window submitted another frame. This verifies resizing on one display. The two-display walkthrough remains recorded separately.
+
+All 20 [functional checkpoints](results/v0.6.0/m9/windows-dx12/review/endurance.txt) matched across 1,000 cycles in 286.737 s. Device recovery over 51 recreations took 596.78 ms p50, 619.06 ms p95 and 642.42 ms p99. Peak extra heap measured 1,709,472 bytes and median growth 862,720 bytes. Accounted GPU memory peaked at zero extra bytes with a median change of −65,536 bytes. The short-run limits passed.
+
+From cycle 100 to 1,000, comparing every 100 cycles at the same recovery phase, live heap increased at every checkpoint from 2,639,348 to 4,344,612 bytes (+1,705,264). Accounted GPU bytes held at 1,114,112 throughout these checkpoints. The first and last five working-set medians were 353,832,960 and 365,494,272 bytes. The heap trend resembles the [earlier allocation trace](#failure-and-endurance-evidence). This replay did not establish a plateau or the cause of native working-set changes. Keep the eight-hour B8 action open.
+
+**B7 first series.** The [40 traces](results/v0.6.0/m9/windows-dx12/review/frames.json) delivered every final revision, submitting 143,984 of 1,440,000 offers and coalescing 1,296,016. All idle checks and percentile gates passed. Worst p95s across traces were 1.884 ms active CPU, 6.672 ms GPU span, 24.538 ms latest input to submission and 17.377 ms submission interval. Worst p99 latency and interval were 24.774 and 25.070 ms. These maxima occurred in different traces.
+
+**The first full B7 run failed the per-trace late-interval gate.** The [second 1080p pan](results/v0.6.0/m9/windows-dx12/review/pan-1-2.txt.gz) recorded 41 of 3,599 intervals over 25 ms (1.14% against 1%). The other 1080p pan runs recorded 16, 0, 0 and 0. Across the 41 misses, redraw starts were 16.19–17.10 ms apart. Median surface acquisition took 9.331 ms, compared with 0.008 ms on the preceding frames. Median drawing work excluding acquisition was 0.786 ms. The longest submission gap was 49.804 ms, with a maximum acquisition wait of 32.522 ms. These clocks show where the delay occurred. They cannot identify the underlying driver or compositor behavior. Keep the original failure in the record.
+
+**B7 independent repeat, 17 December.** All [40 traces](results/v0.6.0/m9/windows-dx12/review/repeat/frames.json) passed with the same executable, five trials per workload and resolution, and unchanged limits. No interval exceeded 25 ms. The workbench submitted 144,040 of 1,440,000 offers and coalesced 1,295,960. Every final revision arrived and all settled idle checks passed. Worst per-trace p95s were 1.413 ms active CPU, 7.881 ms GPU span, 4.067 ms latest input to submission, 17.407 ms submission interval and 2.613 ms acquisition. Worst p99 latency and interval were 5.439 and 20.354 ms. The first series' miss did not recur. Recheck it on the frozen candidate.
+
+The [evidence test](../tests/test_workbench.py) recalculates both series from all 80 compressed traces, checks the executable hash against the resize and lifecycle reports, and verifies the separate outcomes of the first run and repeat.
+
+**Control results.** All current workbench controls and fixed release budgets passed. The [control runner](results/v0.6.0/m9/windows-dx12/review/controls.json) returned nonzero for the separately measured, fully mounted historical tree. Times in the table are medians of process p95s unless labeled otherwise.
+
+| Control | Windows DX12 result |
+| --- | --- |
+| [B1](results/v0.6.0/m9/windows-dx12/review/update.json) and [B2–B3](results/v0.6.0/m9/windows-dx12/review/assembly.json) | Bounded-update pan 0.0249 ms. The virtual explorer selected and expanded at 10k in 0.2371 and 1.3639 ms. At 100k the same operations took 0.2303 and 1.3763 ms. |
+| [B4](results/v0.6.0/m9/windows-dx12/review/geometry.json) and [B5](results/v0.6.0/m9/windows-dx12/review/live_views.json) | Crossing and enclosure took 0.3132 and 0.3201 ms. Live views measured 17.4719 ms. |
+| B6 [commands](results/v0.6.0/m9/windows-dx12/review/commands.json), [docking](results/v0.6.0/m9/windows-dx12/review/docking.json) and [properties](results/v0.6.0/m9/windows-dx12/review/properties.json) | Dispatch 0.0243 ms, restore 3.3633 ms and native handoff 20.7628 ms. Slower locale edit, apply and reject measured 0.6492, 1.0184 and 0.7125 ms. All ten [input replays](results/v0.6.0/m9/windows-dx12/review/devices.json) passed. |
+| [B9](results/v0.6.0/m9/windows-dx12/review/run.json) | First paint 561.04 ms, 52 live list nodes, 563,153 retained bytes, 32 canvas draws and zero idle submissions. Release gallery 13,618,176 bytes. |
+| [Build](results/v0.6.0/m9/windows-dx12/review/build.json) against [0.5.0](results/v0.6.0/m9/windows-dx12/review/build-050.json) | One clean pair took 24.068 → 24.348 s. Median template rebuild 680.00 → 643.10 ms. The development executable grew from 533,504 to 591,872 bytes. |
+| [Historical comparison](results/v0.6.0/m9/windows-dx12/review/cad.json) | At 10k, the fully mounted tree took 16.8546 ms for selection and 161.5658 ms for toggling. All five processes missed the 8 and 16 ms limits. Use the virtual explorer for this scale. Recomputing the [raw samples](results/v0.6.0/m9/windows-dx12/review/cad.samples.json) reproduced exactly those two misses. |
+
 #### Desktop frame results
 
 **Performance rerun.** The [fixed build](results/v0.6.0/m9/windows-dx12/performance/final/frames.json) passed all eight 60-second traces at 1080p and 4K. All final revisions arrived and both windows settled to zero submissions. Of 288,000 revisions, 28,807 were submitted and 259,193 coalesced. Worst per-trace p95s were 1.840 ms active CPU, 7.433 ms GPU span, 7.141 ms latest input to submission and 17.338 ms submission interval. Worst p99 latency and interval were 7.341 and 17.606 ms. These are separate maxima. This single series is a regression check. The full five-series results below belong to the earlier build.

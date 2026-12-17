@@ -163,6 +163,10 @@ impl Explorer {
     pub(crate) fn selection_generation(&self) -> u64 {
         self.0.selection.get()
     }
+    pub(crate) fn contains_all(&self, keys: &[u64]) -> bool {
+        let s = self.0.state.borrow();
+        keys.iter().all(|key| s.forest.index.contains_key(key))
+    }
     pub fn anchor(&self) -> Option<u64> {
         self.0.selection.get();
         self.0.state.borrow().anchor

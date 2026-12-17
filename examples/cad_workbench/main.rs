@@ -102,6 +102,31 @@ struct Sheet {
     comma: bool,
 }
 impl Sheet {
+    // Both close handlers bring the unresolved text back into keyboard reach.
+    fn focus_draft(&self, v: &mut InputView<'_>) -> silvan::Result<()> {
+        if let Some(draft) = self.grid.orphaned_drafts().first() {
+            self.status
+                .set("A part was removed. Copy the draft or discard it before closing.".into());
+            v.refresh()?;
+            let input = find(v, "data-orphaned-draft", &draft.property.to_string());
+            v.focus_node(input)?;
+        } else if let Some(id) = self.grid.reveal_draft() {
+            self.status
+                .set("Close canceled. Apply the draft or press Escape to discard it.".into());
+            v.refresh()?;
+            let row = find(v, "data-property-row", &id.to_string());
+            if let Some(field) = v
+                .document
+                .subtree(row)
+                .into_iter()
+                .find(|&n| v.editor(n).is_some())
+            {
+                v.focus_node(field)?;
+            }
+        }
+        Ok(())
+    }
+
     fn new(comma: bool, keys: &[u64]) -> Self {
         Self::from_snapshot(comma, keys, 100, Default::default())
     }
@@ -350,12 +375,39 @@ fn verify(v: &mut InputView<'_>, a: &Sheet, b: &Sheet) -> silvan::Result<()> {
     Ok(())
 }
 
+#[test]
+fn close_can_focus_and_resolve_a_draft_after_part_removal() -> silvan::Result<()> {
+    let a = Sheet::new(false, &[1000, 1002]);
+    let b = Sheet::new(false, &[1000]);
+    let (ui, dock, commands) = root(&a, &b);
+    let mut v = app()?.mount(|| ui)?;
+    navigation::setup(&mut v, &a, &b, commands)?;
+    let width = find(&v, "data-property-input", "1");
+    v.focus_node(width)?;
+    replace(&mut v, "17 mm")?;
+    a.parts.replace(vec![TreeItem::new(1000, "Plate 1000")])?;
+    assert!(a.grid.has_drafts());
+    dock.activate(PanelId(1)).unwrap();
+    a.focus_draft(&mut v)?;
+    let text = find(&v, "data-orphaned-draft", "1");
+    assert_eq!(v.focused(), Some(text));
+    assert_eq!(v.editor(text).unwrap().value(), "17 mm");
+    press(&mut v, "Tab", false)?;
+    assert_eq!(v.focused(), Some(find(&v, "data-discard-draft", "1")));
+    press(&mut v, "Enter", false)?;
+    assert!(!a.grid.has_drafts());
+    assert_eq!(a.grid.value(1000, WIDTH), Some(10.));
+    a.grid.reformat(WIDTH, "cm", Unit::Cm.format(false, 2))?;
+    Ok(())
+}
+
 fn main() -> silvan::Result<()> {
     let args = std::env::args().collect::<Vec<_>>();
     if args.get(1).is_some_and(|s| {
         matches!(
             s.as_str(),
             "--studio"
+                | "--recovery-smoke"
                 | "--scenario"
                 | "--endurance"
                 | "--frames"
@@ -550,23 +602,9 @@ fn main() -> silvan::Result<()> {
                         .enumerate()
                         .find(|(_, s)| s.grid.has_drafts())
                     {
-                        let text = "Close canceled. Apply the draft or press Escape to discard it.";
-                        a.status.set(text.into());
-                        b.status.set(text.into());
                         dock.activate(PanelId(index as u64 + 1))
                             .map_err(|e| e.to_string())?;
-                        if let Some(id) = sheet.grid.reveal_draft() {
-                            v.refresh()?;
-                            let row = find(v, "data-property-row", &id.to_string());
-                            if let Some(field) = v
-                                .document
-                                .subtree(row)
-                                .into_iter()
-                                .find(|&n| v.editor(n).is_some())
-                            {
-                                v.focus_node(field)?;
-                            }
-                        }
+                        sheet.focus_draft(v)?;
                         if smoke {
                             assert_eq!(phase, 1);
                             assert_eq!(v.focused(), Some(find(v, "data-property-input", "1")));

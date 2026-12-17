@@ -61,6 +61,14 @@ pub enum PropertyRow {
     Category(String),
     Field(PropertyId, Vec<Part>, u64),
 }
+/// Snapshot of an unfinished edit whose original selection has lost a part.
+/// The text is for recovery only. It is never applied to a smaller selection.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct OrphanedDraft {
+    pub property: PropertyId,
+    pub parts: Vec<u64>,
+    pub text: String,
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct ValidationRequest {
     pub property: PropertyId,
@@ -256,8 +264,44 @@ impl PropertyGrid {
             .values()
             .any(ValidatedInput::is_dirty)
     }
-    /// Locate unfinished work after a canceled close. Prefer the active
+    /// Drafts that cannot be reopened after replacing the explorer's forest.
+    /// Filtering and collapsing a row do not remove it from the forest.
+    pub fn orphaned_drafts(&self) -> Vec<OrphanedDraft> {
+        // Replacement advances the selection generation even if all selected
+        // parts survive. A draft may belong to a previously selected group.
+        self.0.parts.selection_generation();
+        let mut drafts = Vec::new();
+        for ((parts, property), field) in self.0.fields.borrow().iter() {
+            if !self.0.parts.contains_all(parts) && field.is_dirty() {
+                drafts.push(OrphanedDraft {
+                    property: *property,
+                    parts: parts.clone(),
+                    text: field.draft(),
+                });
+            }
+        }
+        drafts.sort_by(|a, b| (a.property, &a.parts).cmp(&(b.property, &b.parts)));
+        drafts
+    }
+    /// Discard only the displayed draft. A stale prompt cannot discard new
+    /// text or a draft whose original selection is available again.
+    pub fn discard_orphaned_draft(&self, draft: &OrphanedDraft) -> bool {
+        if self.0.parts.contains_all(&draft.parts) {
+            return false;
+        }
+        let key = (draft.parts.clone(), draft.property);
+        let Some(field) = self.0.fields.borrow().get(&key).cloned() else {
+            return false;
+        };
+        if !field.is_dirty() || field.draft() != draft.text {
+            return false;
+        }
+        field.sync_number(field.number_value(), false);
+        true
+    }
+    /// Locate editable work after a canceled close. Prefer the active
     /// selection and restore its page even if the category was collapsed.
+    /// Check [Self::orphaned_drafts] separately for removed parts.
     pub fn reveal_draft(&self) -> Option<PropertyId> {
         let current = self.selected();
         let (keys, id) = self
@@ -265,14 +309,11 @@ impl PropertyGrid {
             .fields
             .borrow()
             .iter()
-            .filter(|(_, field)| field.is_dirty())
+            .filter(|((keys, _), field)| field.is_dirty() && self.0.parts.contains_all(keys))
             .map(|(key, _)| key)
             .min_by_key(|(keys, id)| (keys != &current, *id, keys))
             .cloned()?;
         if keys != current {
-            if keys.iter().any(|&k| self.0.parts.row(k).is_none()) {
-                return None;
-            }
             for (i, key) in keys.into_iter().enumerate() {
                 self.0.parts.select(
                     key,

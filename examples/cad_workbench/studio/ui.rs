@@ -60,7 +60,7 @@ pub struct Studio {
     pub sheet: Sheet,
     pub dock: Dock,
     pub boxes: boxes::Boxes,
-    pub image: Signal<ExternalTextureId>,
+    pub image: Signal<Option<ExternalTextureId>>,
     pub handle: Signal<f32>,
     pub receipt: Signal<usize>,
     pub recorded: Rc<Cell<usize>>,
@@ -77,7 +77,7 @@ impl Studio {
         let boxes = boxes::Boxes::new(registry);
         Self {
             dock: dock(),
-            image: signal(boxes.surface.id()),
+            image: signal(Some(boxes.surface.id())),
             boxes,
             handle: signal(60.),
             receipt: signal(0),
@@ -156,7 +156,12 @@ impl Studio {
                         s.host.borrow().as_ref().unwrap().send(Message::Save);
                     }
                     8 => {
-                        s.host.borrow().as_ref().unwrap().recreate_device();
+                        if s.host.borrow().as_ref().unwrap().recreate_device()
+                            && s.image.get().is_none()
+                        {
+                            s.image.set(Some(s.boxes.surface.id()));
+                            s.sheet.status.set("Retrying depth view.".into());
+                        }
                     }
                     9 => {
                         s.sheet.grid.undo();
@@ -297,7 +302,11 @@ impl Studio {
             let bounds = Rect::new(0., 0., 720., 720.);
             let x = s.handle.get();
             c.clipped(ClipShape::Rect(bounds), |c| {
-                c.texture(bounds, s.image.get());
+                if let Some(image) = s.image.get() {
+                    c.texture(bounds, image);
+                } else {
+                    c.fill_rect(bounds, PAPER);
+                }
                 c.hairline([0., 360.], [720., 360.], Color([255; 4]));
                 c.hairline([x, 0.], [x, 720.], Color([255; 4]));
                 c.fill_rect(Rect::new(x - 5., 355., 10., 10.), AMBER);

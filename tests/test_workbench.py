@@ -184,6 +184,40 @@ class WorkbenchChecks(unittest.TestCase):
         self.assertFalse(report("frames")["summary"]["full_sampling"])
         self.assertFalse(report("lifecycle")["endurance"]["full_duration"])
 
+    def test_windows_review_replay(self):
+        folder = RESULTS/"review"
+        bench.audit(folder)
+        bench.audit(folder/"repeat")
+
+        def report(name):
+            return json.loads((folder/(name+".json")).read_text(encoding="utf-8"))
+
+        lifecycle = report("lifecycle")
+        first = report("frames")
+        repeat = report("repeat/frames")
+        for run in (first, repeat, report("resize")):
+            self.assertEqual(run["executable_sha256"], lifecycle["executable_sha256"])
+            self.assertEqual(run["revision"], lifecycle["revision"])
+        for series in (first, repeat):
+            self.assertTrue(series["summary"]["full_sampling"])
+            self.assertEqual(len(series["trials"]), 40)
+        self.assertEqual(first["summary"]["failures"], ["pan.1.late"])
+        self.assertEqual(repeat["summary"]["failures"], [])
+        self.assertFalse(any(t["late_indices"] for t in repeat["trials"]))
+        self.assertTrue(lifecycle["launch_ok"])
+        self.assertEqual(lifecycle["scenario"]["failures"], [])
+        self.assertEqual(lifecycle["endurance"]["failures"], [])
+        self.assertEqual(lifecycle["endurance"]["cycles"], 1000)
+        self.assertFalse(lifecycle["endurance"]["full_duration"])
+
+        for name in ("update", "assembly", "geometry", "live_views", "commands", "docking",
+                     "properties", "devices", "run", "build", "cad"):
+            self.assertEqual(report(name)["revision"], lifecycle["revision"], name)
+        self.assertEqual(report("run")["failures"], [])
+        self.assertEqual(report("controls")["nonzero"], ["cad"])
+        self.assertCountEqual([f.split()[0] for f in report("cad")["failures"]],
+                              ["select.10000", "toggle.10000"])
+
     def test_incomplete_trace(self):
         lines = self.trace.splitlines()
         for broken in (lines[:-1], lines[:8]+lines[7:], lines[:1]+["idle\t[1,0,0]"]+lines[2:]):

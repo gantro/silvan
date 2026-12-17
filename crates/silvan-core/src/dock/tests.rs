@@ -134,6 +134,36 @@ fn transactional_ownership_and_monitor_recovery() {
     }
 }
 #[test]
+fn a_replacement_manager_rejects_both_outcomes_of_a_previous_save() {
+    let (document, view) = (DocumentId(7), ViewId(1));
+    let start = |value| {
+        let mut docs = Documents::default();
+        assert!(docs.open(document, 0));
+        assert!(docs.attach(view, ViewState::new(document)));
+        assert!(docs.edit(document, value));
+        let revision = docs.revision(document).unwrap();
+        let (ticket, copy) = docs.save_and_close(view, revision).unwrap();
+        assert_eq!(copy, value);
+        (docs, ticket)
+    };
+    let (_, old) = start(42);
+    let (mut current, own) = start(99);
+    assert_eq!(old.revision, own.revision);
+    assert_ne!(old, own);
+    for success in [true, false] {
+        assert_eq!(current.finish_save(old, success), SaveOutcome::Stale);
+        assert_eq!(current.pending(document), Some(own));
+        assert_eq!(current.value(document), Some(&99));
+        assert!(current.dirty(document));
+        assert_eq!(current.close(view), CloseDecision::Pending);
+    }
+    assert_eq!(current.finish_save(own, false), SaveOutcome::Failed);
+    assert!(current.dirty(document));
+    let (retry, _) = current.save_and_close(view, own.revision).unwrap();
+    assert_eq!(current.finish_save(retry, true), SaveOutcome::Closed(view));
+    assert!(current.view(view).is_none());
+}
+#[test]
 fn save_tickets_cannot_close_a_different_revision_or_document() {
     let mut docs = Documents::default();
     let (a, b) = (DocumentId(2), DocumentId(5));

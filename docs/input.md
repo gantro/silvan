@@ -302,6 +302,8 @@ The [sample parser](../examples/cad_workbench/units.rs) accepts decimal points o
 
 A `ValueFormat` supplies a parser, a display function with precision, optional stepping and a validator. `ValidatedInput::custom` keeps an exact finite model value or a mixed state. Reformatting a clean field does not parse its rounded display. Plain custom fields commit on Enter and blur. In a `PropertyGrid`, the controller keeps drafts by property ID and the sorted set of selected explorer keys.
 
+If `Explorer::replace` removes any part from a draft's selection, the grid displays the original text in a read-only field above the editor. Copy the text before choosing **Discard draft**. The surviving parts keep their committed values. A custom close handler can use `orphaned_drafts()` to show the affected property, part keys and text, and `discard_orphaned_draft(&draft)` after explicit confirmation. This call refuses a changed draft or a selection whose keys have returned. Use `reveal_draft()` for other unfinished edits and check `has_drafts()` again before closing. Collapsing or filtering a branch leaves its drafts editable.
+
 | Action in a property editor | Result |
 | --- | --- |
 | Type, paste or complete an IME composition | Update the draft and inline validation. Preedit stays in the editor. Enter during preedit does not apply the draft. |
@@ -318,6 +320,8 @@ Use `silvan::dock` to build a `DockLayout` with node zero as its root. A split n
 The controller fits nested minima into the current bounds and compresses them proportionally if the host is too small. Empty groups keep their addresses so panels can return. Tabs and bodies retain their node identities across moves within a workspace. Arrow keys, Home and End select tabs. Hold Alt to reorder, or use Alt+Up and Alt+Down to move between groups. Dragging a tab previews the drop. Escape cancels a drag and restores a resized divider. Divider arrows resize by ten logical pixels, or one with Shift. AccessKit reports selected tabs and adjustable splitters.
 
 Keep `PanelId`, `DocumentId`, `ViewId` and `DockWindowId` independent. `Documents<T>` keeps a saved value, revision, pending write and undo history per model. Each attached `ViewState` has its own camera and active tool. Closing one of several views leaves the model open. A dirty last view returns `CloseDecision::Prompt`. Pass that revision to `discard` or `save_and_close`. Send the ticket and value to the worker, then call `finish_save` on the UI thread. A failed write leaves the draft intact. A successful older write advances the saved baseline without closing newer edits. Check the result before retiring any view.
+
+Return each `SaveTicket` to the `Documents` instance that issued it. Replacing that manager invalidates its outstanding tickets. A late completion delivered to the new manager returns `SaveOutcome::Stale` and leaves the new save pending, even if the document ID and revision match.
 
 For [native detachment](../examples/workspace/native.rs), use the following order.
 

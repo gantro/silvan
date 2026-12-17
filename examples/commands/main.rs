@@ -169,8 +169,16 @@ fn main() -> silvan::Result<()> {
                     frame += 1;
                     match frame {
                         1 => {
+                            // Initial native activation can change between Opened
+                            // and the first frame, especially in a headless session.
+                            // Start the synthetic keyboard sequence from a focused window.
+                            v.handle(InputEvent::WindowFocus)?;
+                            let opener = v.document.find_id(v.root, "open").unwrap();
+                            v.focus_node(opener)?;
+                            assert_eq!(v.focused(), Some(opener));
                             press(v, "ArrowDown", false)?;
                             press(v, "ArrowRight", false)?;
+                            assert_eq!(v.active_popup(), v.document.find_id(v.root, "display"));
                         }
                         2 => {
                             assert_eq!(v.active_popup(), v.document.find_id(v.root, "display"));

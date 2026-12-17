@@ -1,0 +1,134 @@
+{
+  "utc": "2026-12-17T04:22:45.387354+00:00",
+  "revision": "d27729024913+80c3f8e6c0283cf5",
+  "clean_export": false,
+  "machine": {
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor",
+    "os": "Windows-11-10.0.26300-SP0",
+    "architecture": "AMD64",
+    "power": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "backend": "dx12",
+  "reference": true,
+  "profile": "release",
+  "features": [
+    "default",
+    "devtools",
+    "headless"
+  ],
+  "display": "3840x2160 60Hz 150%, 1680x1050 100%, RTX 4060 DX12 32.0.16.1088",
+  "cache": "new processes, warm OS and driver caches",
+  "fixture_sha256": {
+    "tools/cad/probe.rs": "5cb89020ffa38e4b004674adf10e88fb2e4d9c7dc264ee49b3d34b568ef05d01",
+    "tools/cad/contracts.rs": "9ab81b29abf97e740a2dd3ade42a5abb72019e7d933106bf2d90e604950f21a9",
+    "benchmarks/cad-budgets-v0.6.0.json": "a9b2b4f2a3ef9fbda1e09f47925a132127bcb7c269659db959b6c6f8da1586a4",
+    "assets/fonts/InterVariable.ttf": "4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf",
+    "assets/fonts/Inter-LICENSE": "40dfe0003dcd0bbde5a51ef5df205076e0e2921bd3ba190dae4ef783d74f919b"
+  },
+  "command": [
+    "benchmarks/workbench.py",
+    "--reference",
+    "--backend",
+    "dx12",
+    "--display",
+    "3840x2160 60Hz 150%, 1680x1050 100%, RTX 4060 DX12 32.0.16.1088",
+    "--output",
+    "benchmarks/results/v0.6.0/m9/windows-dx12/review",
+    "--only",
+    "lifecycle"
+  ],
+  "cases": [
+    "B8"
+  ],
+  "seed": 1536,
+  "executable_sha256": "8db2deb0fad79963c5f1d142b9c3826fa52d33a006055e8a4976c82d9d4b8cb8",
+  "recovered": "067b0b2c396a8559",
+  "crop_sha256": "b1f93eb43d8ca936f74c8cc0fc3a244994a754d6568df2be83559f28e5bf4538",
+  "binary_bytes": 15267840,
+  "launch_ns": [
+    677083600,
+    722989100,
+    620227100,
+    733188000,
+    648630700,
+    698996400,
+    631242200,
+    681041200,
+    633215300,
+    690680400
+  ],
+  "launch_ok": true,
+  "scenario": {
+    "cycles": 2,
+    "elapsed_ms": 2541,
+    "device_recoveries": 1,
+    "recovery_ms": {
+      "p50": 605.362,
+      "p95": 605.362,
+      "p99": 605.362
+    },
+    "counts": {
+      "windows": 1,
+      "documents": 1,
+      "render_targets": 1,
+      "access_adapters": 1,
+      "captures": 0,
+      "pickers": 0,
+      "rows": 2,
+      "effects": 16,
+      "handlers": 0,
+      "signal_subscriptions": 14,
+      "producer_bindings": 0,
+      "producer_targets": 0
+    },
+    "growth": {
+      "heap": {
+        "max_extra_bytes": 0,
+        "median_growth_bytes": null
+      },
+      "gpu": {
+        "max_extra_bytes": 0,
+        "median_growth_bytes": null
+      }
+    },
+    "failures": [],
+    "full_duration": false
+  },
+  "endurance": {
+    "cycles": 1000,
+    "elapsed_ms": 286737,
+    "device_recoveries": 51,
+    "recovery_ms": {
+      "p50": 596.7782,
+      "p95": 619.0642,
+      "p99": 642.4154
+    },
+    "counts": {
+      "windows": 1,
+      "documents": 1,
+      "render_targets": 1,
+      "access_adapters": 1,
+      "captures": 0,
+      "pickers": 0,
+      "rows": 2,
+      "effects": 16,
+      "handlers": 0,
+      "signal_subscriptions": 14,
+      "producer_bindings": 0,
+      "producer_targets": 0
+    },
+    "growth": {
+      "heap": {
+        "max_extra_bytes": 1709472,
+        "median_growth_bytes": 862720
+      },
+      "gpu": {
+        "max_extra_bytes": 0,
+        "median_growth_bytes": -65536
+      }
+    },
+    "failures": [],
+    "full_duration": false
+  }
+}

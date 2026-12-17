@@ -11,7 +11,10 @@ mod snapshot;
 mod ui;
 use super::*;
 use panels::Inspector;
-use silvan::{Rect, canvas::ExternalTextures};
+use silvan::{
+    Rect,
+    canvas::{ExternalTextureId, ExternalTextures, TextureAlpha},
+};
 use snapshot::Snapshot;
 use std::path::PathBuf;
 use std::{
@@ -33,6 +36,8 @@ pub enum Message {
     Close,
     Written(SaveTicket, bool, ValidationRequest),
     UsePeer(WindowHandle<Message>),
+    VerifyPeer(WindowHandle<Message>),
+    PeerVerified,
     Draining,
     Check,
     Continue(u64),
@@ -73,6 +78,40 @@ fn desktop() -> silvan::Result<App<'static>> {
     ")))
 }
 
+fn repair_view(s: &Studio, registry: &mut ExternalTextures, rejected: ExternalTextureId) {
+    if s.image.get() != Some(rejected) {
+        return;
+    }
+    if rejected == s.boxes.surface.id() {
+        // This device caches the factory failure. Keep the document usable
+        // with a local background until the user requests a new device.
+        s.image.set(None);
+        s.sheet
+            .status
+            .set("Depth view unavailable. Use Recreate device to retry.".into());
+    } else {
+        registry.unregister(rejected);
+        s.image.set(Some(s.boxes.surface.id()));
+        s.sheet
+            .status
+            .set("Viewport rejected. Restored the depth view.".into());
+    }
+}
+
+#[test]
+fn rejected_primary_producer_is_removed_from_the_scene_until_retry() {
+    let mut registry = ExternalTextures::new();
+    let s = Studio::new(Sheet::new(false, &[1000]), &mut registry);
+    let primary = s.boxes.surface.id();
+    repair_view(&s, &mut registry, primary);
+    assert!(s.image.get().is_none());
+    assert!(s.sheet.status.get().contains("Recreate device"));
+    let newer = registry.register(TextureAlpha::Straight, |_, _| Err("unused".into()));
+    s.image.set(Some(newer));
+    repair_view(&s, &mut registry, primary);
+    assert_eq!(s.image.get(), Some(newer));
+}
+
 pub fn run(args: &[String]) -> silvan::Result<()> {
     let started = Instant::now();
     let path = args.get(1).map(PathBuf::from);
@@ -90,6 +129,9 @@ pub fn run(args: &[String]) -> silvan::Result<()> {
         _ => {}
     }
     let launch = args[0] == "--launch";
+    let recovery_smoke = args[0] == "--recovery-smoke";
+    let mut injected = None;
+    let mut repaired = false;
     let mut resizing = resize::Trace::new(args);
     let resize = resizing.is_some();
     let mut trace = (args[0] == "--frames")
@@ -99,11 +141,30 @@ pub fn run(args: &[String]) -> silvan::Result<()> {
     let mut registry = ExternalTextures::new();
     windows.set_external_textures(registry.clone());
     let peer = Sheet::new(false, &[1000]);
+    let peer_grid = peer.grid.clone();
     let opener = windows.opener();
     let b = windows.open(
         |a| a.size(1040, 670).title("Silvan   /   Assembly B"),
         || peer_view(&peer),
-        |_, _, _| Ok(WindowAction::Keep),
+        move |event, v, _| {
+            match event {
+                InputWindowEvent::Opened if recovery_smoke => {
+                    scenario::edit_before_rejection(&peer_grid, v, 21.)?;
+                    return Ok(WindowAction::Refresh);
+                }
+                InputWindowEvent::Message(Message::VerifyPeer(owner)) => {
+                    scenario::check_after_rejection(&peer_grid, v, 21.);
+                    // Exercise new input in the other native window after recovery.
+                    v.focus_node(panels::width(v))?;
+                    replace(v, "27 mm")?;
+                    assert_eq!(peer_grid.field(WIDTH).unwrap().draft(), "27 mm");
+                    assert!(owner.send(Message::PeerVerified));
+                    return Ok(WindowAction::Refresh);
+                }
+                _ => {}
+            }
+            Ok(WindowAction::Keep)
+        },
     )?;
     let path = path.unwrap_or_else(|| "assembly.svnmodel".into());
     let base = if args[0] == "--studio" && path.exists() {
@@ -147,6 +208,26 @@ pub fn run(args: &[String]) -> silvan::Result<()> {
                 return Ok(WindowAction::Close);
             }
             match event {
+                InputWindowEvent::Presented if recovery_smoke && injected.is_none() => {
+                    scenario::edit_before_rejection(&s.sheet.grid, v, 18.)?;
+                    let id = registry.register(TextureAlpha::Straight, |_, _| Err("bad producer".into()));
+                    injected = Some(id);
+                    s.image.set(Some(id));
+                    return Ok(WindowAction::Refresh);
+                }
+                InputWindowEvent::Presented if repaired => {
+                    repaired = false;
+                    assert_eq!(s.image.get(), Some(s.boxes.surface.id()));
+                    assert!(s.boxes.painted.lock().unwrap().is_some());
+                    scenario::check_after_rejection(&s.sheet.grid, v, 18.);
+                    assert!(b.send(Message::VerifyPeer(h.clone())));
+                }
+                InputWindowEvent::Message(Message::PeerVerified) => {
+                    scenario::check_after_rejection(&s.sheet.grid, v, 18.);
+                    println!("Verified viewport repair, two unsaved documents, selections, drafts, history and peer input.");
+                    b.close();
+                    return Ok(WindowAction::Close);
+                }
                 InputWindowEvent::Presented if let Some(child) = &inspector.window => {
                     child.send(Message::Sync);
                 }
@@ -184,16 +265,30 @@ pub fn run(args: &[String]) -> silvan::Result<()> {
                         child.request_close()?;
                         return Ok(WindowAction::Keep);
                     }
-                    if s.sheet.grid.has_drafts() || saved != base.capture(&s.sheet.grid) {
+                    if s.sheet.grid.has_drafts() {
+                        s.dock.activate(ui::INSPECTOR).map_err(|e| e.to_string())?;
+                        s.sheet.focus_draft(v)?;
+                        return Ok(WindowAction::Refresh);
+                    }
+                    if saved != base.capture(&s.sheet.grid) {
                         s.sheet
                             .status
-                            .set("Close cancelled. Resolve drafts and save before closing.".into());
+                            .set("Close cancelled. Save before closing.".into());
                         return Ok(WindowAction::Refresh);
                     }
                     registry.unregister(s.boxes.surface.id());
                     return Ok(WindowAction::Close);
                 }
-                InputWindowEvent::TextureRejected(e) => return Err(e.to_string().into()),
+                InputWindowEvent::TextureRejected(e) => {
+                    if recovery_smoke {
+                        assert_eq!(injected, Some(e.id));
+                        *s.boxes.painted.lock().unwrap() = None;
+                        s.boxes.surface.invalidate();
+                        repaired = true;
+                    }
+                    repair_view(&s, &mut registry, e.id);
+                    return Ok(WindowAction::Refresh);
+                }
                 _ => {}
             }
             Ok(WindowAction::Keep)

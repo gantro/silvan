@@ -1,5 +1,6 @@
 use super::{DocumentId, ViewId};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Application view state is independent of the panel or window showing it.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,6 +39,7 @@ pub enum SaveOutcome {
 pub struct SaveTicket {
     pub document: DocumentId,
     pub revision: u64,
+    manager: u64,
     nonce: u64,
 }
 struct Entry<T> {
@@ -52,13 +54,18 @@ struct Entry<T> {
 /// In-memory histories. Give a worker the returned ticket and immutable value.
 /// Complete writes on the UI thread. At most one write per document is in flight.
 pub struct Documents<T> {
+    manager: u64,
     docs: HashMap<DocumentId, Entry<T>>,
     views: HashMap<ViewId, ViewState>,
     next: u64,
 }
 impl<T> Default for Documents<T> {
     fn default() -> Self {
+        // Worker replies can outlive the manager that issued the ticket.
+        // Document IDs and revision counters are only unique within a manager.
+        static NEXT_MANAGER: AtomicU64 = AtomicU64::new(1);
         Self {
+            manager: NEXT_MANAGER.fetch_add(1, Ordering::Relaxed),
             docs: HashMap::new(),
             views: HashMap::new(),
             next: 0,
@@ -215,6 +222,7 @@ impl<T: Clone + PartialEq> Documents<T> {
         let ticket = SaveTicket {
             document: id,
             revision: e.revision,
+            manager: self.manager,
             nonce,
         };
         e.pending = Some((ticket, e.value.clone()));

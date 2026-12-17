@@ -1,6 +1,6 @@
 use crate::{
     ValidatedInput, View, html,
-    properties::{PropertyGrid, PropertyRow, PropertySpec, PropertyValue},
+    properties::{OrphanedDraft, PropertyGrid, PropertyRow, PropertySpec, PropertyValue},
 };
 
 /// Paged property grid bound to the controller's assembly selection.
@@ -15,8 +15,10 @@ pub fn property_grid_with(
     editor: impl Fn(&PropertySpec, &ValidatedInput) -> Option<View> + 'static,
 ) -> View {
     let [previous, next, page, width, resize, rows, body] = std::array::from_fn(|_| grid.clone());
+    let (drafts, recovery) = (grid.clone(), grid.clone());
     html! {
         <div class="silvan-properties" style="height:100%;overflow:auto">
+            for draft in drafts.orphaned_drafts(){recover(&recovery, draft)}
             <div style="display:flex;align-items:center;gap:4px">
                 <button aria-label="Previous properties" on:click={move |_|previous.set_page(previous.page().0.saturating_sub(1))}>"‹"</button>
                 <span>{move ||{let (n,total)=page.page();format!("{n} / {total}")}}</span>
@@ -28,6 +30,22 @@ pub fn property_grid_with(
             <div data-property-grid="true" role="grid" aria-label="Properties">
                 for entry in rows.rows(){row(&body,entry,&editor)}
             </div>
+        </div>
+    }
+}
+
+fn recover(grid: &PropertyGrid, draft: OrphanedDraft) -> View {
+    let grid = grid.clone();
+    let spec = grid.spec(draft.property).expect("draft property");
+    let label = format!("{} draft for parts {:?}", spec.label, draft.parts);
+    let text = draft.text.clone();
+    html! {
+        <div class="property-recovery">
+            <p>{format!("{} has a removed part. Copy the draft before discarding it.", spec.label)}</p>
+            <input data-orphaned-draft={draft.property} readonly="true" style="width:100%"
+                aria-label={label} value={text}/>
+            <button data-discard-draft={draft.property}
+                on:click={move |_|{grid.discard_orphaned_draft(&draft);}}>"Discard draft"</button>
         </div>
     }
 }

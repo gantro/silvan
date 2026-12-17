@@ -11,6 +11,28 @@ use std::{path::PathBuf, sync::atomic::Ordering};
 const A: DocumentId = DocumentId(1);
 const PLAN: ViewId = ViewId(1);
 
+pub(super) fn edit_before_rejection(
+    g: &PropertyGrid,
+    v: &mut InputView<'_>,
+    value: f64,
+) -> silvan::Result<()> {
+    assert!(g.apply(WIDTH, value)?);
+    v.refresh()?;
+    v.focus_node(width(v))?;
+    replace(v, "17 mm")?;
+    check_after_rejection(g, v, value);
+    Ok(())
+}
+
+pub(super) fn check_after_rejection(g: &PropertyGrid, v: &InputView<'_>, value: f64) {
+    assert_eq!(g.selected(), [1000]);
+    assert_eq!(g.value(1000, WIDTH), Some(value));
+    assert_eq!(g.history_depth(), (1, 0));
+    assert_eq!(g.revision(), 1);
+    assert!(g.has_drafts());
+    assert_eq!(v.editor(width(v)).unwrap().value(), "17 mm");
+}
+
 fn position(v: &InputView<'_>, id: NodeId, x: f64, y: f64) -> [f32; 2] {
     let p = v.layout.canvas_to_window(id).unwrap() * Point::new(x, y);
     [p.x as f32, p.y as f32]
@@ -402,7 +424,7 @@ impl Scenario {
                 let id =
                     registry.register(TextureAlpha::Straight, |_, _| Err("bad producer".into()));
                 self.rejected = Some(id);
-                s.image.set(id);
+                s.image.set(Some(id));
                 self.stage = Stage::Reject;
                 return Ok(WindowAction::Refresh);
             }
@@ -410,8 +432,8 @@ impl Scenario {
                 assert!(self.stage == Stage::Reject);
                 assert_eq!(self.rejected.take(), Some(e.id));
                 assert_eq!(e.status, TextureStatus::Rejected("bad producer".into()));
-                assert!(registry.unregister(e.id));
-                s.image.set(s.boxes.surface.id());
+                repair_view(s, registry, e.id);
+                assert_eq!(s.image.get(), Some(s.boxes.surface.id()));
                 self.draft(s, v);
                 self.stage = Stage::Repair;
                 return Ok(WindowAction::Refresh);

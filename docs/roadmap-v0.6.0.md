@@ -1,6 +1,6 @@
 # Silvan 0.6.0 development plan
 
-**M9 implemented, qualification open · M8 complete · 16 December 2026 · Baseline 0.5.0 at `9c0c4f1` · [Integrated workbench](#m9-integrated-workbench)**
+**M9 qualification open · M8 complete · 17 December 2026 · Baseline 0.5.0 at `9c0c4f1` · [Integrated workbench](#m9-integrated-workbench)**
 
 A designer should be able to pan a drawing beside a large assembly tree, edit several parts in one operation, detach a second view, and recover from a failed save without losing work. The primary deliverable is a runnable **CAD workbench** built through Silvan’s public Rust API. Every milestone adds a testable part of that workflow.
 
@@ -48,7 +48,7 @@ Estimates are **engineering weeks of effort**, including tests and documentation
 | [M6](#m6-docking-and-documents) | M1, M4, M5 | 7–11 | **Complete.** Keyboard docking, transactional detachment, document histories and versioned layouts |
 | [M7](#m7-property-inspector) | M2, M5 | 4–6 | **Complete.** Mixed-value editing with validation, units and single-step undo |
 | [M8](#m8-input-and-accessibility) | M2, M3, M5 | 3–5 | **Complete.** Accessible navigation and device replay passed. Pen, touch and trackpad remain experimental |
-| [M9](#m9-integrated-workbench) | M1–M8 | 4–6 | **Qualification open.** Performance follow-up, two displays and independent build complete. Full candidate replay, eight-hour run and remaining physical backends pending |
+| [M9](#m9-integrated-workbench) | M1–M8 | 4–6 | **Qualification open.** [Save, draft and viewport fixes](#m9-windows-review-actions) verified. Eight-hour B8, final candidate and remaining physical backends pending |
 | [M10](#m10-release-qualification) | M9 | 2–3 | Verified source kit, platform matrix and signed-off decision record |
 
 Use the two-document workspace, inspector, explorer and canvas for M8 input and accessibility checks. Arrange access to the outstanding [test equipment](#desktop-baseline-and-m10-equipment) for M10. M9 integrates the completed tools.
@@ -446,21 +446,44 @@ The changes cover the event vocabulary in `silvan-schema`, routing and cancellat
 - [x] Run the automated [acceptance scenario](#workbench-acceptance-scenario) and B1–B9 as one candidate suite. Include the actual tree, property grid, command state, menus, docked and floating panels, depth-tested scene, text overlays and accessibility updates. Measure the work of the sample GPU producer separately from Silvan composition.
 - [x] Complete the [physical monitor walkthrough](workbench.md#monitor-walkthrough) on two displays at 150% and 100%. Verify sizes, input mapping and idle recovery after returning to the original display.
 - [x] Investigate and resolve the [performance findings](../benchmarks/cad-v0.6.0.md#m9-performance-follow-up) against unchanged limits. Repeat B1–B6, input, workbench, lifecycle and release controls on source `94a31c35c296+65b21272dac4eea9`.
-- [ ] Repeat the full scenario on the frozen release candidate. The optimized build has one B7 series. The five-series run used the earlier implementation.
+- [x] Run two full B7 series, native resize and the 1,000-cycle functional test on one Windows review build. Preserve both series and [verify the reports against the raw traces](../tests/test_workbench.py).
+- [ ] Repeat the full scenario on the frozen release candidate. Recheck the 1080p pan intervals and long-session memory trend at sign-off.
 - [x] Trace input receipt, dispatch, signal flush, projection, layout, paint, encoding, submission, GPU timestamps and presentation intervals. Diagnose missed frames using the recorded counters. Recheck correctness after each optimization.
 - [x] Run the failure script with a delayed worker, invalid geometry, repeated loads, device recreation, failed producer, invalid workspace and disk-write failure. Preserve recovery snapshots after a simulated fatal exit and verify restoration in a new process.
 - [x] Complete the 1,000-cycle functional stress test on Windows DX12 and check all 20 quiescent checkpoints.
-- [ ] Complete the eight-hour B8 run and the 100-cycle physical backend matrix.
+- [ ] Complete the 100-cycle functional sequence on each remaining physical backend.
 - [x] Verify the [guide](workbench.md#extension-exercise) automatically in an extracted source kit. Add a property and a command and render a custom viewport in a facade-only consumer.
 - [x] Have an independent reviewer build the example from the guide, add a property and a command, and connect a custom viewport without private imports. The independent subagent recommended closure after all seven consumer tests passed.
 
-**Accept when** the baseline and candidate reports include raw evidence for every required workload. A fresh replay reaches the expected model hash, focus, history and live-resource counts after every failure path. The benchmark record identifies exactly which hardware and device capabilities were exercised.
+#### M9 Windows review actions
+
+The review of `d277290` reproduced the save and draft failures in a separate client. Source review identified the interactive viewport failure path. The short endurance run showed memory growth whose long-term behavior is unknown.
+
+- [x] **Critical — Reject save replies from other document managers.** [Save tickets](../crates/silvan-core/src/dock/documents.rs) now carry the issuing manager's identity. The [replacement test](../crates/silvan-core/src/dock/tests.rs) reused document ID, view ID and revision. Both old outcomes returned `Stale`. The replacement remained open, dirty and pending. Its own failure kept the document open and only its successful retry closed the view.
+- [x] **High — Recover unfinished edits when parts disappear.** The [grid](../crates/silvan/src/property_grid.rs) shows copyable text and an explicit discard action. The [two-part regression](../tests/input/properties.rs) removed a part during validation, rejected the late reply, restored the draft when the part returned and preserved an unrelated edit. The [close check](../examples/cad_workbench/main.rs) focused the recovered text, reached Discard by keyboard and cleared the last draft without changing the surviving part. Closing and unit changes were unblocked.
+- [x] **High — Keep both documents open after a viewport rejection.** The [interactive handler](../examples/cad_workbench/studio/mod.rs) and [scripted run](../examples/cad_workbench/studio/scenario.rs) share recovery. The new `--recovery-smoke` injected a bad producer, waited for a freshly painted depth view, checked both selections, edits, drafts and history, and sent new input to the peer. Windows DX12 and Linux Xvfb Vulkan passed. A rejected primary producer falls back to a plain background until the user requests device recreation.
+- [ ] **High — Establish long-session memory stability.** Run the dedicated eight-hour [B8 session](../benchmarks/cad-v0.6.0.md#b8-endurance-and-failures) on Windows DX12 with accessibility enabled. Investigate the [1,711,176-byte heap increase](../benchmarks/cad-v0.6.0.md#failure-and-endurance-evidence) between cycles 100 and 1,000. Compare checkpoints at the same point in device recovery, trace Windows accessibility allocations and account for working-set growth. Demonstrate that retention levels off within the existing B8 limits, or fix continued growth and repeat the run. Preserve raw checkpoints and allocation evidence.
+
+**Accept when** all four review actions pass and the baseline and candidate reports include raw evidence for every required workload. A fresh replay reaches the expected model hash, focus, history and live-resource counts after every failure path. The benchmark record identifies exactly which hardware and device capabilities were exercised.
 
 #### M9 evidence
 
+**Windows review.** Source `d27729024913+80c3f8e6c0283cf5` passed 328 workspace tests and seven CAD workbench tests. The isolated input, virtual table and Gantt run passed 149 tests. Formatting, strict Clippy, Rustdoc, headless and minimal builds, asset verification, source-kit packaging and all ten archive hashes passed. All 104 Python checks passed, including the audit of both B7 series. See the [review replay](../benchmarks/cad-v0.6.0.md#m9-windows-review-replay) for the native measurements.
+
+**Review benchmarks, 16–17 December.** Both B7 series used the same executable and unchanged thresholds. The [first series](../benchmarks/results/v0.6.0/m9/windows-dx12/review/frames.json) passed 39/40 traces. One 1080p pan exceeded 25 ms on 41 of 3,599 intervals (1.14%, limit 1%). The [repeat](../benchmarks/results/v0.6.0/m9/windows-dx12/review/repeat/frames.json) passed 40/40 with no late intervals and a worst input-to-submit p95 of 4.067 ms. Both delivered every final revision and submitted no frames after settling.
+
+The [1,000-cycle replay](../benchmarks/results/v0.6.0/m9/windows-dx12/review/lifecycle.json) passed all 20 functional checkpoints and short-run memory limits. Heap grew by 1,705,264 bytes from cycle 100 to 1,000 at comparable recovery phases. Long-session stability remains open. B1–B6, input and B9 passed for the workbench. The separate [fully mounted tree](../benchmarks/results/v0.6.0/m9/windows-dx12/review/cad.json) still missed both 10k limits. Virtual selection and expansion at 10k took 0.2371 and 1.3639 ms.
+
+**GitHub Actions.** The [Workspace run on d277290](https://github.com/gantro/silvan/actions/runs/49970744795) failed three desktop jobs. Dependency and package jobs passed. The following results are local reproductions. A new hosted run is pending.
+
+| Job | Diagnosis and local verification |
+| --- | --- |
+| [Windows DX12](https://github.com/gantro/silvan/actions/runs/49970744795/job/154028119244) | Reproduced the timeout. Windows exposes the owned inspector under its owner. The [UI Automation test](../tests/workspace_uia.ps1) now looks there and excludes child windows when checking the original editor's retirement. Float, edit, redock, restore, native close and save passed. Command, property and device UI Automation also passed. |
+| [Linux Vulkan job](https://github.com/gantro/silvan/actions/runs/49970744795/job/154028119571) and [macOS Metal](https://github.com/gantro/silvan/actions/runs/49970744795/job/154028119913) | Both failed the same submenu assertion. The [smoke test](../examples/commands/main.rs) now gives the opener focus at the first presentation, after startup focus changes. With the same cross-built library on Ubuntu under WSL and Xvfb, the old example failed at line 176 on software GL and Vulkan. The new one passed both, including focus restoration. The workspace and compact CAD smoke checks passed on both backends. The macOS target compiled, but Metal execution remains unverified. |
+
 Run the [interactive workbench](workbench.md) or replay both native close orders with `cargo run --locked --release -p silvan --example cad_workbench --features devtools,headless -- --scenario target/session-1`. Supply a new session directory. See the [measurement record](../benchmarks/cad-v0.6.0.md#m9-verification) for workload limits and scope.
 
-| Check | Observed result on Windows DX12 |
+| Check | Earlier Windows DX12 evidence |
 | --- | --- |
 | [Two native documents](../benchmarks/results/v0.6.0/m9/windows-dx12/scenario.txt) | Pointer and keyboard activation, thin edge hover, crossing selection, filtered keys 1000, 1002, 1004 and AccessKit selection passed. Width rejection left all values unchanged. Commit, undo, redo and drag cancellation ended at 14.7 mm and revision 3. |
 | Inspector and renderer | Float, split, restore with a missing monitor and redock retained the 17 mm draft. A rejected producer and controlled recreation preserved the field, history and selection. Monitor geometry here is simulated. |
@@ -480,9 +503,9 @@ Run the [interactive workbench](workbench.md) or replay both native close orders
 | Build and packaging | The optimized build passed 326 workspace tests and five workbench unit tests. Both manual grid profiles passed in the original run. Formatting, strict Clippy, Rustdoc, isolated features, raw report checks, source kit and ten archive hashes passed. Linux x86-64, macOS ARM64 and Windows x86 checks were compile-only. |
 | API inventory | No previously available facade path disappeared across 21 profiles. DeviceSnapshot and SurfaceProfile are new. The all-features configuration now enables WGPU devtools. The other 20 resolved profiles match M8. |
 
-**Monitor follow-up.** Moving the workspace from the 3840 × 2160 primary at 150% to a 1680 × 1050 display at 100% exposed a placement error. The new [monitor test](../examples/README.md#docking-workspace) verified both inspectors at their panel positions and against the right and bottom edges. Windows ownership and stacking passed, followed by 100 detachments with no orphans. A separate regression follows a painted plate through drags at three compact workbench widths and checks middle-button panning at two integrated plan sizes. The 40-trace series predates these fixes. The optimized eight-trace replay includes them.
+**Monitor follow-up.** Moving the workspace from the 3840 × 2160 primary at 150% to a 1680 × 1050 display at 100% exposed a placement error. The new [monitor test](../examples/README.md#docking-workspace) verified both inspectors at their panel positions and against the right and bottom edges. Windows ownership and stacking passed, followed by 100 detachments with no orphans. A separate regression follows a painted plate through drags at three compact workbench widths and checks middle-button panning at two integrated plan sizes. The original 40-trace series predates these fixes. The optimized eight-trace replay and both full Windows review series include them.
 
-**Decision.** The Windows DX12 performance follow-up, two-display walkthrough and independent example build are complete. Qualification still requires the full frozen-candidate replay, dedicated eight-hour B8 session and 100-cycle physical backend matrix. The short runs meet the functional and memory limits. They do not establish long-term memory stability.
+**Decision.** Three of four [Windows review actions](#m9-windows-review-actions) passed. The Windows DX12 performance follow-up, two-display walkthrough and independent example build are complete. Qualification still requires the eight-hour B8 memory check, the full frozen-candidate replay and the remaining 100-cycle physical backend checks.
 
 ## M10. Release qualification
 
@@ -499,6 +522,7 @@ Run the [interactive workbench](workbench.md) or replay both native close orders
 - [ ] Compare the 21 existing public feature profiles and any new ones against 0.5.0. Compile facade-only consumers on Rust 1.95 and stable, including dependency-only feature activation. Document deliberate breaks with before/after callers, supported fallbacks and a tested migration. Preserve the counter, Gantt, editor, dashboard, viewport and headless export.
 - [ ] Run the [workspace CI matrix](../.github/workflows/ci.yml), the focused checks below and B9. Verify aligned crate versions, dependency direction, the lockfile, asset notices, licenses, downstream consumers and rustdoc. Keep benchmark-only dependencies outside the runtime.
 - [ ] Update the source-kit allowlist, public guides, example list, archive tests and candidate verifier for the new example. From a clean candidate, verify checksums and run the packaged workbench, counter, Gantt and headless export. Leave planning documents out of the source kit.
+- [ ] Verify the [M9 Windows review actions](#m9-windows-review-actions) on the frozen candidate before sign-off. Link the save, draft and interactive viewport regression results and the eight-hour memory report in the release decision record.
 - [ ] Publish a decision record for each A− row with revision, machine, command, evidence path, outcome and open defects. If a fix changes the candidate, rerun affected checks and the integrated release suite against the final revision. Keep tagging and registry publication separate.
 
 **Accept when** every required row is green on the candidate, with a dated record of unsupported optional devices. Hardware that was unavailable stays marked unverified. Release notes may only claim demonstrated capabilities.

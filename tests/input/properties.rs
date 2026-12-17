@@ -283,6 +283,71 @@ fn mount(g: &PropertyGrid) -> InputView<'static> {
     v
 }
 #[test]
+fn removed_parts_keep_a_copyable_draft_until_explicit_discard() {
+    let (e, g, _) = fixture();
+    e.select(1, Modifiers::default());
+    e.select(
+        4,
+        Modifiers {
+            shortcut: true,
+            ..Default::default()
+        },
+    );
+    let mut v = mount(&g);
+    let n = node(&v, "data-property-input", "1");
+    v.focus_node(n).unwrap();
+    replace(&mut v, "1/2 in + 2 mm");
+    let request = g.request_validation(1).unwrap();
+    e.set_filter("Plate 1");
+    assert!(g.orphaned_drafts().is_empty());
+    e.set_filter("");
+    e.replace(vec![TreeItem::new(1, "Plate 1")]).unwrap();
+    v.refresh().unwrap();
+    assert_eq!(g.selected(), vec![1]);
+    assert_eq!(
+        g.finish_validation(request, Ok(())),
+        ValidationOutcome::Stale
+    );
+    assert_eq!(g.value(1, 1), Some(2.));
+    assert!(!g.field(1).unwrap().is_dirty());
+    let orphan = g.orphaned_drafts().pop().unwrap();
+    assert_eq!(orphan.parts, [1, 4]);
+    assert_eq!(orphan.text, "1/2 in + 2 mm");
+    e.replace(vec![
+        TreeItem::new(1, "Plate 1"),
+        TreeItem::new(4, "Plate 4"),
+    ])
+    .unwrap();
+    assert!(!g.discard_orphaned_draft(&orphan));
+    assert!(g.orphaned_drafts().is_empty());
+    assert_eq!(g.reveal_draft(), Some(1));
+    assert_eq!(g.field(1).unwrap().draft(), orphan.text);
+    e.replace(vec![TreeItem::new(1, "Plate 1")]).unwrap();
+    v.refresh().unwrap();
+    let recovered = node(&v, "data-orphaned-draft", "1");
+    assert_eq!(v.editor(recovered).unwrap().value(), orphan.text);
+    assert!(g.reformat(1, "cm", Unit::Cm.format(false, 2)).is_err());
+    let other = node(&v, "data-property-input", "2");
+    v.focus_node(other).unwrap();
+    replace(&mut v, "9 mm");
+    assert_eq!(g.reveal_draft(), Some(2));
+    let discard = node(&v, "data-discard-draft", "1");
+    v.focus_node(discard).unwrap();
+    key(&mut v, "Enter");
+    assert!(!g.discard_orphaned_draft(&orphan));
+    assert!(g.orphaned_drafts().is_empty());
+    assert!(v.document.node(recovered).is_none());
+    assert!(g.has_drafts());
+    assert_eq!(g.field(2).unwrap().draft(), "9 mm");
+    v.focus_node(other).unwrap();
+    key(&mut v, "Escape");
+    assert!(!g.has_drafts());
+    g.reformat(1, "cm", Unit::Cm.format(false, 2)).unwrap();
+    assert_eq!(g.history_depth(), (0, 0));
+    assert_eq!(g.revision(), 0);
+}
+
+#[test]
 fn grid_preserves_drafts_by_selection_and_property_across_recycling() {
     let (e, g, _) = fixture();
     let mut v = mount(&g);

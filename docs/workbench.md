@@ -8,6 +8,8 @@ cargo run --locked --release -p silvan --example cad_workbench --features devtoo
 
 Assembly A opens a 10,000-part model or loads the file named on the command line. Assembly B is a separate scratch document. Its edits are in memory only. Save A from the toolbar. Only committed values are written. The file stores a versioned generator, revision and sorted property overrides. Camera, selection and draft text belong to the editor. Restoring a file starts a new undo history. Keep a separate copy before experimenting with the sample.
 
+If a replacement viewport fails, the workbench restores the depth view. If the depth producer itself fails, the document stays editable with a plain background. Use **Recreate device** to retry. Run `cargo run --locked --release -p silvan --example cad_workbench --features devtools,headless -- --recovery-smoke` to reject a producer with uncommitted text and unsaved edits in both windows. The check waits for a repaired presentation and sends new keyboard input to Assembly B.
+
 ## Walkthrough
 
 In the integrated plan, hold the middle mouse button and drag to pan. The primary button selects parts or draws a marquee. In the compact workbench, use the primary button to pan. Press Escape during a drag to restore the previous view.

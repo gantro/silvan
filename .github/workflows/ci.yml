@@ -114,6 +114,7 @@ jobs:
           cargo run --locked -p silvan --example cad_workbench -- --smoke
           cargo run --locked -p silvan --example cad_workbench -- --input-smoke
           cargo run --locked -p silvan --example cad_workbench --features devtools,headless -- --scenario target/cad-session
+          cargo run --locked -p silvan --example cad_workbench --features devtools,headless -- --recovery-smoke
           SILVAN_GANTT_SMOKE=1 cargo run --locked -p silvan --example gantt
           cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
           cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke preview-first
@@ -163,6 +164,7 @@ jobs:
           xvfb-run -a cargo run --locked -p silvan --example workspace -- --smoke
           xvfb-run -a cargo run --locked -p silvan --example cad_workbench -- --smoke
           xvfb-run -a cargo run --locked -p silvan --example cad_workbench --features devtools,headless -- --scenario target/cad-session
+          xvfb-run -a cargo run --locked -p silvan --example cad_workbench --features devtools,headless -- --recovery-smoke
           SILVAN_GANTT_SMOKE=1 xvfb-run -a cargo run --locked -p silvan --example gantt
           xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
           xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke preview-first
