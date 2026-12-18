@@ -220,6 +220,107 @@ class WorkbenchChecks(unittest.TestCase):
         self.assertCountEqual([f.split()[0] for f in report("cad")["failures"]],
                               ["select.10000", "toggle.10000"])
 
+    def test_frozen_windows_candidate(self):
+        folder = RESULTS/"candidate"
+        bench.audit(folder)
+
+        def report(name):
+            return json.loads((folder/(name+".json")).read_text(encoding="utf-8"))
+
+        frames = report("frames")
+        lifecycle = report("lifecycle")
+        previous = json.loads((RESULTS/"b8-repaint/lifecycle.json").read_text())
+        self.assertEqual(frames["revision"], "b0f535c0a811+b7b92fa91e10a35c")
+        for name in ("resize", "lifecycle", "update", "assembly", "geometry", "live_views",
+                     "commands", "docking", "properties", "devices", "run", "build", "legacy",
+                     "cad", "release/current-1"):
+            self.assertEqual(report(name)["revision"], frames["revision"], name)
+        for run in (frames, report("resize"), lifecycle):
+            self.assertEqual(run["executable_sha256"], previous["executable_sha256"])
+            self.assertEqual(run["fixture_sha256"], previous["fixture_sha256"])
+            self.assertTrue(run["reference"])
+        self.assertTrue(frames["summary"]["full_sampling"])
+        self.assertEqual(len(frames["trials"]), 40)
+        self.assertFalse(any(t["failures"] for t in frames["trials"]))
+        pans = [t for t in frames["trials"] if t["kind"] == "pan" and t["scale"] == 1]
+        self.assertEqual([(len(t["late_indices"]), t["delivered"]-1) for t in pans],
+                         [(4, 3594)] + [(0, 3600)]*4)
+        self.assertEqual(len(report("resize")["samples"]), 4)
+        self.assertTrue(lifecycle["launch_ok"])
+        self.assertFalse(lifecycle["scenario"]["failures"])
+        self.assertEqual(lifecycle["crop_sha256"], previous["crop_sha256"])
+        session = lifecycle["endurance"]
+        self.assertFalse(session["failures"])
+        self.assertFalse(session["full_duration"])
+        self.assertEqual(session["cycles"], 1000)
+        self.assertEqual(session["counts"], previous["endurance"]["counts"])
+        self.assertEqual(session["redraw"], previous["endurance"]["redraw"])
+        self.assertEqual(session["windows"]["working_set"]["median_change"], 6_197_248)
+        rows = (folder/"endurance.txt").read_text().splitlines()
+        heap = {int(r[1]): int(r[3]) for r in csv.reader(rows, delimiter="\t") if r[0] == "checkpoint"}
+        self.assertEqual(heap[1000]-heap[100], -40)
+        self.assertEqual(heap[950]-heap[50], -3216)
+        self.assertFalse(report("run")["failures"])
+        self.assertEqual(report("controls")["nonzero"], ["cad"])
+        self.assertCountEqual([f.split()[0] for f in report("cad")["failures"]],
+                              ["select.10000", "toggle.10000"])
+
+    def test_frozen_candidate_release_controls(self):
+        folder = RESULTS/"candidate/release"
+        comparison = repeat_release.comparison(folder)
+        self.assertEqual(comparison, json.loads((folder/"comparison.json").read_text()))
+        self.assertFalse(comparison["budget_failures"])
+        probes = repeat_release.probe_summary(folder)
+        self.assertEqual(probes, json.loads((folder/"probe-summary.json").read_text()))
+        reverse = repeat_release.probe_summary(folder, reverse=True)
+        self.assertEqual(probes.keys(), reverse.keys())
+        changes = comparison["above_five_percent"].keys()
+        repeated = {k for k in changes & probes.keys()
+                    if probes[k]["above_five_percent"] and reverse[k]["above_five_percent"]}
+        self.assertEqual(repeated, {"p1_list.submit_p95_ms", "p2_cards.wait_p95_ms",
+                                    "canvas.instance_upload_p95_ms", "canvas.map_request_p95_ms",
+                                    "canvas.pixel_copy_p95_ms"})
+        companions = json.loads((folder/"companions.json").read_text())
+        rows = companions["runs"]
+        self.assertEqual(len(rows), 10)
+        for i, row in enumerate(rows):
+            tag = ("current", "base", "base", "current")[i % 4]
+            self.assertEqual(row["version"], tag)
+            self.assertEqual(row["revision"], json.loads((folder/f"{tag}-1.json").read_text())["revision"])
+            self.assertFalse(row["failures"])
+            self.assertEqual(len(row["editor_edits"]), 12)
+            self.assertEqual(row["metrics"]["dashboard.warm_frames"], 64)
+            self.assertFalse(changes - probes.keys() - repeat_release.metrics(row).keys())
+        notes = json.loads((folder/"notes.json").read_text())
+        self.assertEqual(len(notes["runs"]), 20)
+        for i, row in enumerate(notes["runs"]):
+            tag = ("base", "current", "current", "base")[i % 4]
+            self.assertEqual(row["version"], tag)
+            self.assertEqual(notes["sha256"][tag], companions["sha256"][tag]["editor_long_notes.exe"])
+            self.assertFalse(row["failures"])
+            trials = row["long_notes"]["trials"]["caret"]
+            self.assertEqual(len(trials), 3)
+            self.assertEqual(median(t["100.p95_us"] for t in trials),
+                             row["long_notes"]["median_p95_us"]["caret"]["100"])
+
+    def test_candidate_readback_profile(self):
+        folder = RESULTS/"candidate/release"
+        profile = json.loads((folder/"readback.json").read_text())
+        self.assertEqual(len(profile["runs"]), 10)
+        self.assertEqual(profile["warmup"], 32)
+        self.assertEqual(len(set(profile["sha256"].values())), 2)
+        for i, run in enumerate(profile["runs"]):
+            tag = ("current", "base", "base", "current")[i % 4]
+            control = json.loads((folder/f"{tag}-1.json").read_text())
+            self.assertEqual(run["version"], tag)
+            self.assertEqual(profile["revisions"][tag], control["revision"])
+            self.assertEqual(profile["machine"], control["machine"])
+            for case in ("list", "p1_list", "p2_cards", "canvas"):
+                self.assertEqual(len(run[case]), 32+256)
+                for row in run[case]:
+                    self.assertEqual(len(row), len(profile["columns"]))
+                    self.assertTrue(all(type(v) is int and v >= 0 for v in row))
+
     def test_b8_retirement_replay(self):
         folder = RESULTS/"b8-retirement"
         bench.audit(folder)
@@ -265,6 +366,24 @@ class WorkbenchChecks(unittest.TestCase):
                          ["recovery-wait", "present", "idle-begin", "idle-end"])
         self.assertEqual(frame[7], "device-recovery")
         self.assertEqual([int(r[4]) for r in (wait, frame, begin, end)], [22, 23, 23, 23])
+
+    def test_b8_repaint_replay(self):
+        folder = RESULTS/"b8-repaint"
+        bench.audit(folder)
+        report = json.loads((folder/"lifecycle.json").read_text())
+        previous = json.loads((RESULTS/"b8-retirement/lifecycle.json").read_text())
+        self.assertTrue(report["launch_ok"])
+        self.assertEqual(report["crop_sha256"], previous["crop_sha256"])
+        session = report["endurance"]
+        self.assertEqual(session["counts"], previous["endurance"]["counts"])
+        self.assertEqual(session["cycles"], 1000)
+        self.assertEqual(session["device_recoveries"], 51)
+        self.assertEqual(session["redraw"]["idle_intervals"], session["cycles"])
+        self.assertFalse(session["failures"])
+        self.assertFalse(session["full_duration"])
+        for key in ("mutex", "section", "mapped"):
+            counters = session["windows"][key]
+            self.assertEqual(counters["low"], counters["high"], key)
 
     def test_pending_focus_paint_must_complete_before_idle(self):
         # The host lost focus while opening the documents. On a busy runner

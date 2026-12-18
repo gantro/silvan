@@ -1,0 +1,350 @@
+{
+  "revision": "9c0c4f160df67fb92289290dda8fa98b9893e5f7",
+  "target": "x86_64-pc-windows-msvc",
+  "fixtures": {
+    "tools/cad/probe.rs": "5cb89020ffa38e4b004674adf10e88fb2e4d9c7dc264ee49b3d34b568ef05d01",
+    "tools/cad/contracts.rs": "9ab81b29abf97e740a2dd3ade42a5abb72019e7d933106bf2d90e604950f21a9",
+    "benchmarks/cad-budgets-v0.6.0.json": "a9b2b4f2a3ef9fbda1e09f47925a132127bcb7c269659db959b6c6f8da1586a4",
+    "assets/fonts/InterVariable.ttf": "4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf",
+    "assets/fonts/Inter-LICENSE": "40dfe0003dcd0bbde5a51ef5df205076e0e2921bd3ba190dae4ef783d74f919b"
+  },
+  "workbench": {
+    "workbench.json": "841ff23ab19f09ba3c53a34707856c2c735a4eb4737b7e15765ab07d8fbddb03",
+    "boxes.wgsl": "6e07dac50a5b69e09c75f4a1a8c7570d52c14d22460212df23dc8c341443718a"
+  },
+  "source": {
+    "Cargo.lock": "a4eea8f053baf4afd15f3692fe873c68c79fcb36d724f4abeecbbb8ef0fd5df5",
+    "Cargo.toml": "f0902fd906ded369a1903165562bb6b368a1f567bce07aa3a6b600157e3fa349",
+    "benchmarks/budgets.json": "3aca8937849d9e4ab5c71a7f2ad3e08a5c202024bd143328a175619b14f5b987",
+    "crates/silvan-compiler/Cargo.toml": "bca5a15047ae180d51368705aac988df0135822b05eb8161690ca7121e1f62f2",
+    "crates/silvan-core/Cargo.toml": "8deecd11e3c679e32a968b8aec72ec969bff8a0cd333083e987c174457f1cdd2",
+    "crates/silvan-macros/Cargo.toml": "873b9c7ddc3f7d2714f1e8efc9d6bc9ea3df9326165cf0bac6db07d669a1966a",
+    "crates/silvan-schema/Cargo.toml": "46607ac3201a9bc8c6826af6e66d0ab17a0ef9eb960ff6a7e09b828372a17188",
+    "crates/silvan-text/Cargo.toml": "1fe6a0e1327791a5bb9b46d37212905e6dc34f6632a40751952a32853c3cbbb8",
+    "crates/silvan-vector/Cargo.toml": "2edf754b14b76166bb2c960b33e59582d3092e74e7f4f5ad4863c6e0028beae9",
+    "crates/silvan-wgpu/Cargo.toml": "2c79f41eb7906fa04a1681e6120a6737074e62c632bc3d590e6de4be9d3ac2ac",
+    "crates/silvan-winit/Cargo.toml": "4d7ec414364932f3170c46d12223293d309d2dfc6d35208d8fe9405b062ac783",
+    "crates/silvan/Cargo.toml": "d13ca213c6fa877e0e5907afb4d6f64a4b03889064d0bc0106186f21112ce09b",
+    "examples/README.md": "900a022e88d3a95063f6d34715926d1fa967aab5a11c58d676115f3076bf2e53",
+    "examples/assembly/main.rs": "4dcf923407e971c15ce37c8f7adea41025ab57cfa8842eec1527c721d5337633",
+    "examples/cad_workbench/bench.rs": "2ce7f06f76ffc71a3de4fa3c14fa05ca5ddb6e4f066d1609e91cd2474670db89",
+    "examples/cad_workbench/controller.rs": "57f6c7920827c22b69b7b6bcc8ba91b64f2c7947e9c6233b9b890de2b6a440a5",
+    "examples/cad_workbench/input_replay.rs": "e75ce70678b3225fca59b646775ca2e8cb061919469b785742efb8801ac6f898",
+    "examples/cad_workbench/main.rs": "c03967aeb841471876c75dc00fb66be71fc48e433770c4ba2b150773c55f973c",
+    "examples/cad_workbench/navigation.rs": "b607bfd369e0212ef7e4986f7a5f0e7f186c36f73d35ba468b4dab7587ac046c",
+    "examples/cad_workbench/studio/boxes.rs": "c124a26ab91a449a4c55ad767c6df7aef9df9871cefade51bb29a9a8f8855209",
+    "examples/cad_workbench/studio/boxes.wgsl": "6e07dac50a5b69e09c75f4a1a8c7570d52c14d22460212df23dc8c341443718a",
+    "examples/cad_workbench/studio/endurance.rs": "3935579d8cf9384bf346c4ad9d543626ba11b1c51867f06aeb4c86ae10634096",
+    "examples/cad_workbench/studio/frames.rs": "eb908735874011a215aaa2a6170c0382f2f9da4c068142082e17c8eb4ad8541b",
+    "examples/cad_workbench/studio/mod.rs": "f21fdc21681534fb75bade0af9733c8187894d2c7de7a4e15723de45c95c98ad",
+    "examples/cad_workbench/studio/panels.rs": "821767a1bccaa95f718957e9754e4f15a58286622a0f757cede9b2846903d51e",
+    "examples/cad_workbench/studio/resize.rs": "7793a0ae0760b3dc352c2e22b7d78e7796b520a457d7777ab09b04af3e10aa2a",
+    "examples/cad_workbench/studio/scenario.rs": "f57f2a087c0581eff0d2ef0e5151bdfbe5ac91b1cd68515a8c67c04fca82afa4",
+    "examples/cad_workbench/studio/snapshot.rs": "a4fcd92035ed842304364b4e4c1674a224d243bb5e8ff9df3be7e3bdf8accf27",
+    "examples/cad_workbench/studio/ui.rs": "f6989fe5d1f95b49c3e7dac4564d2386dbf92228772cf43fe96bc74a7880d2f0",
+    "examples/cad_workbench/units.rs": "28a28a8b1b8cc47c7119a735f5424dfe54c9fca74188272e5d97629e3f06d84d",
+    "examples/canvas_gallery/contours.wgsl": "02f66c3347c5fdb197ff5ad3cda46bcaea9f93c8de6cc55edf107e13d8deebe6",
+    "examples/canvas_gallery/gallery.css": "3e38fa59174fe2632b395cc2eab4596a5ad239599a3aed078df76dd6e87532ec",
+    "examples/canvas_gallery/main.rs": "0feb91484bb07dde9688adef65d71047a39e67871dc53af241a7d8d243207ca3",
+    "examples/canvas_gallery/studies.rs": "3c9c83d5537dbff766ca65197af28b5c6d8313f1956d25567e903984dc3f3a2f",
+    "examples/canvas_gallery/texture.rs": "b0cb2f121581644cdc7e21f5b73c9b101659164898d163c4cd26f154be79ff27",
+    "examples/commands/bench.rs": "d002edb3703ca4ddbe1c93f74d4e75202c2ec59601e4bfda6973d6e90c65a0f0",
+    "examples/commands/main.rs": "f9fcf0bdc828edd6e721c556548effa4ecf9b5521beae4a1e6998c7111b7a40a",
+    "examples/counter/component.rs": "198a55431f7be5b922e4026786a950216e31d9269d4f6a08099d4f3b79af88aa",
+    "examples/counter/counter.css": "d703ae8bb7e88471b2670d53ff8f59b15efafcbb879a3692921aeeabcfa10eeb",
+    "examples/counter/counter.html": "bafcb11cf8cf33bd49c365f3d791a91cad7dfd8ad155529d0b59b0ae7ab66599",
+    "examples/counter/main.rs": "0374f888f3e0c9d16f850218d955d782e7d90e85b3902513bda8948a8cd1a295",
+    "examples/dashboard/bench.rs": "854b3f3bcd8e7b147c8d9254c62e3dbfd275fed271429456cdeba66535c2ef26",
+    "examples/dashboard/chart.rs": "d3e3b55d9990c4a444af22468094de90adf31fb4e90d2d6af392004c21ddd547",
+    "examples/dashboard/dashboard.css": "7ac2d21418ba0509af10d6a6fcdf146097b2d51821da9054323073e93e30d1fd",
+    "examples/dashboard/main.rs": "5df2b12b8436105b09e1490757c2dfee7026b83aab7cbfe9974780b7a75e13ab",
+    "examples/dashboard/model.rs": "9b126d0f0fa6e9b9c745f12fea67d3fc360cf1fe324311d4d981d1cbdda50ceb",
+    "examples/dashboard/surfaces.rs": "4bf73960d63c1fd61078e86a29dfd1b6fe65ad8443823e16fbc15eda5d3c1910",
+    "examples/dashboard/wind.wgsl": "fe2aa4c329fce2ba089d6982a88a5c0704ae2670b5f4239bbc83c413c0169ea6",
+    "examples/drafting/export.rs": "004d05d5517d33b3253302f3a32324beb54fe36327a9966fc5a2ccb0d29a8841",
+    "examples/drafting/main.rs": "b05c7fa753c1ac095eb6d020e6fe28cd3de925c1d0a269071723c68be22b4209",
+    "examples/drafting/scene.rs": "6451bfe2318bc264a64fcb247f81377cd10ba68a3b9f9b7212dbce900d9edbe0",
+    "examples/drafting/smoke.rs": "9fe86f4d6183079f91065c629b35fc302c436d54711e9aff69e035fc010ccd5b",
+    "examples/editor_preview/editor.html": "42efea022d7d0d1cdf0def9baf908090c9b4ca9327708fcb88486ae2f4705159",
+    "examples/editor_preview/files.rs": "3e9156c6bc61a9009e2fd2f609e5ad27a1c783d824d86da1bf5fc4967dba3cab",
+    "examples/editor_preview/main.rs": "560d6823c20f2b667b9f5d943703394c53f72702f6f49664a0ba761326dfbff8",
+    "examples/editor_preview/preview.html": "78a425e88a8cb038b4ce2ed8b7d07c03001cb4d5c4947cbd6b98ed1795fe8dd0",
+    "examples/editor_preview/runtime.rs": "cb2b14be608ef1090e5d11f20fbaebfe0cff31f658c4cdc130efe998ad6b91a0",
+    "examples/editor_preview/smoke.rs": "5f7ab6b25f924d250e4a8caab48d035ad658ff5f02b8c2e86b0b25cc75958e83",
+    "examples/editor_preview/workspace.css": "ae834a035c52c89895b6fc8c461cbe4cca996e54029f53b4a3d082f71665edb8",
+    "examples/gallery/gallery.css": "49b846ee20f573790d2eef559d64d5e021e71e898cee78b655c469570fefb3b6",
+    "examples/gallery/gallery.rs": "a2219c51ba2949525b6396cd7593823110d31f82b3f8e86acdcd0c372e4dfd87",
+    "examples/gallery/main.rs": "520fadb538e14a95cab30a9e1e1c760b7cdda3083ee326119ced92ddcc469c33",
+    "examples/gantt/bar.rs": "8dd25ce07b01026295f4609e68c6f10a6be0304ed503332566dca7e0d15e4fca",
+    "examples/gantt/main.rs": "a792c6da45a9fb20868f158d65a74fc04e8328b954f07881d1249d45479d2807",
+    "examples/gantt/planner.css": "a44d93cc3a4b55087e0d96078f21e2217d5a62ab3a751e2aa10fa126d8194c3c",
+    "examples/gantt/planner.rs": "dc781f062733a2860dffde375dbe0a40ce73bb09853c9e690068c6f71b0aa1e4",
+    "examples/gantt/schedule.rs": "ebcae27041268c2764cbf67c04b6d3e58bf403454c798bc2c2d20c2cf3b70b70",
+    "examples/gpu_foundation/offscreen.rs": "ee9dd33b741e50ba81829ef140bd09e39bc9e149366cdcce86b1e3781d1c4dda",
+    "examples/gpu_foundation/scene.rs": "fa08d872dd750634747a528ebdfd914ae135fdaf5c14a51559b52df9640b1452",
+    "examples/gpu_foundation/window.rs": "3896a366b38a2791354be526d3326ac1c047eb1141d6e75e1961e381ebdd37bc",
+    "examples/input_gallery/gallery.css": "b2b956eb751acbdf3a89795e3befbf241f85f3598c2ad10ef3b238d04f8557aa",
+    "examples/input_gallery/main.rs": "689ef1902d128182245df10a4bd69de78e0bf1795913457e3d583fd04ce95278",
+    "examples/live_views/main.rs": "d28fe8da7c0cf828dedfb5f7267951f0b0815aff10d79910e7eac59799d64cb6",
+    "examples/live_views/plates.wgsl": "4f23bd12a649605f8a552619f8c4e15e504e3ea86a983041d348950821674eb6",
+    "examples/live_views/producer.rs": "b5b66f9767436202ea74216ac49448225af0203e3771ed870b0a3404b6b7fa85",
+    "examples/live_views/replay.rs": "89c2468cb5c1ba7308417c0683283061e563624d0b8e01bef94fcf8fa8244055",
+    "examples/multilingual/component.rs": "9bbc65e574ac14f33c1b89f633aafa14f5e0ace1f6ba00d981aeb3d638855cc9",
+    "examples/multilingual/main.rs": "51ab85a9e998bdaf6e5f190d95461f13d680643a4594836d1863265927941a74",
+    "examples/multilingual/paragraph.css": "203321099c7e87783040d68931dea328c6c2e1800be522806ea63ed18b247b85",
+    "examples/multilingual/passage.rs": "18b0fb95d734410f7175383fb181e19b6e376b9179ba78faa0bfb0596d927ab3",
+    "examples/note_index/component.rs": "b554699eeb70438c87772461480487d127804a215c9b29c4ab2edebb3578e4cf",
+    "examples/note_index/main.rs": "a0226884b9ec2b8c611108869f6c5ab8e5c835fae909436255b361dbad6ed321",
+    "examples/picking/main.rs": "0f65daac5746f0c4fd6665111516551c89f0766b6087ab172adc9a0056e8543d",
+    "examples/text_comparison.rs": "beaba374c4822562071984ed637b204491fd460257946a177525601ce3c2881b",
+    "examples/vector_gallery/component.rs": "fe8aba2d9a6265c61ecdffc755f4b3202951d15772c99ab320660ec30b88db07",
+    "examples/vector_gallery/gallery.css": "2247b52a9b6cfc602a85c2055c794ba86c7fccd686fc1939dffd77338e6a142a",
+    "examples/vector_gallery/main.rs": "b33aceaaa5344a1c40c8f20e1690309a90cb59f3ad10e900e9f7e7c3272829eb",
+    "examples/vector_gallery/marker.svg": "5a4f85f6622b3e98fbce7c86ca0d8b99f1213f78b20f821c831e64264e8cdde4",
+    "examples/viewport/main.rs": "5bac109600e2b560128ed5579b2b5c405a212b92a9a932cdfb81b788ce67dadd",
+    "examples/viewport/smoke.rs": "0449a12d69e6590e10a84cda1ffe33e8b34b3263afdc799caceff29da578a661",
+    "examples/viewport/view.rs": "61626e48ca727b4ed5bbc0c8955d0df4f42e4559282d349edcab02c63c4d847d",
+    "examples/workspace/bench.rs": "900e6eef43112b1cf84c3d853c3e33558ba5edfdcb5f5150b7e46e00ee440181",
+    "examples/workspace/main.rs": "a3f6df17fa5e4f367e4b0329cf68bd196fa76688260a87ab8d6e816eb0a08f02",
+    "examples/workspace/native.rs": "a86a42f8b53bc8eef9421ff64713ae1ebb901787d6146c0a9fbfada7c32c12e5",
+    "tools/baseline/api-0.5.0.json": "10d7c27d78e8fa3b0d6cca6951f09b4d93b1c7cbf9ab76be79d1e1b95b41ca07"
+  },
+  "profiles": {
+    "minimal": {
+      "sha256": "02187dc383509d94377d3d49e090c45a009d8dfbbff1fbceadd021054f527e8d",
+      "silvan": [
+        "silvan v0.5.0\t",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t"
+      ]
+    },
+    "macros": {
+      "sha256": "8107eea9e6bdbbddaabe92a4e30ae80979ca2079ccadda59c92f754c4554a6d0",
+      "silvan": [
+        "silvan v0.5.0\tmacros",
+        "silvan-compiler v0.5.0\t",
+        "silvan-core v0.5.0\t",
+        "silvan-macros v0.5.0 (proc-macro)\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t",
+        "silvan-vector v0.5.0\tsvg"
+      ]
+    },
+    "desktop": {
+      "sha256": "3a490ceedc5c12623eed0fd49660343f70b6a4598745737d5e3d17117c64fbd0",
+      "silvan": [
+        "silvan v0.5.0\tdesktop",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t",
+        "silvan-vector v0.5.0\t",
+        "silvan-wgpu v0.5.0\t",
+        "silvan-winit v0.5.0\t"
+      ]
+    },
+    "canvas": {
+      "sha256": "cf1bfa6cf51cf1ca54f471612a190210a55a1e87614470754c955279fed8e27c",
+      "silvan": [
+        "silvan v0.5.0\tanimations,canvas,slug",
+        "silvan-core v0.5.0\tanimations,canvas",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\tslug",
+        "silvan-vector v0.5.0\t",
+        "silvan-wgpu v0.5.0\tslug"
+      ]
+    },
+    "headless": {
+      "sha256": "d7ac106ce40ab38f81a76a85b2121fa82886c794b0f404ee988d3fb954342afd",
+      "silvan": [
+        "silvan v0.5.0\theadless",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t",
+        "silvan-vector v0.5.0\t",
+        "silvan-wgpu v0.5.0\theadless"
+      ]
+    },
+    "raster-text": {
+      "sha256": "8ee8ff6d16702e95af243964bd2a486cffffb7dbe7f527f010d5db1c76d5d0ab",
+      "silvan": [
+        "silvan v0.5.0\traster-text",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\traster-text",
+        "silvan-vector v0.5.0\t",
+        "silvan-wgpu v0.5.0\traster-text"
+      ]
+    },
+    "slug": {
+      "sha256": "0fa32abf05cceec1756684ec379250fcbe0bb55966d7c4953fcb017afac3161c",
+      "silvan": [
+        "silvan v0.5.0\tslug",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\tslug",
+        "silvan-vector v0.5.0\t",
+        "silvan-wgpu v0.5.0\tslug"
+      ]
+    },
+    "svg": {
+      "sha256": "66dd0d8aa966645012b74c974adf8a505219bbbe92dcd6b2639a3ca5e2c6d2cb",
+      "silvan": [
+        "silvan v0.5.0\tslug,svg",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\tslug",
+        "silvan-vector v0.5.0\tsvg",
+        "silvan-wgpu v0.5.0\tslug"
+      ]
+    },
+    "accessibility": {
+      "sha256": "bbf92a890b16cc4782d83ca0683d390bef554937dcef682c0cd1e194ddc19563",
+      "silvan": [
+        "silvan v0.5.0\taccessibility",
+        "silvan-core v0.5.0\taccessibility",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t"
+      ]
+    },
+    "system-fonts": {
+      "sha256": "c80cb9e2ab9ca8758e59912cc36f4ede336938b01b5d97b0575f286a46f361c1",
+      "silvan": [
+        "silvan v0.5.0\tsystem-fonts",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\tsystem-fonts"
+      ]
+    },
+    "runtime-html": {
+      "sha256": "0635e630244880ed1993cdcb5ef07796e02618f8fd309ae8cf7fb3e0796cf965",
+      "silvan": [
+        "silvan v0.5.0\truntime-css,runtime-html",
+        "silvan-compiler v0.5.0\t",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t",
+        "silvan-vector v0.5.0\tsvg"
+      ]
+    },
+    "hot-reload": {
+      "sha256": "dea2827df17060f8a7cd50ba78451ab50a1ac5ce69dcbf69c666a27efc1532e0",
+      "silvan": [
+        "silvan v0.5.0\thot-reload,runtime-css",
+        "silvan-compiler v0.5.0\t",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t",
+        "silvan-vector v0.5.0\tsvg"
+      ]
+    },
+    "devtools": {
+      "sha256": "0f59c48d6c22554af75da40ded149ca5efb99ad8e7fc4b1e04fc8127203c9c16",
+      "silvan": [
+        "silvan v0.5.0\tdevtools",
+        "silvan-core v0.5.0\tdevtools",
+        "silvan-schema v0.5.0\tdevtools",
+        "silvan-text v0.5.0\t"
+      ]
+    },
+    "animations": {
+      "sha256": "190d2a0c4625d9c06a9b96e5c96d952966f9e3cdc34a0985a0c7e4cacbef8626",
+      "silvan": [
+        "silvan v0.5.0\tanimations",
+        "silvan-core v0.5.0\tanimations",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t"
+      ]
+    },
+    "headless,canvas": {
+      "sha256": "c03a994c892c7dd64f86b5da8b2542f062488292b11e2d03c0b6afa54c9c4557",
+      "silvan": [
+        "silvan v0.5.0\tanimations,canvas,headless,slug",
+        "silvan-core v0.5.0\tanimations,canvas",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\tslug",
+        "silvan-vector v0.5.0\t",
+        "silvan-wgpu v0.5.0\theadless,slug"
+      ]
+    },
+    "desktop,hot-reload": {
+      "sha256": "4a70d3b57de775803f593f9371990f86ba5fd208a8a4090ba56e2c94ad938137",
+      "silvan": [
+        "silvan v0.5.0\tdesktop,hot-reload,runtime-css",
+        "silvan-compiler v0.5.0\t",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t",
+        "silvan-vector v0.5.0\tsvg",
+        "silvan-wgpu v0.5.0\t",
+        "silvan-winit v0.5.0\thot-reload"
+      ]
+    },
+    "macros,accessibility": {
+      "sha256": "c08dad933143a354fad6ac4ced85f079a51bdf772729501dc826b062b4360de2",
+      "silvan": [
+        "silvan v0.5.0\taccessibility,macros",
+        "silvan-compiler v0.5.0\t",
+        "silvan-core v0.5.0\taccessibility",
+        "silvan-macros v0.5.0 (proc-macro)\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t",
+        "silvan-vector v0.5.0\tsvg"
+      ]
+    },
+    "default": {
+      "sha256": "ec9c8a9e080d7b46b9df58db2fa68a3ace93cf55dd770225ef1da37dc0101ebd",
+      "silvan": [
+        "silvan v0.5.0\taccessibility,animations,canvas,default,desktop,macros,raster-text,slug,svg",
+        "silvan-compiler v0.5.0\t",
+        "silvan-core v0.5.0\taccessibility,animations,canvas",
+        "silvan-macros v0.5.0 (proc-macro)\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\traster-text,slug",
+        "silvan-vector v0.5.0\tsvg",
+        "silvan-wgpu v0.5.0\traster-text,slug",
+        "silvan-winit v0.5.0\taccessibility"
+      ]
+    },
+    "default,hot-reload": {
+      "sha256": "60ccfef0158450358f3bfb539c8520fae67643eea1fa6cc5e34ba589b95e17ff",
+      "silvan": [
+        "silvan v0.5.0\taccessibility,animations,canvas,default,desktop,hot-reload,macros,raster-text,runtime-css,slug,svg",
+        "silvan-compiler v0.5.0\t",
+        "silvan-core v0.5.0\taccessibility,animations,canvas",
+        "silvan-macros v0.5.0 (proc-macro)\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\traster-text,slug",
+        "silvan-vector v0.5.0\tsvg",
+        "silvan-wgpu v0.5.0\traster-text,slug",
+        "silvan-winit v0.5.0\taccessibility,hot-reload"
+      ]
+    },
+    "all": {
+      "sha256": "74c8c0965591c6941d436f6604af4fe63be7063c901385409c3b11f90490ef88",
+      "silvan": [
+        "silvan v0.5.0\taccessibility,animations,canvas,default,desktop,devtools,headless,hot-reload,macros,raster-text,runtime-css,runtime-html,slug,svg,system-fonts",
+        "silvan-compiler v0.5.0\t",
+        "silvan-core v0.5.0\taccessibility,animations,canvas,devtools",
+        "silvan-macros v0.5.0 (proc-macro)\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-schema v0.5.0\tdevtools",
+        "silvan-text v0.5.0\traster-text,slug,system-fonts",
+        "silvan-vector v0.5.0\tsvg",
+        "silvan-wgpu v0.5.0\tdevtools,headless,raster-text,slug",
+        "silvan-winit v0.5.0\taccessibility,devtools,hot-reload"
+      ]
+    },
+    "runtime-css": {
+      "sha256": "54a021c71b24a9ac6ea606fe39db3f7fbbeb0f5b3f34f7cc79bb95e9ad26bd1a",
+      "silvan": [
+        "silvan v0.5.0\truntime-css",
+        "silvan-compiler v0.5.0\t",
+        "silvan-core v0.5.0\t",
+        "silvan-schema v0.5.0\t",
+        "silvan-text v0.5.0\t",
+        "silvan-vector v0.5.0\tsvg"
+      ]
+    }
+  }
+}

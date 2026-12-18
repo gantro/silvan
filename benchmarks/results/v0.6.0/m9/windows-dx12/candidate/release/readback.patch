@@ -1,0 +1,54 @@
+--- a/benchmarks/suite/main.rs
++++ b/benchmarks/suite/main.rs
+@@ -104,5 +104,5 @@
+     let mut readbacks = readback::Readbacks::default();
+     let (mut paint, mut prepare, mut draw) = (vec![], vec![], vec![]);
+-    for _ in 0..32 {
++    for _ in 0..288 {
+         let start = Instant::now();
+         view.handle(InputEvent::Scroll {
+@@ -123,4 +123,5 @@
+         }
+     }
++    readbacks.dump(name, &frames);
+     metric(&format!("{name}.scroll_readback_p95_ms"), p95(frames));
+     readbacks.report(|key, value| metric(&format!("{name}.{key}"), value));
+@@ -169,5 +170,4 @@
+     )?;
+     rendering::canvas()?;
+-    rendering::text()?;
+     Ok(())
+ }
+--- a/benchmarks/suite/rendering.rs
++++ b/benchmarks/suite/rendering.rs
+@@ -54,5 +54,5 @@
+     let mut covered = 0;
+     let mut readbacks = readback::Readbacks::default();
+-    for frame in 0..16 {
++    for frame in 0..288 {
+         let mut c = Canvas::new();
+         let start = Instant::now();
+@@ -80,4 +80,5 @@
+         }
+     }
++    readbacks.dump("canvas", &submitted);
+     metric("canvas.prepare_p95_ms", p95(encoding));
+     readbacks.report(|key, value| metric(&format!("canvas.{key}"), value));
+--- a/benchmarks/suite/readback.rs
++++ b/benchmarks/suite/readback.rs
+@@ -14,3 +14,15 @@
+             .push(renderer.last_readback().expect("profiled frame"));
+         self.uploads.push(renderer.last_instance_upload());
++    }
++
++    pub fn dump(&self, name: &str, frames: &[f64]) {
++        let rows: Vec<_> = self.samples.iter().zip(&self.uploads).zip(frames)
++            .map(|((r, u), frame)| [
++                r.finish.as_nanos(), r.submit.as_nanos(), r.map_request.as_nanos(),
++                r.wait.as_nanos(), r.map_finish.as_nanos(), r.pixel_copy.as_nanos(),
++                r.unmap.as_nanos(), r.gpu_copy.unwrap().as_nanos(), u.cpu_time.unwrap().as_nanos(),
++                (frame * 1_000_000.).round() as u128, u.written_bytes as u128,
++            ])
++            .collect();
++        println!("trace\t{name}\t{rows:?}");
+     }

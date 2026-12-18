@@ -1,0 +1,284 @@
+{
+  "utc": "2026-12-18T02:27:55.983232+00:00",
+  "revision": "b0f535c0a811",
+  "clean_export": false,
+  "machine": {
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor",
+    "os": "Windows-11-10.0.26300-SP0",
+    "architecture": "AMD64",
+    "power": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "backend": "dx12",
+  "reference": true,
+  "profile": "release",
+  "features": [
+    "default",
+    "devtools",
+    "headless"
+  ],
+  "display": "3840x2160 150%, 1680x1050 100%, RTX 4060 DX12 32.0.16.1088",
+  "cache": "new processes, warm OS and driver caches",
+  "fixture_sha256": {
+    "tools/cad/probe.rs": "5cb89020ffa38e4b004674adf10e88fb2e4d9c7dc264ee49b3d34b568ef05d01",
+    "tools/cad/contracts.rs": "9ab81b29abf97e740a2dd3ade42a5abb72019e7d933106bf2d90e604950f21a9",
+    "benchmarks/cad-budgets-v0.6.0.json": "a9b2b4f2a3ef9fbda1e09f47925a132127bcb7c269659db959b6c6f8da1586a4",
+    "assets/fonts/InterVariable.ttf": "4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf",
+    "assets/fonts/Inter-LICENSE": "40dfe0003dcd0bbde5a51ef5df205076e0e2921bd3ba190dae4ef783d74f919b"
+  },
+  "command": [
+    "benchmarks/workbench.py",
+    "--only",
+    "lifecycle",
+    "--cycles",
+    "1000",
+    "--reference",
+    "--backend",
+    "dx12",
+    "--display",
+    "3840x2160 150%, 1680x1050 100%, RTX 4060 DX12 32.0.16.1088",
+    "--output",
+    "target/b8-repaint"
+  ],
+  "cases": [
+    "B8"
+  ],
+  "seed": 1536,
+  "executable_sha256": "bf107642a6af6ada2b1d4ee334741f79055a000f7eb44e6effcdab044368a8e7",
+  "recovered": "067b0b2c396a8559",
+  "crop_sha256": "b1f93eb43d8ca936f74c8cc0fc3a244994a754d6568df2be83559f28e5bf4538",
+  "binary_bytes": 15425536,
+  "launch_ns": [
+    720155200,
+    613503700,
+    611088600,
+    614951900,
+    613781500,
+    618309800,
+    639376500,
+    603878600,
+    604911800,
+    610382600
+  ],
+  "launch_ok": true,
+  "scenario": {
+    "redraw": {
+      "idle_intervals": 2,
+      "presentations": 2,
+      "recovery_waits": 0,
+      "first_causes": {
+        "style": 1,
+        "device-recovery": 1
+      }
+    },
+    "windows": {
+      "working_set": {
+        "low": 405274624,
+        "high": 405274624,
+        "first": 405274624,
+        "last": 405274624,
+        "median_change": null
+      },
+      "gdi": {
+        "low": 10,
+        "high": 10,
+        "first": 10,
+        "last": 10,
+        "median_change": null
+      },
+      "handles": {
+        "low": 498,
+        "high": 498,
+        "first": 498,
+        "last": 498,
+        "median_change": null
+      },
+      "mapped": {
+        "low": 33050624,
+        "high": 33050624,
+        "first": 33050624,
+        "last": 33050624,
+        "median_change": null
+      },
+      "mutex": {
+        "low": 20,
+        "high": 20,
+        "first": 20,
+        "last": 20,
+        "median_change": null
+      },
+      "private_commit": {
+        "low": 724717568,
+        "high": 724717568,
+        "first": 724717568,
+        "last": 724717568,
+        "median_change": null
+      },
+      "private_ws": {
+        "low": 342368256,
+        "high": 342368256,
+        "first": 342368256,
+        "last": 342368256,
+        "median_change": null
+      },
+      "section": {
+        "low": 10,
+        "high": 10,
+        "first": 10,
+        "last": 10,
+        "median_change": null
+      },
+      "user": {
+        "low": 25,
+        "high": 25,
+        "first": 25,
+        "last": 25,
+        "median_change": null
+      }
+    },
+    "cycles": 2,
+    "elapsed_ms": 2303,
+    "device_recoveries": 1,
+    "recovery_ms": {
+      "p50": 372.4985,
+      "p95": 372.4985,
+      "p99": 372.4985
+    },
+    "counts": {
+      "windows": 1,
+      "documents": 1,
+      "render_targets": 1,
+      "access_adapters": 1,
+      "captures": 0,
+      "pickers": 0,
+      "rows": 2,
+      "effects": 16,
+      "handlers": 0,
+      "signal_subscriptions": 14,
+      "producer_bindings": 0,
+      "producer_targets": 0
+    },
+    "growth": {
+      "heap": {
+        "max_extra_bytes": 0,
+        "median_growth_bytes": null
+      },
+      "gpu": {
+        "max_extra_bytes": 0,
+        "median_growth_bytes": null
+      }
+    },
+    "failures": [],
+    "full_duration": false
+  },
+  "endurance": {
+    "redraw": {
+      "idle_intervals": 1000,
+      "presentations": 52,
+      "recovery_waits": 50,
+      "first_causes": {
+        "style": 1,
+        "device-recovery": 51
+      }
+    },
+    "windows": {
+      "working_set": {
+        "low": 332091392,
+        "high": 365473792,
+        "first": 352256000,
+        "last": 361656320,
+        "median_change": 9375744
+      },
+      "gdi": {
+        "low": 10,
+        "high": 10,
+        "first": 10,
+        "last": 10,
+        "median_change": 0
+      },
+      "handles": {
+        "low": 491,
+        "high": 501,
+        "first": 495,
+        "last": 492,
+        "median_change": -8
+      },
+      "mapped": {
+        "low": 33050624,
+        "high": 33050624,
+        "first": 33050624,
+        "last": 33050624,
+        "median_change": 0
+      },
+      "mutex": {
+        "low": 20,
+        "high": 20,
+        "first": 20,
+        "last": 20,
+        "median_change": 0
+      },
+      "private_commit": {
+        "low": 652189696,
+        "high": 685875200,
+        "first": 673251328,
+        "last": 682373120,
+        "median_change": 9121792
+      },
+      "private_ws": {
+        "low": 268996608,
+        "high": 302206976,
+        "first": 289234944,
+        "last": 298381312,
+        "median_change": 9125888
+      },
+      "section": {
+        "low": 10,
+        "high": 10,
+        "first": 10,
+        "last": 10,
+        "median_change": 0
+      },
+      "user": {
+        "low": 25,
+        "high": 26,
+        "first": 25,
+        "last": 26,
+        "median_change": 0
+      }
+    },
+    "cycles": 1000,
+    "elapsed_ms": 223898,
+    "device_recoveries": 51,
+    "recovery_ms": {
+      "p50": 367.9118,
+      "p95": 379.5547,
+      "p99": 390.5609
+    },
+    "counts": {
+      "windows": 1,
+      "documents": 1,
+      "render_targets": 1,
+      "access_adapters": 1,
+      "captures": 0,
+      "pickers": 0,
+      "rows": 2,
+      "effects": 16,
+      "handlers": 0,
+      "signal_subscriptions": 14,
+      "producer_bindings": 0,
+      "producer_targets": 0
+    },
+    "growth": {
+      "heap": {
+        "max_extra_bytes": 4704,
+        "median_growth_bytes": -747604
+      },
+      "gpu": {
+        "max_extra_bytes": 0,
+        "median_growth_bytes": 0
+      }
+    },
+    "failures": [],
+    "full_duration": false
+  }
+}

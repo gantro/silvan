@@ -1,0 +1,100 @@
+{
+  "utc": "2026-12-18T04:17:00.089755+00:00",
+  "revision": "b0f535c0a811+b7b92fa91e10a35c",
+  "clean_export": false,
+  "machine": {
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor",
+    "os": "Windows-11-10.0.26300-SP0",
+    "architecture": "AMD64",
+    "power": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "backend": "dx12",
+  "reference": true,
+  "profile": "release",
+  "features": [
+    "default",
+    "devtools",
+    "headless"
+  ],
+  "display": "3840x2160 60Hz 150%, 1680x1050 100%, RTX 4060 DX12 32.0.16.1088",
+  "cache": "new processes, warm OS and driver caches",
+  "fixture_sha256": {
+    "tools/cad/probe.rs": "5cb89020ffa38e4b004674adf10e88fb2e4d9c7dc264ee49b3d34b568ef05d01",
+    "tools/cad/contracts.rs": "9ab81b29abf97e740a2dd3ade42a5abb72019e7d933106bf2d90e604950f21a9",
+    "benchmarks/cad-budgets-v0.6.0.json": "a9b2b4f2a3ef9fbda1e09f47925a132127bcb7c269659db959b6c6f8da1586a4",
+    "assets/fonts/InterVariable.ttf": "4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf",
+    "assets/fonts/Inter-LICENSE": "40dfe0003dcd0bbde5a51ef5df205076e0e2921bd3ba190dae4ef783d74f919b"
+  },
+  "command": [
+    "benchmarks/workbench.py",
+    "--only",
+    "resize",
+    "--reference",
+    "--backend",
+    "dx12",
+    "--display",
+    "3840x2160 60Hz 150%, 1680x1050 100%, RTX 4060 DX12 32.0.16.1088",
+    "--output",
+    "target/m9-frozen-b0f535c"
+  ],
+  "cases": [
+    "resize"
+  ],
+  "seed": 1536,
+  "executable_sha256": "bf107642a6af6ada2b1d4ee334741f79055a000f7eb44e6effcdab044368a8e7",
+  "samples": [
+    {
+      "logical": [
+        1100,
+        720
+      ],
+      "physical": [
+        1650,
+        1080
+      ],
+      "scale": 1.5,
+      "monitor": "Some(6990668358175991558)",
+      "request_to_present_ns": 13412600
+    },
+    {
+      "logical": [
+        1160,
+        760
+      ],
+      "physical": [
+        1740,
+        1140
+      ],
+      "scale": 1.5,
+      "monitor": "Some(6990668358175991558)",
+      "request_to_present_ns": 13104100
+    },
+    {
+      "logical": [
+        1140,
+        740
+      ],
+      "physical": [
+        1710,
+        1110
+      ],
+      "scale": 1.5,
+      "monitor": "Some(6990668358175991558)",
+      "request_to_present_ns": 11539600
+    },
+    {
+      "logical": [
+        1100,
+        720
+      ],
+      "physical": [
+        1650,
+        1080
+      ],
+      "scale": 1.5,
+      "monitor": "Some(6990668358175991558)",
+      "request_to_present_ns": 11011300
+    }
+  ]
+}

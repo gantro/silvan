@@ -1,0 +1,16 @@
+{
+  "revision": "b0f535c0a811+b7b92fa91e10a35c",
+  "clean_ns": 28595414400,
+  "template_edits_ns": [
+    807012300,
+    789058800,
+    744597600,
+    777562300,
+    680151400
+  ],
+  "binary_bytes": 591872,
+  "rebuilt": [
+    "build-probe"
+  ],
+  "profile": "dev debug=0, incremental, 4 jobs, macros only"
+}

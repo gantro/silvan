@@ -1159,3 +1159,121 @@ The [runner](workbench.py) flushes redraw records as they arrive and [samples Wi
 ```sh
 python -B benchmarks/workbench.py --validate --output benchmarks/results/v0.6.0/m9/windows-dx12/b8-retirement
 ```
+
+#### B8 Windows replay after the repaint fixes
+
+**17 December 2026 (local) · Passed 1,000 functional cycles in 223.898 s.** The [release report](results/v0.6.0/m9/windows-dx12/b8-repaint/lifecycle.json) records commit `b0f535c0a811`, the executable and fixture hashes, and the command. The Windows 11 build 26300 desktop used a Ryzen 5 5600X on Balanced power and an RTX 4060 with DX12 driver 32.0.16.1088. The workbench ran at 150% on the 3840 × 2160 display with a 1680 × 1050 display at 100%. Rust 1.100.1 built the default features including accessibility, plus devtools and headless. Processes started fresh with warm OS and driver caches.
+
+The [raw session](results/v0.6.0/m9/windows-dx12/b8-repaint/endurance.txt) recorded **zero presentations in 1,000 idle intervals**. The host presented once at startup and 51 times for device recovery. In all 50 cases where a recovery frame was pending at retirement, the frame arrived before the idle timer started. The median time from the wait record to presentation was 14.19 ms. No paint was pending at either boundary of any interval. The intervals totaled 3.500 s in this unpaced run. **Eight-hour qualification remains on hold.**
+
+The [previous run](#b8-windows-retirement-and-repaint-replay) took 205.838 s and recorded 1,000 host paints triggered by focus loss. This run took 8.8% longer and recorded no such paints or ordinary `redraw-wait` events. The different native event sequences limit timing comparisons. The [hosted Windows](https://github.com/gantro/silvan/actions/runs/50207038474/job/154841973633) and [macOS](https://github.com/gantro/silvan/actions/runs/50207038474/job/154841973601) scenarios on this commit exercised focus transitions. The [offline tests](../tests/test_workbench.py) also reject a pending focus paint at idle entry.
+
+| Check | Verified result |
+| --- | --- |
+| Launch and recovery | Ten launches measured 613.64 ms median and 720.16 ms maximum against 1,500 and 2,500 ms limits. The forced exit, [recovered model](results/v0.6.0/m9/windows-dx12/b8-repaint/recovery.model), [2× export](results/v0.6.0/m9/windows-dx12/b8-repaint/crop.ppm) and [two close orders](results/v0.6.0/m9/windows-dx12/b8-repaint/scenario.txt) passed. The model and crop matched the previous run byte for byte. |
+| Documents and resources | All 900 assemblies of 10,000 parts and 100 assemblies of 100,000 parts matched the expected hash, revision 4, Width focus and undo/redo depths 2/0. Each close order ran 500 times. All 20 checkpoints matched the same 12 resource counts, with one accessibility adapter and no captures, pickers, producer bindings or targets. |
+| Controlled device recovery | All 51 completed. Median 367.91 ms, p95 379.55 ms and p99 390.56 ms. |
+| Live Rust heap | The largest checkpoint increase over cycle 50 was 4,704 bytes against 8 MiB. The last five minus first five medians gave −747,604 bytes against 2 MiB. Comparing equivalent recovery phases gave −5,272 bytes from cycle 100 to 1,000 and −936 bytes from 50 to 950. The Rust allocator recorded a high of 58.03 MiB during the workload. |
+| GPU | Every sample recorded 1,179,648 accounted bytes and 262,144 glyph cache bytes. Peak and median growth were zero against 32 and 8 MiB limits. |
+| Windows objects | 491–501 process handles, 10 GDI and 25–26 USER objects. All samples recorded 20 mutexes and 10 section handles. Committed mapped memory held at 31.52 MiB from cycle 50 onward, 15 MiB above the prior run's baseline. The trace does not identify the cause of that difference. |
+| Process memory | Comparing the first and last five checkpoints, median working set rose 8.94 MiB, private working set 8.70 MiB and private commit 8.70 MiB. Working-set medians for successive blocks of four checkpoints were 326.91, 341.97, 341.54, 344.24 and 344.89 MiB. The last five rose 0.74 MiB over the preceding five. Sustained growth remains an open question for the longer run. |
+
+Recompute the archived results without opening any windows.
+
+```sh
+python -B benchmarks/workbench.py --validate --output benchmarks/results/v0.6.0/m9/windows-dx12/b8-repaint
+```
+
+#### M9 frozen Windows candidate replay
+
+**17 December 2026 (local) · 40/40 B7 traces and 1,000 functional B8 cycles passed.** Long-session memory qualification remains on hold. The Windows replay used the last green main commit `b0f535c0a811346ac9e175a126368b432955c135` as the candidate. There was no 0.6.0 release-candidate tag. The manifests still identify 0.5.0.
+
+The [frame report](results/v0.6.0/m9/windows-dx12/candidate/frames.json) records `b0f535c0a811+b7b92fa91e10a35c`. Pending benchmark documentation caused the runner to append a source fingerprint. All 345 tracked inputs checked across the manifests, lockfile, crates, assets, examples, benchmark code and tools matched the commit after line-ending normalization. Recomputing the fingerprint from Git gave the same suffix. The [input inventory](results/v0.6.0/m9/windows-dx12/candidate/inputs.json) uses `9c0c4f1` for the frozen 0.5.0 control. All five fixture hashes and the workbench fixture matched. Frame, resize and lifecycle reports share one executable SHA-256 with the [previous short replay](#b8-windows-replay-after-the-repaint-fixes).
+
+Windows 11 build 26300, Ryzen 5 5600X on Balanced power, GeForce RTX 4060 DX12 driver 32.0.16.1088. The desktop used 3840 × 2160 at 60 Hz and 150% with a 1680 × 1050 secondary at 100%. Rust 1.100.1 built the release workbench with the default features including accessibility, plus devtools and headless. Runs used fresh processes and warm OS and driver caches.
+
+**B7 and 1080p pan.** Each of pan/zoom, orbit with highlights, drag reversal and burst input ran five times at 1080p 1× and 4K 2×. Each trace had 32 warmup frames and 60 measured seconds. Of 1,440,000 offered revisions, 144,028 reached submission and 1,295,972 coalesced. Every final revision arrived. The lowest refresh coverage was 99.83%. Both windows stayed idle throughout each ten-second check.
+
+| 1080p pan trial | Submission interval p95 (ms) | p99 (ms) | Longest (ms) | Intervals over 25 ms |
+| --- | ---: | ---: | ---: | ---: |
+| [1](results/v0.6.0/m9/windows-dx12/candidate/pan-1-1.txt.gz) | 17.1543 | 17.4614 | 59.2966 | 4/3,594 (0.111%) |
+| 2 | 17.0391 | 17.3256 | 24.4514 | 0/3,600 |
+| 3 | 17.1876 | 17.4717 | 20.0648 | 0/3,600 |
+| 4 | 17.1357 | 17.4269 | 18.1188 | 0/3,600 |
+| 5 | 17.3140 | 17.5404 | 17.9014 | 0/3,600 |
+| Per-trace limit | 18.5 | 33.5 | — | 1% |
+
+The [earlier 41/3,599 miss](results/v0.6.0/m9/windows-dx12/review/frames.json) did not recur. Trial 1 had four long intervals around 40.10–40.24 s. The first 50.9380 ms gap included 35.5920 ms in submission. The next three gaps of 59.2966, 28.5448 and 33.3299 ms included 50.8199, 26.4997 and 31.3144 ms in surface acquisition. The trace identifies where the time elapsed but cannot establish the underlying cause. The only other gaps above 25 ms were two in [1080p burst trial 3](results/v0.6.0/m9/windows-dx12/candidate/burst-1-3.txt.gz).
+
+Across all 40 traces the worst p95 was 1.8072 ms for active CPU work and 8.1459 ms for the combined GPU span. The separate producer and composition p95 maxima were 0.5683 and 7.8787 ms on different traces. Worst latest-input-to-submit p95/p99 measured 23.2382/23.3889 ms. Worst submission interval p95/p99 measured 17.3567/17.6223 ms. All four [native resizes](results/v0.6.0/m9/windows-dx12/candidate/resize.json) at 150% hit plate 1000, presented in 11.01–13.41 ms and returned to idle. The two-display walkthrough remains the earlier physical check.
+
+**Scenario and B8.** The [two close orders](results/v0.6.0/m9/windows-dx12/candidate/scenario.txt), [mixed edit and rollback](results/v0.6.0/m9/windows-dx12/candidate/smoke.txt), [viewport recovery](results/v0.6.0/m9/windows-dx12/candidate/recovery-smoke.txt) and [controller disconnect during orbit](results/v0.6.0/m9/windows-dx12/candidate/input-smoke.txt) passed. The separate fatal-exit recovery produced a [model](results/v0.6.0/m9/windows-dx12/candidate/recovery.model) and [2× crop](results/v0.6.0/m9/windows-dx12/candidate/crop.ppm) identical to the previous replay. Ten launches took 638.53 ms median and 774.55 ms maximum.
+
+The [lifecycle run](results/v0.6.0/m9/windows-dx12/candidate/lifecycle.json) completed in 224.871 s. The 900 assemblies of 10,000 parts and 100 of 100,000 matched hashes and revisions, with 500 closes in each order. All 20 checkpoints matched the baseline resource counts. All 51 controlled recreations completed at 372.06 ms median, 381.72 ms p95 and 389.13 ms p99. The host presented once for style and 51 times for recovery. All 50 pending recovery paints finished before idle began. There were zero idle presentations in 1,000 intervals totaling 3.497 s.
+
+| Measure from the [raw checkpoints](results/v0.6.0/m9/windows-dx12/candidate/endurance.txt) | Previous run | Candidate repeat |
+| --- | ---: | ---: |
+| Peak extra live Rust heap above cycle 50 | 4,704 B | 2,544 B |
+| Rust heap change, cycles 100 → 1,000 | −5,272 B | −40 B |
+| Rust heap change, cycles 50 → 950 | −936 B | −3,216 B |
+| Accounted GPU / glyph cache at every checkpoint | 1,179,648 / 262,144 B | 1,179,648 / 262,144 B |
+| Process handles / GDI / USER | 491–501 / 10 / 25–26 | 491–501 / 10 / 25–26 |
+| Mutexes / section handles / mapped memory | 20 / 10 / 31.52 MiB | 20 / 10 / 31.52 MiB |
+| Working set, first → last five medians | 335.94 → 344.88 MiB | 338.58 → 344.49 MiB |
+| Working set / private working set / private commit change | +8.94 / +8.70 / +8.70 MiB | +5.91 / +5.86 / +6.52 MiB |
+| Last five versus preceding five, working set / private commit | +0.74 / +0.68 MiB | +0.34 / +0.83 MiB |
+
+The first and last five checkpoints differ in recovery phase mix. Their live-heap medians differed by −758,092 bytes. The two same-phase comparisons above are more informative. Successive four-checkpoint blocks balance both phases. Working-set medians were 337.72, 343.32, 342.27, 344.58 and 344.73 MiB. Private commit medians were 642.82, 648.53, 647.43, 649.41 and 650.11 MiB. The smaller overall working-set increase mainly reflects a higher starting median. The late increases still need the uninterrupted eight-hour check.
+
+**Regression controls.** The [control command](results/v0.6.0/m9/windows-dx12/candidate/controls.json) returned nonzero only for the historical [fully mounted tree](results/v0.6.0/m9/windows-dx12/candidate/cad.json). All five processes missed selection and toggle at 10k, with median p95 of 18.8187 and 193.4963 ms against 8 and 16 ms. B1–B6 and input passed for the workbench.
+
+| Workload | Candidate result |
+| --- | --- |
+| [B1](results/v0.6.0/m9/windows-dx12/candidate/update.json) and [B2–B3](results/v0.6.0/m9/windows-dx12/candidate/assembly.json) | Pan 0.0292 ms p95. Virtual selection and expansion took 0.2705 and 1.5759 ms at 10k, 0.2269 and 1.3935 ms at 100k. |
+| [B4](results/v0.6.0/m9/windows-dx12/candidate/geometry.json) and [B5](results/v0.6.0/m9/windows-dx12/candidate/live_views.json) | Crossing and enclosed queries took 0.2787 and 0.3083 ms p95. Live views measured 17.4798 ms p95. |
+| B6 [commands](results/v0.6.0/m9/windows-dx12/candidate/commands.json), [workspace](results/v0.6.0/m9/windows-dx12/candidate/docking.json) and [properties](results/v0.6.0/m9/windows-dx12/candidate/properties.json) | Dispatch 0.0271 ms, submenu 0.5664 ms, restore 3.3884 ms and native handoff 21.6809 ms p95. Slower locale edit, apply and reject took 0.7177, 1.2121 and 0.8548 ms. |
+| [Device replay](results/v0.6.0/m9/windows-dx12/candidate/devices.json) | Ten processes passed with no stuck buttons, surviving captures or extra edits. |
+| [B9 release suite](results/v0.6.0/m9/windows-dx12/candidate/run.json) | All fixed budgets passed across 199 metrics and 12 editor samples. 52 live list nodes, 563,153 retained bytes, 32 canvas draws, zero idle submissions. First paint 582.96 ms. Gallery binary 13,765,120 bytes. |
+
+The [legacy suite](results/v0.6.0/m9/windows-dx12/candidate/legacy.json) completed five CPU and five two-window trials. Median time to first presentation was 582.38 and 576.71 ms for surfaces 0 and 1. The [0.5.0 substitute](results/v0.6.0/m9/windows-dx12/candidate/substitute.json) recorded 512 runs.
+
+**B9 build costs.** One [0.5.0](results/v0.6.0/m9/windows-dx12/candidate/build-050.json) and [candidate](results/v0.6.0/m9/windows-dx12/candidate/build.json) comparison measured 28.179 → 29.499 s for a clean build and 699.42 → 759.96 ms for the median of five template edits. In [three more pairs](results/v0.6.0/m9/windows-dx12/candidate/build-pairs) with alternating order, median clean time was 28.362 → 28.898 s (+1.9%) and median per-process template rebuild was 760.39 → 777.56 ms (+2.3%). Only the consumer rebuilt. The macros-only development binary grew from 533,504 to 591,872 bytes (+10.94%). The release gallery grew from 13,332,480 to 13,765,120 bytes (+3.25%).
+
+**B9 timing review.** All ten [alternating release runs](results/v0.6.0/m9/windows-dx12/candidate/release/comparison.json) passed fixed limits. The comparison returned nonzero for 24 median increases above 5%. Five [companion pairs](results/v0.6.0/m9/windows-dx12/candidate/release/companions.json) cleared the dashboard and stylesheet increases. The 100-line caret still took 15.0 → 17.5 µs. [Ten isolated pairs](results/v0.6.0/m9/windows-dx12/candidate/release/notes.json) using the same editor binaries measured 18.50 → 17.85 µs. Only two pairs were over 5% slower. All editor checks passed.
+
+Of the 21 graphics timings flagged, ten crossed 5% in [ten independent pairs](results/v0.6.0/m9/windows-dx12/candidate/release/probe-summary.json) and seven in [ten opposite-order pairs](results/v0.6.0/m9/windows-dx12/candidate/release/reverse.json). Five crossed in both. Across these 20 pairs the median p95 for the whole styled-list scroll through readback fell from 2.2743 to 2.1318 ms. Cards fell from 2.8957 to 2.8206 ms. Canvas render through readback rose from 6.3999 to 6.4606 ms (+0.95%).
+
+**Readback profile.** Five additional alternating pairs used the [same patch](results/v0.6.0/m9/windows-dx12/candidate/release/readback.patch) in separate temporary exports of the two commits. The patch records the existing stage counters outside the timed work and extends each loop to 288 frames. The [raw profile](results/v0.6.0/m9/windows-dx12/candidate/release/readback.json) includes every frame, the column order and both executable hashes. The table shows 0.5.0 → candidate medians of per-process p95 in µs. The opening sample uses the original 32 list or 16 canvas frames. The final column uses frames 33–288.
+
+| Stage | First ten pairs | Opposite order | Profile opening sample | Profile after warmup |
+| --- | ---: | ---: | ---: | ---: |
+| Styled list submission | 103.20 → 108.85 | 108.15 → 117.95 | 102.7 → 103.8 | 94.3 → 92.5 |
+| Card list blocking poll | 942.00 → 1,025.30 | 1,108.65 → 1,262.45 | 968.6 → 1,081.5 | 1,248.7 → 1,091.2 |
+| Canvas instance upload | 16.95 → 18.15 | 17.80 → 20.30 | 17.5 → 18.2 | 12.7 → 11.5 |
+| Canvas map request | 1.80 → 1.90 | 1.85 → 2.00 | 2.0 → 1.8 | 1.5 → 1.4 |
+| Canvas pixel copy | 41.80 → 45.10 | 40.95 → 58.70 | 41.2 → 48.8 | 6.1 → 6.0 |
+
+All five increases disappeared after warmup. Instance bytes written matched frame for frame. With 16 samples, nearest-rank p95 is the maximum. In all ten profile processes the longest canvas frame came first. The opening card poll and canvas pixel copy still cost an extra 112.9 and 7.6 µs respectively. The corresponding opening whole-frame p95 fell from 2.7812 to 2.7070 ms and 6.6612 to 6.5238 ms. The poll includes waiting for GPU completion and callbacks. Pixel copy packs mapped data into a CPU image. Neither result establishes an on-screen pan cost. Retain the two opening costs for release review. No timing limit changed.
+
+**Reproduction.** Run the workbench phases serially from the pinned checkout with DX12, offline Cargo and a fresh output directory. The commands below cover the short scenario only. Use the display description from the [report](results/v0.6.0/m9/windows-dx12/candidate/frames.json) on the reference desktop. The historical tree and relative B9 warnings produce the nonzero results described above.
+
+```powershell
+$dest = "target/candidate-repeat"
+$flags = @("--reference", "--backend", "dx12", "--display", "3840x2160 60Hz 150%, 1680x1050 100%, RTX 4060 DX12 32.0.16.1088", "--output", $dest)
+python -B benchmarks/workbench.py --only frames --full @flags
+python -B benchmarks/workbench.py --only resize @flags
+python -B benchmarks/workbench.py --only lifecycle --cycles 1000 @flags
+python -B benchmarks/workbench.py --only controls @flags
+python -B tools/cad/repeat_release.py --output "$dest/release"
+python -B tools/cad/repeat_release.py --output "$dest/release" --probes
+python -B tools/cad/repeat_release.py --output "$dest/release" --companions
+python -B tools/cad/repeat_release.py --output "$dest/release" --reverse
+```
+
+For the diagnostic, apply the patch to each temporary export and build with `cargo build --locked --offline --release -p silvan --features headless --example release_bench`. Run on DX12, candidate first in odd pairs. Each `trace` line contains the workload and the array of samples. Recompute the archived workbench and regression checks without opening windows using the following commands.
+
+```sh
+python -B benchmarks/workbench.py --validate --output benchmarks/results/v0.6.0/m9/windows-dx12/candidate
+python -B tests/test_workbench.py
+python -B tests/test_cad_bench.py
+```
