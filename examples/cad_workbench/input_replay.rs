@@ -292,8 +292,47 @@ pub fn run(v: &mut InputView<'_>, a: &Sheet, b: &Sheet) -> silvan::Result<()> {
     }
     assert_eq!(a.nav.pose.get(), Default::default());
     clear(v, a, b);
-    for (i, line) in controller::RECORDING.lines().enumerate() {
-        let sample = controller::parse(line).unwrap();
+    check_controller(v, a, b, recording(), 4., true)?;
+    let c = v.device_capabilities();
+    assert!(c.pen && c.extra_buttons && c.trackpad_pan && c.trackpad_zoom && c.two_contacts);
+    semantics(v, a, false);
+    println!("devices 480 1 0 0 0");
+    Ok(())
+}
+
+fn recording() -> impl Iterator<Item = SixAxis> {
+    controller::RECORDING
+        .lines()
+        .map(|line| controller::parse(line).unwrap())
+}
+
+// Native activation can interleave with queued packets at startup. Check the
+// actual worker deliveries, then replay this finite recording in one focused
+// UI turn. Live controller input still resolves focus on every packet.
+pub fn worker(
+    v: &mut InputView<'_>,
+    a: &Sheet,
+    b: &Sheet,
+    packets: &[SixAxis],
+) -> silvan::Result<()> {
+    assert!(
+        packets.iter().copied().eq(recording()),
+        "worker packet order"
+    );
+    v.handle(InputEvent::WindowFocus)?;
+    assert_eq!(v.focused(), Some(find(v, "class", "plan")));
+    check_controller(v, a, b, packets.iter().copied(), 8., a.nav.trace)
+}
+
+fn check_controller(
+    v: &mut InputView<'_>,
+    a: &Sheet,
+    b: &Sheet,
+    packets: impl Iterator<Item = SixAxis>,
+    expected_pan: f32,
+    trace: bool,
+) -> silvan::Result<()> {
+    for (i, sample) in packets.enumerate() {
         let changed = v.handle_six_axis(sample)?;
         if i == 1 || i == 7 {
             assert!(!changed);
@@ -301,17 +340,33 @@ pub fn run(v: &mut InputView<'_>, a: &Sheet, b: &Sheet) -> silvan::Result<()> {
         if i == 5 {
             assert!(a.nav.active() && a.nav.pose.get().rotation[2] > 0.);
         }
-        println!("axis {sample:?}");
+        if trace {
+            println!("axis {sample:?}");
+        }
     }
     let pose = a.nav.pose.get();
     assert_eq!(pose.rotation, [0.; 3]);
-    assert!((pose.pan[0] - 4.).abs() < 1e-5 && pose.log_zoom > 0.);
+    assert!((pose.pan[0] - expected_pan).abs() < 1e-5 && pose.log_zoom > 0.);
     assert!(!v.device_capabilities().controller_connected);
     assert_eq!(b.nav.pose.get(), Default::default());
     clear(v, a, b);
-    let c = v.device_capabilities();
-    assert!(c.pen && c.extra_buttons && c.trackpad_pan && c.trackpad_zoom && c.two_contacts);
-    semantics(v, a, false);
-    println!("devices 480 1 0 0 0");
     Ok(())
+}
+
+#[test]
+fn worker_replay_restores_viewport_focus_after_native_blur() -> silvan::Result<()> {
+    let (a, b) = (Sheet::new(false, &[1000]), Sheet::new(false, &[1000]));
+    let (ui, _, commands) = root(&a, &b);
+    let mut v = app()?.mount(|| ui)?;
+    navigation::setup(&mut v, &a, &b, commands)?;
+    run(&mut v, &a, &b)?;
+    v.handle(InputEvent::WindowBlur)?;
+    assert!(v.focused().is_none());
+    let packets = recording().collect::<Vec<_>>();
+    for &packet in &packets {
+        v.handle_six_axis(packet)?;
+        assert!(!a.nav.active());
+    }
+    assert!((a.nav.pose.get().pan[0] - 4.).abs() < 1e-5);
+    worker(&mut v, &a, &b, &packets)
 }

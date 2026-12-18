@@ -466,6 +466,8 @@ fn main() -> silvan::Result<()> {
     }
     let mut windows = app()?.windows::<Message>()?;
     let mut phase = 0;
+    #[cfg(feature = "accessibility")]
+    let mut recorded = Vec::new();
     let success = std::rc::Rc::new(std::cell::Cell::new(false));
     let done = success.clone();
     let h = windows.open(
@@ -541,6 +543,7 @@ fn main() -> silvan::Result<()> {
                 #[cfg(feature = "accessibility")]
                 InputWindowEvent::Presented if input_smoke => {
                     if phase == 0 {
+                        v.handle(InputEvent::WindowFocus)?;
                         input_replay::run(v, &a, &b)?;
                         let w = h.clone();
                         std::thread::spawn(move || {
@@ -568,26 +571,24 @@ fn main() -> silvan::Result<()> {
                     h.request_close()?;
                     return Ok(WindowAction::Refresh);
                 }
+                #[cfg(feature = "accessibility")]
+                InputWindowEvent::Message(Message::Packet(packet)) if input_smoke => {
+                    assert_eq!(phase, 1);
+                    recorded.push(packet);
+                }
                 InputWindowEvent::Message(Message::Packet(packet)) => {
                     if a.nav.trace {
                         println!("axis {packet:?}");
                     }
-                    let changed = v.handle_six_axis(packet)?;
-                    if input_smoke && a.nav.active() && a.nav.pose.get().rotation[2] > 0. {
-                        phase = 2;
-                    }
-                    if changed {
+                    if v.handle_six_axis(packet)? {
                         return Ok(WindowAction::Refresh);
                     }
                 }
                 InputWindowEvent::Message(Message::End) => {
+                    #[cfg(feature = "accessibility")]
                     if input_smoke {
-                        assert_eq!(phase, 2);
-                        assert!(!v.device_capabilities().controller_connected);
-                        assert!(v.captured().is_none() && !a.nav.active());
-                        assert_eq!(a.nav.pose.get().rotation, [0.; 3]);
-                        assert!((a.nav.pose.get().pan[0] - 8.).abs() < 1e-4);
-                        assert_eq!(a.grid.revision(), 3);
+                        assert_eq!(phase, 1);
+                        input_replay::worker(v, &a, &b, &recorded)?;
                         phase = 3;
                         println!(
                             "Controller worker disconnected during orbit. No capture or extra edit."

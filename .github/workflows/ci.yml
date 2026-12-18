@@ -114,6 +114,7 @@ jobs:
           cargo run --locked -p silvan --example workspace -- --smoke
           cargo run --locked -p silvan --example cad_workbench -- --smoke
           cargo run --locked -p silvan --example cad_workbench -- --input-smoke
+          cargo run --locked -p silvan --example cad_workbench -- --input-smoke --comma
           cargo run --locked -p silvan --example cad_workbench --features devtools,headless -- --scenario target/cad-session
           cargo run --locked -p silvan --example cad_workbench --features devtools,headless -- --recovery-smoke
           SILVAN_GANTT_SMOKE=1 cargo run --locked -p silvan --example gantt
