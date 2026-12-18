@@ -8,5 +8,37 @@
       <position force="yes"><x>24</x><y>24</y></position>
       <focus>no</focus>
     </application>
+    <!-- live_views waits for all four first frames. Removing Closing must
+         not expose or transfer activation to another measured surface. -->
+    <application title="Assembly">
+      <position force="yes"><x>24</x><y>40</y></position>
+      <focus>yes</focus>
+    </application>
+    <application title="Detail">
+      <position force="yes"><x>740</x><y>40</y></position>
+      <focus>no</focus>
+    </application>
+    <application title="Idle">
+      <position force="yes"><x>1120</x><y>40</y></position>
+      <focus>no</focus>
+    </application>
+    <application title="Closing">
+      <position force="yes"><x>1390</x><y>40</y></position>
+      <focus>no</focus>
+    </application>
+    <!-- Leave room for the workbench and its inspector to the right of
+         the session and the inactive document. The peer must stay idle. -->
+    <application title="Silvan   /   Session">
+      <position force="yes"><x>24</x><y>40</y></position>
+      <focus>yes</focus>
+    </application>
+    <application title="Silvan   /   Assembly B">
+      <position force="yes"><x>24</x><y>325</y></position>
+      <focus>no</focus>
+    </application>
+    <application title="Silvan   /   Assembly A">
+      <position force="yes"><x>1200</x><y>40</y></position>
+      <focus>yes</focus>
+    </application>
   </applications>
 </openbox_config>

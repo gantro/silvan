@@ -46,11 +46,7 @@ fn press(v: &mut InputView<'_>, key: &str, primary: bool) -> silvan::Result<()> 
     Ok(())
 }
 
-fn main() -> silvan::Result<()> {
-    if std::env::args().any(|a| a == "--bench") {
-        return bench::run();
-    }
-    let smoke = std::env::args().any(|a| a == "--smoke");
+fn studio() -> (Commands, View) {
     let commands = Commands::new();
     let toolbar = Toolbar::new(vec![GRID, FIT, LOCK, REMAP, RESET], 3);
     let document = CommandScope::Document;
@@ -154,8 +150,50 @@ fn main() -> silvan::Result<()> {
             child { palette }
         </main>
     };
+    (commands, root)
+}
+
+// A native blur between presentations correctly dismisses a popup. Dispatch
+// the synthetic keyboard sequence in one UI turn, then present each captured
+// scene on its own frame. Never send an activation key to a dismissed menu.
+fn smoke_scenes(
+    v: &mut InputView<'_>,
+    commands: &Commands,
+) -> silvan::Result<[silvan::DisplayList; 2]> {
+    let [opener, menu, display, palette] = ["open", "view", "display", "palette"]
+        .map(|name| v.document.find_id(v.root, name).unwrap());
+    v.handle(InputEvent::WindowFocus)?;
+    v.focus_node(opener)?;
+    assert_eq!(v.focused(), Some(opener));
+    press(v, "ArrowDown", false)?;
+    assert_eq!(v.active_popup(), Some(menu));
+    press(v, "ArrowRight", false)?;
+    v.refresh()?;
+    assert_eq!(v.active_popup(), Some(display));
+    assert!(v.layout.visible_bounds(display).is_some());
+    let submenu = v.scene(Color([255; 4]));
+    press(v, "Enter", false)?;
+    assert_eq!(commands.get(GRID).unwrap().checked, Some(true));
+    assert_eq!(v.focused(), Some(opener));
+    press(v, "p", true)?;
+    v.refresh()?;
+    assert_eq!(v.active_popup(), Some(palette));
+    assert!(v.layout.visible_bounds(palette).is_some());
+    let search = v.scene(Color([255; 4]));
+    press(v, "Escape", false)?;
+    assert!(v.active_popup().is_none());
+    assert_eq!(v.focused(), Some(opener));
+    Ok([submenu, search])
+}
+
+fn main() -> silvan::Result<()> {
+    if std::env::args().any(|a| a == "--bench") {
+        return bench::run();
+    }
+    let smoke = std::env::args().any(|a| a == "--smoke");
+    let (commands, root) = studio();
     let mut windows = app()?.windows::<()>()?;
-    let mut frame = 0;
+    let mut scenes = None;
     windows.open(
         |a| a,
         || root,
@@ -166,34 +204,14 @@ fn main() -> silvan::Result<()> {
                     v.focus_node(v.document.find_id(v.root, "open").unwrap())?;
                 }
                 InputWindowEvent::Presented if smoke => {
-                    frame += 1;
-                    match frame {
-                        1 => {
-                            // Initial native activation can change between Opened
-                            // and the first frame, especially in a headless session.
-                            // Start the synthetic keyboard sequence from a focused window.
-                            v.handle(InputEvent::WindowFocus)?;
-                            let opener = v.document.find_id(v.root, "open").unwrap();
-                            v.focus_node(opener)?;
-                            assert_eq!(v.focused(), Some(opener));
-                            press(v, "ArrowDown", false)?;
-                            press(v, "ArrowRight", false)?;
-                            assert_eq!(v.active_popup(), v.document.find_id(v.root, "display"));
-                        }
-                        2 => {
-                            assert_eq!(v.active_popup(), v.document.find_id(v.root, "display"));
-                            press(v, "Enter", false)?;
-                            assert_eq!(commands.get(GRID).unwrap().checked, Some(true));
-                            press(v, "p", true)?;
-                        }
-                        _ => {
-                            assert_eq!(v.active_popup(), v.document.find_id(v.root, "palette"));
-                            press(v, "Escape", false)?;
-                            assert_eq!(v.focused(), v.document.find_id(v.root, "open"));
-                            println!("Command menu, palette, activation and focus passed.");
-                            return Ok(WindowAction::Close);
-                        }
+                    if scenes.is_none() {
+                        scenes = Some(smoke_scenes(v, &commands)?.into_iter());
                     }
+                    if let Some(scene) = scenes.as_mut().unwrap().next() {
+                        return Ok(WindowAction::Replace(scene));
+                    }
+                    println!("Command menu, palette, activation and focus passed.");
+                    return Ok(WindowAction::Close);
                 }
                 _ => return Ok(WindowAction::Keep),
             }
@@ -201,4 +219,25 @@ fn main() -> silvan::Result<()> {
         },
     )?;
     windows.run()
+}
+
+#[test]
+fn smoke_handles_native_blur_without_changing_menu_dismissal() {
+    let (commands, root) = studio();
+    let mut v = app().unwrap().mount(|| root).unwrap();
+    v.set_commands(commands.clone()).unwrap();
+    let opener = v.document.find_id(v.root, "open").unwrap();
+    v.focus_node(opener).unwrap();
+    press(&mut v, "ArrowDown", false).unwrap();
+    press(&mut v, "ArrowRight", false).unwrap();
+    assert_eq!(v.active_popup(), v.document.find_id(v.root, "display"));
+    v.handle(InputEvent::WindowBlur).unwrap();
+    assert_eq!(v.active_popup(), None);
+    assert_eq!(commands.get(GRID).unwrap().checked, Some(false));
+    let [menu, palette] = smoke_scenes(&mut v, &commands).unwrap();
+    v.handle(InputEvent::WindowBlur).unwrap();
+    assert!(!menu.commands.is_empty() && !palette.commands.is_empty());
+    v.handle(InputEvent::WindowFocus).unwrap();
+    assert_eq!(v.focused(), Some(opener));
+    assert_eq!(commands.get(GRID).unwrap().checked, Some(true));
 }

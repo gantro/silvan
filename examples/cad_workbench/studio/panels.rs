@@ -109,6 +109,9 @@ impl Inspector {
                 match e {
                     InputWindowEvent::Presented if first && auto => {
                         first = false;
+                        // The first native paint can precede activation. Exercise
+                        // the saved focus target without assigning one here.
+                        v.handle(InputEvent::WindowFocus)?;
                         let id = width(v);
                         assert_eq!(v.editor(id).unwrap().value(), "17 mm");
                         assert_eq!(v.focused(), Some(id));

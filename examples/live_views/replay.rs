@@ -470,15 +470,13 @@ pub fn run(warmup: usize, cycles: usize) -> silvan::Result<()> {
         retired: 0,
         finished: false,
     }));
-    for (i, (title, width)) in [
+    let windows_to_open = [
         ("Assembly", 640),
         ("Detail", 320),
         ("Idle", 160),
         ("Closing", 160),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    ];
+    for (i, (title, width)) in windows_to_open.into_iter().enumerate() {
         let shared = state.clone();
         let mut pending = None;
         let handle = windows.open(
@@ -538,8 +536,19 @@ pub fn run(warmup: usize, cycles: usize) -> silvan::Result<()> {
     }
     let handles = state.borrow().windows.clone();
     thread::spawn(move || {
-        while handles.iter().any(|h| h.last_presentation().is_none()) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while let Some(i) = handles.iter().position(|h| h.last_presentation().is_none()) {
             if handles.iter().any(|h| !h.is_open()) {
+                return;
+            }
+            if Instant::now() >= deadline {
+                eprintln!(
+                    "Timed out waiting for the first presentation of '{}'. Check for overlapping or occluded windows.",
+                    windows_to_open[i].0
+                );
+                for window in &handles {
+                    window.close();
+                }
                 return;
             }
             thread::sleep(Duration::from_millis(5));

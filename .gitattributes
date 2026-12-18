@@ -5,3 +5,4 @@ assets/leaf.svg text eol=lf
 docs/media/*.png binary
 docs/media/*.apng binary
 benchmarks/results/**/*.ppm binary
+.github/workflows/*.sh text eol=lf

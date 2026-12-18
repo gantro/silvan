@@ -55,7 +55,7 @@ jobs:
           }
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --locked --workspace
-      - run: cargo test --locked -p silvan --example editor_preview
+      - run: cargo test --locked -p silvan --example editor_preview --example commands
       - run: cargo test --locked -p silvan --no-default-features --features macros --test counter
       - run: cargo test --locked -p silvan --no-default-features --features macros --test css_layout
       - run: cargo test --locked -p silvan --no-default-features --features macros,runtime-html --test css_layout
@@ -99,6 +99,7 @@ jobs:
           cargo test --locked -p silvan --no-default-features --features headless,slug --test text_modes
       - name: Verify native backend, shared surfaces and idle submissions
         if: runner.os != 'Linux'
+        timeout-minutes: 20
         shell: bash
         run: |
           cargo run --locked -p silvan-winit --example desktop_probe -- ${{ matrix.backend }}
@@ -139,6 +140,7 @@ jobs:
           WGPU_BACKEND=gl xvfb-run -a cargo test --locked -p silvan --all-features --test gpu_pixels --test text_pixels --test text_modes --test canvas --test multilingual --test vector_boxes
       - name: Verify offscreen pixels and window presentation
         if: runner.os == 'Linux'
+        timeout-minutes: 20
         env:
           RUST_TEST_THREADS: '1'
           WGPU_BACKEND: vulkan
@@ -158,16 +160,29 @@ jobs:
           xvfb-run -a cargo run --locked -p silvan --example dashboard -- --smoke
           xvfb-run -a cargo run --locked -p silvan --example viewport -- --smoke
           xvfb-run -a cargo run --locked -p silvan --example picking -- --smoke
-          xvfb-run -a cargo run --locked -p silvan --example live_views --features devtools,headless -- --smoke
           xvfb-run -a cargo run --locked -p silvan --example assembly -- --smoke
           xvfb-run -a cargo run --locked -p silvan --example commands -- --smoke
           xvfb-run -a cargo run --locked -p silvan --example workspace -- --smoke
           xvfb-run -a cargo run --locked -p silvan --example cad_workbench -- --smoke
-          xvfb-run -a cargo run --locked -p silvan --example cad_workbench --features devtools,headless -- --scenario target/cad-session
-          xvfb-run -a cargo run --locked -p silvan --example cad_workbench --features devtools,headless -- --recovery-smoke
           SILVAN_GANTT_SMOKE=1 xvfb-run -a cargo run --locked -p silvan --example gantt
           xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke editor-first
           xvfb-run -a cargo run --locked -p silvan --example editor_preview --features hot-reload -- --smoke preview-first
+
+      - name: Verify Linux multi-window presentation, docking and recovery
+        if: runner.os == 'Linux'
+        timeout-minutes: 15
+        run: |
+          # Bare Xvfb stacks the four views at (0, 0). Covered windows may
+          # never present, and moving focus through the idle peer repaints it.
+          smoke() {
+            echo "Running $*"
+            timeout --kill-after=10s 4m xvfb-run -a -s "-screen 0 3200x2048x24" \
+              bash .github/workflows/with-openbox.sh cargo run --locked -p silvan \
+              --features devtools,headless --example "$@"
+          }
+          smoke live_views -- --smoke
+          smoke cad_workbench -- --scenario target/cad-session
+          smoke cad_workbench -- --recovery-smoke
 
       - name: Verify runtime windows, both close orders and device recovery
         if: runner.os != 'Linux'
@@ -175,17 +190,8 @@ jobs:
       - name: Verify runtime windows on Linux Vulkan
         if: runner.os == 'Linux'
         run: |
-          # Keep the instrumented peer away from the initial X pointer.
-          # Openbox resolves relative config paths after changing directory.
-          xvfb-run -a -s "-screen 0 1920x1080x24" sh -ec '
-            openbox --sm-disable --config-file "$GITHUB_WORKSPACE/.github/workflows/runtime-openbox.xml" >"$RUNNER_TEMP/runtime-wm.log" 2>&1 &
-            for attempt in $(seq 1 50); do
-              xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id" && break
-              sleep 0.1
-            done
-            xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id" || { cat "$RUNNER_TEMP/runtime-wm.log"; exit 1; }
-            exec python tools/baseline/runtime.py --output target/runtime-windows.json
-          '
+          xvfb-run -a -s "-screen 0 1920x1080x24" bash .github/workflows/with-openbox.sh \
+            python tools/baseline/runtime.py --output target/runtime-windows.json
       - name: Verify retained editor edits and per-window frames
         if: runner.os != 'Linux'
         run: python benchmarks/run.py --editor-only --backend ${{ matrix.backend }} --output target/editor-edits.json
