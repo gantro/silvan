@@ -385,6 +385,41 @@ class WorkbenchChecks(unittest.TestCase):
             counters = session["windows"][key]
             self.assertEqual(counters["low"], counters["high"], key)
 
+    def test_b8_eight_hour_windows_run(self):
+        folder = RESULTS/"b8-eight-hour"
+        bench.audit(folder)
+        report = json.loads((folder/"lifecycle.json").read_text())
+        candidate = json.loads((RESULTS/"candidate/lifecycle.json").read_text())
+        for key in ("executable_sha256", "fixture_sha256", "crop_sha256", "recovered"):
+            self.assertEqual(report[key], candidate[key], key)
+        self.assertTrue(report["reference"] and report["launch_ok"])
+        self.assertIn("--full", report["command"])
+        self.assertFalse(report["scenario"]["failures"])
+        session = report["endurance"]
+        self.assertTrue(session["full_duration"])
+        self.assertGreaterEqual(session["elapsed_ms"], 28_800_000)
+        self.assertFalse(session["failures"])
+        self.assertEqual(session["cycles"], 1000)
+        self.assertEqual(session["device_recoveries"], 51)
+        self.assertEqual(session["counts"], candidate["endurance"]["counts"])
+        self.assertEqual(session["counts"]["access_adapters"], 1)
+        self.assertEqual(session["redraw"]["idle_intervals"], 1000)
+        self.assertEqual(session["redraw"]["first_causes"],
+                         {"style": 1, "focus-lost": 1000, "device-recovery": 51})
+
+        # The first and last five samples have opposite majorities of recovery cycles.
+        # Verify the like-phase comparisons in the report against the original samples.
+        with (folder/"endurance.txt").open(encoding="utf-8") as trace:
+            points = [r for r in csv.reader(trace, delimiter="\t") if r[0] == "checkpoint"]
+        for phase, heap_delta, ws_mib, commit_mib in ((50, 64, 1.35, 1.39), (0, 872, 3.18, 3.58)):
+            samples = [p for p in points if int(p[1]) % 100 == phase]
+            self.assertEqual(len(samples), 10)
+            self.assertEqual(int(samples[-1][3])-int(samples[0][3]), heap_delta)
+            for values, expected in (([int(p[9]) for p in samples], ws_mib),
+                                     ([json.loads(p[10])["private_commit"] for p in samples], commit_mib)):
+                delta = median(values[-5:])-median(values[:5])
+                self.assertEqual(round(delta/2**20, 2), expected)
+
     def test_pending_focus_paint_must_complete_before_idle(self):
         # The host lost focus while opening the documents. On a busy runner
         # that paint can still be queued when the GPU drain completes.

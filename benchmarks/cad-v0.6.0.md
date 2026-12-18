@@ -1132,7 +1132,7 @@ The [65 Windows snapshots](results/v0.6.0/m9/windows-dx12/b8-aborted/first/kinds
 
 #### B8 Windows retirement and repaint replay
 
-**17 December 2026 · 1,000-cycle functional run passed · Eight-hour run on hold.** The [release build and report](results/v0.6.0/m9/windows-dx12/b8-retirement/lifecycle.json) identify source `6ea0d243b96b+b1cc7ccadb54495f`, Windows 11 26300, Ryzen 5 5600X, Balanced power, RTX 4060 DX12 32.0.16.1088, 3840 × 2160 at 150% and 1680 × 1050 at 100%. Default features including accessibility, plus devtools and headless, rustc 1.100.1, fresh processes and warm OS and driver caches. The executable hash is recorded in the report. The unpaced [session](results/v0.6.0/m9/windows-dx12/b8-retirement/endurance.txt) ran for **205.838 seconds**. Both interrupted traces remain archived.
+**17 December 2026 · 1,000-cycle functional run passed · Eight-hour run deferred at the time.** The [release build and report](results/v0.6.0/m9/windows-dx12/b8-retirement/lifecycle.json) identify source `6ea0d243b96b+b1cc7ccadb54495f`, Windows 11 26300, Ryzen 5 5600X, Balanced power, RTX 4060 DX12 32.0.16.1088, 3840 × 2160 at 150% and 1680 × 1050 at 100%. Default features including accessibility, plus devtools and headless, rustc 1.100.1, fresh processes and warm OS and driver caches. The executable hash is recorded in the report. The unpaced [session](results/v0.6.0/m9/windows-dx12/b8-retirement/endurance.txt) ran for **205.838 seconds**. Both interrupted traces remain archived.
 
 **Repaint evidence.** A development build installed the replacement host surface before the host drew its first recovery frame. At cycle 20 the idle assertion saw 22 → 23 frames. With [scheduling diagnostics](results/v0.6.0/m9/windows-dx12/b8-retirement/diagnostics.json), the matching cycle showed a queued device recovery at frame 22. The [session host](../examples/cad_workbench/studio/endurance.rs) now completes that pending recovery before draining the device and timing idle. Frame 23 was then present at both boundaries. This explains a reproducible recovery race. Neither earlier aborted session recorded its triggering event, and neither failed at a scheduled recovery.
 
@@ -1164,7 +1164,7 @@ python -B benchmarks/workbench.py --validate --output benchmarks/results/v0.6.0/
 
 **17 December 2026 (local) · Passed 1,000 functional cycles in 223.898 s.** The [release report](results/v0.6.0/m9/windows-dx12/b8-repaint/lifecycle.json) records commit `b0f535c0a811`, the executable and fixture hashes, and the command. The Windows 11 build 26300 desktop used a Ryzen 5 5600X on Balanced power and an RTX 4060 with DX12 driver 32.0.16.1088. The workbench ran at 150% on the 3840 × 2160 display with a 1680 × 1050 display at 100%. Rust 1.100.1 built the default features including accessibility, plus devtools and headless. Processes started fresh with warm OS and driver caches.
 
-The [raw session](results/v0.6.0/m9/windows-dx12/b8-repaint/endurance.txt) recorded **zero presentations in 1,000 idle intervals**. The host presented once at startup and 51 times for device recovery. In all 50 cases where a recovery frame was pending at retirement, the frame arrived before the idle timer started. The median time from the wait record to presentation was 14.19 ms. No paint was pending at either boundary of any interval. The intervals totaled 3.500 s in this unpaced run. **Eight-hour qualification remains on hold.**
+The [raw session](results/v0.6.0/m9/windows-dx12/b8-repaint/endurance.txt) recorded **zero presentations in 1,000 idle intervals**. The host presented once at startup and 51 times for device recovery. In all 50 cases where a recovery frame was pending at retirement, the frame arrived before the idle timer started. The median time from the wait record to presentation was 14.19 ms. No paint was pending at either boundary of any interval. The intervals totaled 3.500 s in this unpaced run. Eight-hour qualification was deferred at the time.
 
 The [previous run](#b8-windows-retirement-and-repaint-replay) took 205.838 s and recorded 1,000 host paints triggered by focus loss. This run took 8.8% longer and recorded no such paints or ordinary `redraw-wait` events. The different native event sequences limit timing comparisons. The [hosted Windows](https://github.com/gantro/silvan/actions/runs/50207038474/job/154841973633) and [macOS](https://github.com/gantro/silvan/actions/runs/50207038474/job/154841973601) scenarios on this commit exercised focus transitions. The [offline tests](../tests/test_workbench.py) also reject a pending focus paint at idle entry.
 
@@ -1186,7 +1186,7 @@ python -B benchmarks/workbench.py --validate --output benchmarks/results/v0.6.0/
 
 #### M9 frozen Windows candidate replay
 
-**17 December 2026 (local) · 40/40 B7 traces and 1,000 functional B8 cycles passed.** Long-session memory qualification remains on hold. The Windows replay used the last green main commit `b0f535c0a811346ac9e175a126368b432955c135` as the candidate. There was no 0.6.0 release-candidate tag. The manifests still identify 0.5.0.
+**17 December 2026 (local) · 40/40 B7 traces and 1,000 functional B8 cycles passed.** The [subsequent eight-hour run](#b8-eight-hour-windows-run) used the same executable. The Windows replay used the last green main commit `b0f535c0a811346ac9e175a126368b432955c135` as the candidate. There was no 0.6.0 release-candidate tag. The manifests still identify 0.5.0.
 
 The [frame report](results/v0.6.0/m9/windows-dx12/candidate/frames.json) records `b0f535c0a811+b7b92fa91e10a35c`. Pending benchmark documentation caused the runner to append a source fingerprint. All 345 tracked inputs checked across the manifests, lockfile, crates, assets, examples, benchmark code and tools matched the commit after line-ending normalization. Recomputing the fingerprint from Git gave the same suffix. The [input inventory](results/v0.6.0/m9/windows-dx12/candidate/inputs.json) uses `9c0c4f1` for the frozen 0.5.0 control. All five fixture hashes and the workbench fixture matched. Frame, resize and lifecycle reports share one executable SHA-256 with the [previous short replay](#b8-windows-replay-after-the-repaint-fixes).
 
@@ -1223,7 +1223,7 @@ The [lifecycle run](results/v0.6.0/m9/windows-dx12/candidate/lifecycle.json) com
 | Working set / private working set / private commit change | +8.94 / +8.70 / +8.70 MiB | +5.91 / +5.86 / +6.52 MiB |
 | Last five versus preceding five, working set / private commit | +0.74 / +0.68 MiB | +0.34 / +0.83 MiB |
 
-The first and last five checkpoints differ in recovery phase mix. Their live-heap medians differed by −758,092 bytes. The two same-phase comparisons above are more informative. Successive four-checkpoint blocks balance both phases. Working-set medians were 337.72, 343.32, 342.27, 344.58 and 344.73 MiB. Private commit medians were 642.82, 648.53, 647.43, 649.41 and 650.11 MiB. The smaller overall working-set increase mainly reflects a higher starting median. The late increases still need the uninterrupted eight-hour check.
+The first and last five checkpoints differ in recovery phase mix. Their live-heap medians differed by −758,092 bytes. The two same-phase comparisons above are more informative. Successive four-checkpoint blocks balance both phases. Working-set medians were 337.72, 343.32, 342.27, 344.58 and 344.73 MiB. Private commit medians were 642.82, 648.53, 647.43, 649.41 and 650.11 MiB. The smaller overall working-set increase mainly reflects a higher starting median. The late increases prompted the [eight-hour check](#b8-eight-hour-windows-run).
 
 **Regression controls.** The [control command](results/v0.6.0/m9/windows-dx12/candidate/controls.json) returned nonzero only for the historical [fully mounted tree](results/v0.6.0/m9/windows-dx12/candidate/cad.json). All five processes missed selection and toggle at 10k, with median p95 of 18.8187 and 193.4963 ms against 8 and 16 ms. B1–B6 and input passed for the workbench.
 
@@ -1276,4 +1276,41 @@ For the diagnostic, apply the patch to each temporary export and build with `car
 python -B benchmarks/workbench.py --validate --output benchmarks/results/v0.6.0/m9/windows-dx12/candidate
 python -B tests/test_workbench.py
 python -B tests/test_cad_bench.py
+```
+
+#### B8 eight-hour Windows run
+
+**18 December 2026 · Passed on the first attempt.** The [release report](results/v0.6.0/m9/windows-dx12/b8-eight-hour/lifecycle.json) records one continuous 28,800,000 ms session from approximately 00:17 to 08:17 Eastern. The runner exited 0 with full sampling enabled. No time from earlier attempts contributed. Checkout `15be5303a75c` added benchmark evidence to `b0f535c`. The executable SHA-256 and all five fixture hashes match the [frozen Windows candidate](#m9-frozen-windows-candidate-replay).
+
+The reference desktop ran Windows 11 build 26300 on a Ryzen 5 5600X with Balanced power, GeForce RTX 4060 and DX12 driver 32.0.16.1088. The host used 3840 × 2160 at 150% with a 1680 × 1050 secondary at 100%. Rust 1.100.1 built the release workbench with default features including accessibility, plus devtools and headless. Processes started fresh with warm OS and driver caches. A temporary Windows execution request kept the display and system awake during the run.
+
+| Check | Observed result |
+| --- | --- |
+| Startup and recovery | Ten launches took 725.13 ms median and 821.94 ms maximum against limits of 1,500 and 2,500 ms. The forced exit, separate-process recovery and [two close orders](results/v0.6.0/m9/windows-dx12/b8-eight-hour/scenario.txt) passed. The [restored model](results/v0.6.0/m9/windows-dx12/b8-eight-hour/recovery.model) and [2× crop](results/v0.6.0/m9/windows-dx12/b8-eight-hour/crop.ppm) matched the candidate byte for byte. |
+| Documents | All 900 assemblies of 10,000 parts and 100 of 100,000 matched their saved hashes, revision 4, Width focus and undo/redo depths 2/0. Each close order ran 500 times. |
+| Resource retirement | Every checkpoint matched all 12 resource counts. One accessibility adapter remained with the host. No captures, pickers, producer bindings or producer targets survived. |
+| Device recovery | All 51 controlled recreations completed. Median 409.92 ms, p95 490.59 ms and p99 496.35 ms. The test used a healthy DX12 device. |
+| Repaint and idle | Of 1,052 host presentations, the first recorded cause was style once, focus loss 1,000 times and recovery 51 times. All 50 pending recovery frames arrived before idle entry, a median wait of 7.69 ms. **Zero idle presentations** across 1,000 intervals totaling 28,524.98 s (99.05% of elapsed time). |
+| Live Rust heap | Peak increase of 1,960 bytes from cycle 50 against 8 MiB. Last five minus first five medians gave −774,324 bytes against 2 MiB. The high-water mark during the workload was 60,783,068 bytes. |
+| GPU memory | 1,179,648 accounted bytes and 262,144 glyph cache bytes at all 20 checkpoints. Peak and median increases were zero against 32 and 8 MiB. |
+| Windows objects | 505–507 handles, 10 GDI and 24–25 USER objects. Every sample had 20 mutexes and 10 section handles. Committed mapped memory rose by one 4,096-byte page at cycle 200 and stayed at 31,629,312 bytes through cycle 1,000. |
+
+**Process memory.** The [raw trace](results/v0.6.0/m9/windows-dx12/b8-eight-hour/endurance.txt) records a checkpoint every 50 cycles. Device recovery ran on cycle 1 and every 20 cycles thereafter. Samples 100, 200, …, 1,000 therefore follow recovery immediately. Samples 50, 150, …, 950 follow it by ten cycles. The first five checkpoints include three of the latter, while the last five include three of the former. The table retains the original comparison and also compares the first and last five samples of each phase separately.
+
+| Change in median | All checkpoints | Immediately after recovery | Ten cycles later |
+| --- | ---: | ---: | ---: |
+| Working set | +67.21 MiB | +3.18 MiB | +1.35 MiB |
+| Private working set | +67.16 MiB | +3.12 MiB | +1.30 MiB |
+| Private commit | +227.30 MiB | +3.58 MiB | +1.39 MiB |
+| Live Rust heap | −774,324 B | −664 B | +392 B |
+
+Working set and private commit fell at **every** checkpoint following a higher recovery sample, nine comparisons in total. The median drops were 63.48 and 224.25 MiB respectively. Blocks of four consecutive samples contain two of each phase. Their working-set medians were 241.45, 246.72, 261.47, 261.24 and 262.04 MiB. Private commit medians were 465.62, 470.35, 485.42, 485.24 and 486.55 MiB. Comparing individual endpoints, live heap changed by +872 bytes from cycle 100 to 1,000 and +64 bytes from 50 to 950.
+
+**Decision.** The Windows eight-hour limits passed. Recovery timing accounts for most of the difference between the first and last five process samples. The smaller changes within phases had no matching rise in live resource counts, GPU allocations or queue handles. The counters cannot attribute all private allocations or establish behavior beyond eight hours. The remaining physical backends still need their 100-cycle checks.
+
+The report includes the original invocation. Recompute the archived measurements and the phase comparisons offline with the following commands.
+
+```sh
+python -B benchmarks/workbench.py --validate --output benchmarks/results/v0.6.0/m9/windows-dx12/b8-eight-hour
+python -B tests/test_workbench.py
 ```
