@@ -227,6 +227,70 @@ jobs:
           path: target/benchmark.json
           if-no-files-found: warn
 
+  workbench:
+    name: Workbench 100 cycles (${{ matrix.display }}, ${{ matrix.backend }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04]
+        display: [x11, wayland]
+        backend: [vulkan, gl]
+        include:
+          - { os: macos-latest, display: macos, backend: metal }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: stable
+      CARGO_INCREMENTAL: '0'
+      WGPU_BACKEND: ${{ matrix.backend }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Mesa and desktop test environments
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers libegl-mesa0 libgles2 libgl1-mesa-dri \
+            libxkbcommon-x11-0 xvfb xauth openbox x11-utils weston
+      - name: Fetch dependencies for the offline release build
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo fetch --locked
+      - name: Check both close orders, recovery, export and 100 document cycles
+        shell: bash
+        timeout-minutes: 24
+        run: |
+          runner=()
+          case "${{ matrix.display }}" in
+            x11)
+              unset WAYLAND_DISPLAY
+              runner=(xvfb-run -a -s "-screen 0 3200x2048x24" bash .github/workflows/with-openbox.sh)
+              ;;
+            wayland)
+              unset DISPLAY
+              export XDG_RUNTIME_DIR="$(mktemp -d)" WAYLAND_DISPLAY=silvan-ci
+              weston --backend=headless --renderer=pixman --width=3200 --height=2048 \
+                --no-config --idle-time=0 --socket="$WAYLAND_DISPLAY" &
+              wm=$!
+              trap 'kill "$wm" 2>/dev/null || true' EXIT
+              for attempt in {1..50}; do
+                test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && break
+                kill -0 "$wm"
+                sleep 0.1
+              done
+              test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+              ;;
+          esac
+          "${runner[@]}" python3 -B benchmarks/workbench.py --only lifecycle --cycles 100 \
+            --backend "$WGPU_BACKEND" --display "GitHub hosted ${{ matrix.display }}" --output target/workbench
+          python3 -B benchmarks/workbench.py --validate --output target/workbench
+      - name: Preserve lifecycle reports and partial traces
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: workbench-${{ matrix.display }}-${{ matrix.backend }}
+          path: target/workbench/
+          if-no-files-found: warn
+
   package:
     runs-on: ubuntu-latest
     env:

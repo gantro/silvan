@@ -574,6 +574,55 @@ class WorkbenchChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bench.endurance(self.session.replace(original, corrupt), 1000)
 
+    def test_hosted_lifecycle_allocator_capabilities(self):
+        # Replay the first 100 real cycles with each backend's allocator capability.
+        rows = []
+        for line in (RESULTS/"candidate/endurance.txt").read_text().splitlines():
+            row = line.split("\t")
+            rows.append(row)
+            if row[:3] == ["redraw", "100", "idle-end"]:
+                rows.append(["completed", "100", str(int(row[3])//1000)])
+                break
+        checkpoints = [r for r in rows if r[0] == "checkpoint"]
+        self.assertEqual(len(checkpoints), 2)
+
+        def replay(backend, gpu, functional=True, heap=100):
+            rows[0][3] = backend.capitalize()
+            for point, value in zip(checkpoints, gpu, strict=True):
+                point[3], point[6] = str(heap), str(value)
+            log = "\n".join("\t".join(r) for r in rows)
+            return bench.endurance(log, 100, backend=backend, functional=functional)
+
+        for backend in ("metal", "gl"):
+            result = replay(backend, [-1, -1])
+            self.assertFalse(result["failures"])
+            self.assertEqual(result["unavailable"], ["gpu"])
+            self.assertNotIn("gpu", result["growth"])
+            self.assertEqual(result["redraw"]["idle_intervals"], 100)
+            self.assertEqual(result["device_recoveries"], 6)
+            self.assertFalse(result["full_duration"])
+            for samples in ([-1, 2], [2, -1], [-2, -2]):
+                self.assertIn("gpu unavailable", replay(backend, samples)["failures"])
+            self.assertIn("gpu unavailable", replay(backend, [-1, -1], functional=False)["failures"])
+            self.assertIn("heap unavailable", replay(backend, [-1, -1], heap=-1)["failures"])
+            self.assertIn("gpu", replay(backend, [1, 64*2**20])["failures"])
+        for backend in ("vulkan", "dx12"):
+            self.assertIn("gpu unavailable", replay(backend, [-1, -1])["failures"])
+            self.assertFalse(replay(backend, [1, 1])["failures"])
+        with self.assertRaisesRegex(ValueError, "unexpected workbench backend"):
+            bench.endurance(self.session, 1000, backend="metal", functional=True)
+
+    def test_reference_startup_budget_is_distinct_from_hosted_timings(self):
+        slow = [3_000_000_000]*10
+        for backend in ("metal", "gl", "vulkan"):
+            report = dict(reference=False, command=["--only", "lifecycle", "--cycles", "100"], backend=backend)
+            self.assertIsNone(bench.launch_status(report, slow))
+            with self.assertRaisesRegex(ValueError, "invalid launch"):
+                bench.launch_status(report, slow[:-1])
+            report["command"].append("--full")
+            self.assertFalse(bench.launch_status(report, slow))
+        self.assertFalse(bench.launch_status(dict(reference=True, backend="dx12"), slow))
+
     def test_memory_and_duration(self):
         rows = [line.split("\t") for line in self.session.splitlines()]
         for col, name in [(3, "heap"), (6, "gpu")]:

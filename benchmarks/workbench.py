@@ -145,9 +145,11 @@ def redraw_summary(lines, cycles):
                 first_causes=dict(causes))
 
 
-def endurance(log, cycles):
+def endurance(log, cycles, *, backend=None, functional=False):
     lines = [s.split("\t") for s in log.splitlines()]
     require(lines[0][0] == "host" and lines[-1][:2] == ["completed", str(cycles)], "incomplete session")
+    require(len(lines[0]) == 5 and (backend is None or lines[0][3].lower() == backend),
+            "unexpected workbench backend")
     ms = int(lines[-1][2])
     runs = [r for r in lines if r[0] == "cycle"]
     require(len(runs) == cycles, "missing cycle")
@@ -157,6 +159,7 @@ def endurance(log, cycles):
         require(int(n) == i and int(size) == parts and digest == model_hash(parts) and rev == "4"
                 and focus == "width" and depth == "[2,0]" and order == ("AB" if i%2 else "BA"),
                 f"bad state after cycle {i}")
+        require((int(recovery) > 0) == (i == 1 or i % 20 == 0), f"bad recovery at cycle {i}")
         if int(recovery):
             recoveries.append(int(recovery))
     require(len(recoveries) == 1+cycles//20, "missing device recovery")
@@ -169,8 +172,15 @@ def endurance(log, cycles):
             all(json.loads(p[2]) == counts for p in points), "resource retention")
     growth = {}
     failed = []
+    diagnostics = {}
     for name, col, high, trend in (("heap", 3, 8, 2), ("gpu", 6, 32, 8)):
         values = [int(p[col]) for p in points]
+        # wgpu 31 has no allocator report on Metal or GLES. The workbench
+        # emits -1 for None. Never turn a missing sample into zero growth.
+        if (name == "gpu" and functional and backend in ("metal", "gl")
+                and all(v == -1 for v in values)):
+            diagnostics["unavailable"] = ["gpu"]
+            continue
         if min(values) < 0:
             failed.append(f"{name} unavailable")
             continue
@@ -180,7 +190,6 @@ def endurance(log, cycles):
         if peak > high*2**20 or (delta is not None and delta > trend*2**20):
             failed.append(name)
     # Archived sessions predate per-presentation diagnostics.
-    diagnostics = {}
     if any(r[0] == "redraw" for r in lines):
         diagnostics["redraw"] = redraw_summary(lines, cycles)
     if any(len(p) > 10 for p in points):
@@ -318,6 +327,20 @@ def resize(log, walk, three_displays=False):
     return samples
 
 
+def functional_run(report):
+    """Hosted functional runs have no Windows startup timing requirement."""
+    return (not report["reference"] and "--full" not in report["command"]
+            and report["backend"] in ("metal", "gl", "vulkan"))
+
+
+def launch_status(report, launches):
+    require(len(launches) == 10 and all(type(n) is int and n > 0 for n in launches),
+            "invalid launch measurements")
+    if functional_run(report):
+        return None
+    return median(launches) <= 1.5e9 and max(launches) <= 2.5e9
+
+
 def audit(dest):
     require(any((dest/(name+".json")).is_file()
                 for name in ("frames", "lifecycle", "resize", "monitor-walk")), "no evidence")
@@ -350,7 +373,8 @@ def audit(dest):
         for case in ["scenario", "endurance"]:
             require(case in r, f"incomplete lifecycle report, inspect {case}.txt")
             raw = (dest/(case+".txt")).read_text(encoding="utf8")
-            require(endurance(raw, r[case]["cycles"]) == r[case], "altered checkpoint")
+            measured = endurance(raw, r[case]["cycles"], backend=r["backend"], functional=functional_run(r))
+            require(measured == r[case], "altered checkpoint")
         snapshot = (dest/"recovery.model").read_bytes().replace(b"\r\n", b"\n")
         value = 0xcbf29ce484222325
         for b in snapshot:
@@ -365,10 +389,7 @@ def audit(dest):
                 f"crop\t100x40\t2\t{value:016x}\t{r['backend']}" and pixels.startswith(header)
                 and len(pixels) == len(header)+100*40*3
                 and hashlib.sha256(pixels).hexdigest() == r["crop_sha256"], "changed export")
-        launches = r["launch_ns"]
-        require(len(launches) == 10 and all(type(n) is int and n > 0 for n in launches)
-                and r["launch_ok"] == (median(launches) <= 1.5e9 and max(launches) <= 2.5e9),
-                "launch measurements")
+        require(r["launch_ok"] is launch_status(r, r["launch_ns"]), "launch measurements")
     print("Recomputed raw measurements", dest)
 
 
@@ -390,13 +411,13 @@ def integrated(binary, dest, report, cycles, seconds):
         for i in range(10):
             log = capture(binary, ["--launch"], root/f"launch{i}.txt", 60)
             launches.append(int(log.strip().split("\t")[1]))
-        report.update(launch_ns=launches, launch_ok=median(launches) <= 1.5e9 and max(launches) <= 2.5e9)
+        report.update(launch_ns=launches, launch_ok=launch_status(report, launches))
         for name, count, wait in [("scenario", 2, 0), ("endurance", cycles, seconds)]:
             args = ["--"+name, root/name]
             if name == "endurance":
                 args.extend([str(count), str(wait)])
             raw = capture(binary, args, dest/(name+".txt"), wait+max(120, count*5))
-            report[name] = endurance(raw, count)
+            report[name] = endurance(raw, count, backend=report["backend"], functional=functional_run(report))
             require("redraw" in report[name], "missing redraw instrumentation")
             print(report[name], flush=True)
             write(dest/"lifecycle.json", report)
@@ -465,7 +486,7 @@ def suite(args):
         if args.only in (None, "lifecycle"):
             report = info("B8")
             integrated(binary, dest, report, args.cycles, 28800 if args.full else 0)
-            if (not report["launch_ok"] or report["endurance"]["failures"]
+            if (report["launch_ok"] is False or report["scenario"]["failures"] or report["endurance"]["failures"]
                     or (args.full and not report["endurance"]["full_duration"])):
                 failures.append("lifecycle")
     print("Nonzero checks", failures, "Full sampling requested", args.full)
