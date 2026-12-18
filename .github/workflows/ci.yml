@@ -250,7 +250,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y mesa-vulkan-drivers libegl-mesa0 libgles2 libgl1-mesa-dri \
-            libxkbcommon-x11-0 xvfb xauth openbox x11-utils weston
+            libxkbcommon-x11-0 libwayland-egl1 xvfb xauth openbox x11-utils weston
       - name: Fetch dependencies for the offline release build
         run: |
           rustup toolchain install stable --profile minimal
@@ -260,6 +260,10 @@ jobs:
         timeout-minutes: 24
         run: |
           runner=()
+          # These Linux jobs exercise Mesa software rendering on virtual displays.
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            export LIBGL_ALWAYS_SOFTWARE=1
+          fi
           case "${{ matrix.display }}" in
             x11)
               unset WAYLAND_DISPLAY

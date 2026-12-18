@@ -574,6 +574,15 @@ class WorkbenchChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bench.endurance(self.session.replace(original, corrupt), 1000)
 
+    def test_native_diagnostics_do_not_corrupt_launch_samples(self):
+        # Mesa may print DRI3 warnings before or after a successful Xvfb launch.
+        probe = ("import sys; print('launch_ns\\t139210101', flush=True); "
+                 "print('libEGL warning: DRI3 error', file=sys.stderr)")
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp)/"launch.txt"
+            self.assertEqual(bench.capture(sys.executable, ["-c", probe], output, 10),
+                             "launch_ns\t139210101\n")
+
     def test_hosted_lifecycle_allocator_capabilities(self):
         # Replay the first 100 real cycles with each backend's allocator capability.
         rows = []

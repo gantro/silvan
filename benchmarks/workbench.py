@@ -230,8 +230,10 @@ def process_counters(process):
 
 def capture(binary, args, output, timeout, status=0):
     print("Running", *args, flush=True)
+    # Only stdout carries the trace protocol. Inherit stderr so driver
+    # warnings and panic diagnostics remain visible in the job log.
     with output.open("wb") as log, subprocess.Popen(
-            [binary, *args], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
+            [binary, *args], cwd=ROOT, stdout=subprocess.PIPE) as proc:
         timer = threading.Timer(timeout, proc.kill)
         timer.start()
         prompt = None
@@ -410,7 +412,9 @@ def integrated(binary, dest, report, cycles, seconds):
         launches = []
         for i in range(10):
             log = capture(binary, ["--launch"], root/f"launch{i}.txt", 60)
-            launches.append(int(log.strip().split("\t")[1]))
+            event, elapsed = log.strip().split("\t")
+            require(event == "launch_ns", "unexpected launch record")
+            launches.append(int(elapsed))
         report.update(launch_ns=launches, launch_ok=launch_status(report, launches))
         for name, count, wait in [("scenario", 2, 0), ("endurance", cycles, seconds)]:
             args = ["--"+name, root/name]
