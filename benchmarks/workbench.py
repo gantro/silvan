@@ -102,7 +102,7 @@ def redraw_summary(lines, cycles):
     causes = Counter()
     frames = ended = waits = last = 0
     latest = None
-    idle = False
+    idle = awaiting_frame = False
     for row in lines:
         if row[0] != "redraw":
             continue
@@ -119,14 +119,18 @@ def redraw_summary(lines, cycles):
         if phase == "present":
             require(not idle and first != "-" and (first == "native-paint" or final != "-"),
                     "idle presentation or missing cause")
+            awaiting_frame = False
             frames += 1
             causes[first] += 1
             latest = start, presented
-        elif phase == "recovery-wait":
-            require(not idle, "recovery during idle")
-            waits += 1
+        elif phase in ("recovery-wait", "redraw-wait"):
+            require(not idle and not awaiting_frame, "unexpected wait for presentation")
+            require(phase == "recovery-wait" or first != "-", "missing pending redraw cause")
+            awaiting_frame = True
+            waits += phase == "recovery-wait"
         elif phase == "idle-begin":
             require(not idle and frames, "duplicate idle start")
+            require(not awaiting_frame and first == "-", "pending redraw at idle start")
             idle = True
         elif phase == "idle-end":
             require(idle, "missing idle start")

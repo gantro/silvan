@@ -266,6 +266,26 @@ class WorkbenchChecks(unittest.TestCase):
         self.assertEqual(frame[7], "device-recovery")
         self.assertEqual([int(r[4]) for r in (wait, frame, begin, end)], [22, 23, 23, 23])
 
+    def test_pending_focus_paint_must_complete_before_idle(self):
+        # The host lost focus while opening the documents. On a busy runner
+        # that paint can still be queued when the GPU drain completes.
+        lines = [
+            "redraw 0 present 10 1 4 9 style open 1 3 - 0",
+            "redraw 1 redraw-wait 20 1 4 9 focus-lost focus-lost 11 12 focus-gained 19",
+            "redraw 1 present 25 2 21 24 focus-lost focus-lost 11 12 focus-gained 19",
+            "redraw 1 idle-begin 30 2 21 24 - - 0 0 - 0",
+            "redraw 1 idle-end 40 2 21 24 - - 0 0 - 0",
+        ]
+        rows = [line.split() for line in lines]
+        result = bench.redraw_summary(rows, 1)
+        self.assertEqual(result["first_causes"], {"style": 1, "focus-lost": 1})
+        self.assertEqual(result["recovery_waits"], 0)
+        with self.assertRaisesRegex(ValueError, "pending redraw"):
+            bench.redraw_summary(rows[:2] + rows[3:], 1)
+        rows[1][2] = "idle-begin"
+        with self.assertRaisesRegex(ValueError, "pending redraw"):
+            bench.redraw_summary(rows, 1)
+
     def test_redraw_trace_rejects_idle_frames_gaps_and_missing_boundaries(self):
         raw = (RESULTS/"b8-retirement/scenario.txt").read_text()
         rows = [line.split("\t") for line in raw.splitlines()]

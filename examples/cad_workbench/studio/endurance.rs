@@ -28,7 +28,7 @@ struct Session {
     path: PathBuf,
     counts: Option<Vec<usize>>,
     first: bool,
-    waiting_for_surface: bool,
+    waiting_for_frame: bool,
     idle: bool,
     finished: Rc<Cell<bool>>,
 }
@@ -245,22 +245,32 @@ impl Session {
                 self.active = Some(result?.ok_or("Missing workbench")?)
             }
             InputWindowEvent::Message(Message::OpenA) => self.open_active(h)?,
-            InputWindowEvent::Message(Message::Draining | Message::Finish)
+            InputWindowEvent::Message(Message::Draining | Message::Finish | Message::Check)
                 if self.opener.resources().render_targets == 0
-                    || h.redraw_state().device_recovery =>
+                    || h.redraw_state().first_cause.is_some() =>
             {
-                // The replacement may already exist while its first paint is queued.
-                // Finish that recovery before draining and measuring the idle interval.
-                self.trace("recovery-wait", h);
-                self.waiting_for_surface = true;
-                return Ok(if h.redraw_state().first_cause.is_some() {
+                // A GPU drain doesn't consume a native paint request. The host
+                // may still owe a focus or exposure frame after a document
+                // closes. Present it, then drain again before sampling idle.
+                let state = h.redraw_state();
+                let recovery = self.opener.resources().render_targets == 0 || state.device_recovery;
+                self.trace(
+                    if recovery {
+                        "recovery-wait"
+                    } else {
+                        "redraw-wait"
+                    },
+                    h,
+                );
+                self.waiting_for_frame = true;
+                return Ok(if state.first_cause.is_some() {
                     WindowAction::Keep
                 } else {
                     WindowAction::Refresh
                 });
             }
-            InputWindowEvent::Presented if self.waiting_for_surface => {
-                self.waiting_for_surface = false;
+            InputWindowEvent::Presented if self.waiting_for_frame => {
+                self.waiting_for_frame = false;
                 assert!(h.send(Message::Draining));
             }
             InputWindowEvent::Message(Message::Draining | Message::Finish) => {
@@ -328,7 +338,7 @@ pub fn run(args: &[String]) -> silvan::Result<()> {
         path: dir.join("assembly.svnmodel"),
         counts: None,
         first: true,
-        waiting_for_surface: false,
+        waiting_for_frame: false,
         idle: false,
         finished: finished.clone(),
     };
