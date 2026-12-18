@@ -15,6 +15,33 @@ fn place(app: App<'_>, x: f32, y: f32) -> App<'_> {
     }
 }
 
+// AppKit can transfer key-window status after the first presentation or
+// after the last document has closed. A clean GPU queue doesn't guarantee
+// delivery of those events. Keep the UI loop running until the observed
+// window has been quiet, before touching the model or starting idle checks.
+pub(super) fn activation_settled(
+    receiver: &WindowHandle<Message>,
+    observed: &WindowHandle<Message>,
+    start: Instant,
+    retry: Message,
+) -> bool {
+    if !cfg!(target_os = "macos") {
+        return true;
+    }
+    const QUIET_MS: u64 = 200;
+    let frame = observed.last_presentation().unwrap();
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "window did not settle after activation: {:?}",
+        frame.redraw
+    );
+    if start.max(frame.at).elapsed() < Duration::from_millis(QUIET_MS) {
+        delay(receiver, retry, QUIET_MS);
+        return false;
+    }
+    true
+}
+
 struct Session {
     opener: WindowOpener<'static, Message>,
     registry: ExternalTextures,
@@ -28,6 +55,7 @@ struct Session {
     path: PathBuf,
     counts: Option<Vec<usize>>,
     first: bool,
+    closing: Option<Instant>,
     waiting_for_frame: bool,
     idle: bool,
     finished: Rc<Cell<bool>>,
@@ -57,6 +85,7 @@ impl Session {
         );
     }
     fn open_peer(&mut self, owner: &WindowHandle<Message>) -> silvan::Result<()> {
+        self.closing = None;
         self.cycle += 1;
         let peer = Sheet::new(false, &[1000]);
         let view = peer_view(&peer);
@@ -227,6 +256,15 @@ impl Session {
         if !self.first && matches!(e, InputWindowEvent::Presented) {
             self.trace(if self.idle { "idle-present" } else { "present" }, h);
         }
+        if matches!(
+            e,
+            InputWindowEvent::Message(Message::Draining | Message::Finish)
+        ) {
+            let start = *self.closing.get_or_insert_with(Instant::now);
+            if !activation_settled(h, h, start, Message::Draining) {
+                return Ok(WindowAction::Keep);
+            }
+        }
         match e {
             InputWindowEvent::Presented if self.first => {
                 self.first = false;
@@ -338,6 +376,7 @@ pub fn run(args: &[String]) -> silvan::Result<()> {
         path: dir.join("assembly.svnmodel"),
         counts: None,
         first: true,
+        closing: None,
         waiting_for_frame: false,
         idle: false,
         finished: finished.clone(),

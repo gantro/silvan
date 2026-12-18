@@ -389,31 +389,18 @@ impl Scenario {
     ) -> silvan::Result<WindowAction> {
         let keyboard = self.cycle.is_multiple_of(2);
         match e {
-            InputWindowEvent::Presented
-                if self.stage == Stage::Ready && cfg!(target_os = "macos") =>
-            {
-                // AppKit can deliver the previous key window's blur and paint
-                // after the new window first presents. Let the event loop drain
-                // before starting any edits or measuring peer isolation.
-                self.stage = Stage::Settling(Instant::now());
-                delay(h, Message::Settled, 200);
-            }
             InputWindowEvent::Presented if self.stage == Stage::Ready => {
-                return self.begin(s, v, keyboard);
+                let start = Instant::now();
+                if endurance::activation_settled(h, &self.peer, start, Message::Settled) {
+                    return self.begin(s, v, keyboard);
+                }
+                self.stage = Stage::Settling(start);
             }
             InputWindowEvent::Message(Message::Settled) => {
                 let Stage::Settling(start) = self.stage else {
                     panic!("unexpected workbench startup probe")
                 };
-                let peer = self.peer.last_presentation().unwrap();
-                assert!(
-                    start.elapsed() < Duration::from_secs(5),
-                    "peer did not settle before editing: {:?}",
-                    peer.redraw
-                );
-                if peer.at.elapsed() < Duration::from_millis(200) {
-                    delay(h, Message::Settled, 200);
-                } else {
+                if endurance::activation_settled(h, &self.peer, start, Message::Settled) {
                     return self.begin(s, v, keyboard);
                 }
             }
