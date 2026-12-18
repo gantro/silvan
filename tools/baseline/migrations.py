@@ -66,7 +66,7 @@ def verify(pixels=False, desktop=False, check_only=False):
         quickstart, = re.findall(r"```rust\n(.*?)```",
                                 (ROOT / "docs/getting-started.md").read_text(encoding="utf-8"), re.S)
         (app / "counter.rs").write_text(
-            quickstart.replace("../../silvan-0.5.0/assets/", "assets/"), encoding="utf-8")
+            re.sub(r"\.\./\.\./silvan-\d+\.\d+\.\d+/assets/", "assets/", quickstart), encoding="utf-8")
         cargo(app, "check", "--bin", "old-handler", failure=("E0004", "non-exhaustive"))
         cargo(app, "check", "--bin", "old-counter", failure=("E0308", "mismatched types"))
         cargo(app, "check", "--bin", "old-gantt", failure=("E0308", "mismatched types"))

@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -45,6 +46,26 @@ def features(app):
         print(f"Checked {f} directly and through peer", flush=True)
 
 
+def migration(app):
+    """Check both the documented diagnostics and the replacement facade client."""
+    guide = (ROOT / "docs/v0.6.0.md").read_text(encoding="utf-8")
+    before, = re.findall(r"```rust,compile_fail\n(.*?)```", guide, re.S)
+    after, = re.findall(r"```rust\n(.*?)```", guide, re.S)
+    manifest(app, "migration-client", '[workspace]\n[lib]\npath = "lib.rs"\n'
+             f'[dependencies]\nsilvan = {{ path = "{LIB}", features = ["devtools"] }}\n')
+    (app / "lib.rs").write_text(before, encoding="utf-8")
+    result = subprocess.run(["cargo", "check", "--message-format=json"], cwd=app,
+                            capture_output=True, text=True, encoding="utf-8")
+    errors = {msg["message"]["code"]["code"] for msg in map(json.loads, result.stdout.splitlines())
+              if msg["reason"] == "compiler-message" and msg["message"]["level"] == "error"
+              and msg["message"]["code"] is not None}
+    if not result.returncode or errors != {"E0004", "E0027"}:
+        raise ValueError(f"unexpected 0.5 diagnostic client result: {errors}\n{result.stderr}")
+    (app / "lib.rs").write_text(after, encoding="utf-8")
+    check(app, "--locked")
+    print("Checked 0.5 Counter and Presentation diagnostics and migrated 0.6 caller", flush=True)
+
+
 def examples(app):
     deps = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["dependencies"]
     # Keep source-relative asset paths and modules exactly as distributed.
@@ -84,14 +105,14 @@ def examples(app):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--only", choices=["features", "examples"])
+    parser.add_argument("--only", choices=["features", "examples", "migration"])
     args = parser.parse_args()
     metadata = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--locked", "--format-version=1", "--no-deps"], cwd=ROOT))
     target = Path(metadata["target_directory"])
     target.mkdir(exist_ok=True, parents=True)
     os.environ["CARGO_TARGET_DIR"] = str(target)
-    for step in (examples, features):
+    for step in (migration, examples, features):
         if args.only is None or args.only == step.__name__:
             with tempfile.TemporaryDirectory(dir=target) as temp:
                 shutil.copy2(ROOT / "Cargo.lock", temp)

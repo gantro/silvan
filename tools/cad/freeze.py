@@ -75,6 +75,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     snapshot = capture(ROOT)
     if args.output:
+        snapshot["revision"] = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
         args.output.write_text(json.dumps(snapshot, indent=2) + "\n", encoding="utf-8")
     elif snapshot != check_fixture():
         raise SystemExit("0.5.0 inputs or feature graph differ. Use --output to inspect.")

@@ -304,7 +304,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Verify facade consumers and migrations on the minimum compiler
+        run: python tools/verify_consumers.py
       - run: python tools/package_release.py
+      - name: Verify clean archives, source inventory and headless export
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers
+          WGPU_BACKEND=vulkan python tools/verify_candidate.py --output target/candidate.json
       - name: Build the first window from the extracted source kit
         run: CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" python tests/test_quickstart.py target/dist/silvan-*/silvan-*-source.zip
       - uses: actions/upload-artifact@v7

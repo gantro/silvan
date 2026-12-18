@@ -6,4 +6,4 @@ This crate defines the identifiers, geometry, typed CSS values, immutable templa
 
 Use these types directly when integrating with a compiler or renderer. Applications can import the types they need from `silvan`.
 
-Part of the [Silvan GUI toolkit](https://docs.rs/silvan/0.5.0/silvan/). Requires Rust 1.95 or newer. Licensed under MIT.
+Part of the [Silvan GUI toolkit](https://github.com/gantro/silvan). Requires Rust 1.95 or newer. Licensed under MIT.

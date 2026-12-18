@@ -1,0 +1,284 @@
+{
+  "utc": "2026-12-18T18:02:38.995650+00:00",
+  "revision": "a1901f21eb7c",
+  "host": "Windows 11 26300, WSLg Ubuntu, Mesa llvmpipe, 1x",
+  "os": "Ubuntu 26.04.1 LTS",
+  "kernel": "6.18.58.1-microsoft-standard-WSL2",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "profile": "dev",
+  "driver": [
+    "libgl1-mesa-dri:amd64\t26.0.8-1ubuntu0.3",
+    "mesa-vulkan-drivers:amd64\t26.0.8-1ubuntu0.3"
+  ],
+  "compositor": "current display",
+  "renderer": "see surface log",
+  "features": "default + hot-reload + devtools",
+  "requested_sizes_css_px": {
+    "editor": [
+      420,
+      530
+    ],
+    "preview": [
+      470,
+      460
+    ]
+  },
+  "workload": "surface, both close orders, viewport, Gantt, recovery",
+  "cache": "fresh app state, OS and driver caches uncontrolled",
+  "trials": [
+    {
+      "display": "wayland",
+      "backend": "vulkan",
+      "test": "surface",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "surface=1 backend=Vulkan adapter=llvmpipe (LLVM 21.1.8, 256 bits) scale=1 refresh_mhz=None",
+        "surface=2 backend=Vulkan adapter=llvmpipe (LLVM 21.1.8, 256 bits) scale=1 refresh_mhz=None",
+        "windows=2 producer_devices=1 idle_submissions=0 presentations=[3, 2]"
+      ]
+    },
+    {
+      "display": "wayland",
+      "backend": "vulkan",
+      "test": "editor-first",
+      "exit": 1,
+      "passed": false,
+      "log": [
+        "Io error: Broken pipe (os error 32)",
+        "Io error: Broken pipe (os error 32)",
+        "Error: Fatal(ExitFailure(1))"
+      ]
+    },
+    {
+      "display": "wayland",
+      "backend": "vulkan",
+      "test": "preview-first",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "closed Preview first; surviving Editor accepted input and presented; idle preview frames 0; shared texture generations 2"
+      ]
+    },
+    {
+      "display": "wayland",
+      "backend": "vulkan",
+      "test": "viewport",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "Stroke released, presented and idle for 300 ms.",
+        "Drag released, presented and idle for 300 ms."
+      ]
+    },
+    {
+      "display": "wayland",
+      "backend": "vulkan",
+      "test": "gantt",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "Gantt presented with one selected task."
+      ]
+    },
+    {
+      "display": "wayland",
+      "backend": "vulkan",
+      "test": "recovery-failure",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "runtime recovery_failure=fatal final=0"
+      ]
+    },
+    {
+      "display": "wayland",
+      "backend": "gl",
+      "test": "surface",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "surface=1 backend=Gl adapter=llvmpipe (LLVM 21.1.8, 256 bits) scale=1 refresh_mhz=None",
+        "surface=2 backend=Gl adapter=llvmpipe (LLVM 21.1.8, 256 bits) scale=1 refresh_mhz=None",
+        "windows=2 producer_devices=1 idle_submissions=0 presentations=[3, 2]"
+      ]
+    },
+    {
+      "display": "wayland",
+      "backend": "gl",
+      "test": "editor-first",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "closed Editor first; surviving Preview accepted input and presented; idle preview frames 0; shared texture generations 2"
+      ]
+    },
+    {
+      "display": "wayland",
+      "backend": "gl",
+      "test": "preview-first",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "closed Preview first; surviving Editor accepted input and presented; idle preview frames 0; shared texture generations 2"
+      ]
+    },
+    {
+      "display": "wayland",
+      "backend": "gl",
+      "test": "viewport",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "Stroke released, presented and idle for 300 ms.",
+        "Drag released, presented and idle for 300 ms."
+      ]
+    },
+    {
+      "display": "wayland",
+      "backend": "gl",
+      "test": "gantt",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "Gantt presented with one selected task."
+      ]
+    },
+    {
+      "display": "wayland",
+      "backend": "gl",
+      "test": "recovery-failure",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "runtime recovery_failure=fatal final=0"
+      ]
+    },
+    {
+      "display": "x11",
+      "backend": "vulkan",
+      "test": "surface",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "surface=1 backend=Vulkan adapter=llvmpipe (LLVM 21.1.8, 256 bits) scale=1 refresh_mhz=Some(59980)",
+        "surface=2 backend=Vulkan adapter=llvmpipe (LLVM 21.1.8, 256 bits) scale=1 refresh_mhz=Some(59980)",
+        "windows=2 producer_devices=1 idle_submissions=0 presentations=[2, 1]"
+      ]
+    },
+    {
+      "display": "x11",
+      "backend": "vulkan",
+      "test": "editor-first",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "closed Editor first; surviving Preview accepted input and presented; idle preview frames 0; shared texture generations 2"
+      ]
+    },
+    {
+      "display": "x11",
+      "backend": "vulkan",
+      "test": "preview-first",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "closed Preview first; surviving Editor accepted input and presented; idle preview frames 0; shared texture generations 2"
+      ]
+    },
+    {
+      "display": "x11",
+      "backend": "vulkan",
+      "test": "viewport",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "Stroke released, presented and idle for 300 ms.",
+        "Drag released, presented and idle for 300 ms."
+      ]
+    },
+    {
+      "display": "x11",
+      "backend": "vulkan",
+      "test": "gantt",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "Gantt presented with one selected task."
+      ]
+    },
+    {
+      "display": "x11",
+      "backend": "vulkan",
+      "test": "recovery-failure",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "runtime recovery_failure=fatal final=0"
+      ]
+    },
+    {
+      "display": "x11",
+      "backend": "gl",
+      "test": "surface",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "surface=1 backend=Gl adapter=llvmpipe (LLVM 21.1.8, 256 bits) scale=1 refresh_mhz=Some(59980)",
+        "surface=2 backend=Gl adapter=llvmpipe (LLVM 21.1.8, 256 bits) scale=1 refresh_mhz=Some(59980)",
+        "windows=2 producer_devices=1 idle_submissions=0 presentations=[2, 1]"
+      ]
+    },
+    {
+      "display": "x11",
+      "backend": "gl",
+      "test": "editor-first",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "closed Editor first; surviving Preview accepted input and presented; idle preview frames 0; shared texture generations 2"
+      ]
+    },
+    {
+      "display": "x11",
+      "backend": "gl",
+      "test": "preview-first",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "closed Preview first; surviving Editor accepted input and presented; idle preview frames 0; shared texture generations 2"
+      ]
+    },
+    {
+      "display": "x11",
+      "backend": "gl",
+      "test": "viewport",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "Stroke released, presented and idle for 300 ms.",
+        "Drag released, presented and idle for 300 ms."
+      ]
+    },
+    {
+      "display": "x11",
+      "backend": "gl",
+      "test": "gantt",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "Gantt presented with one selected task."
+      ]
+    },
+    {
+      "display": "x11",
+      "backend": "gl",
+      "test": "recovery-failure",
+      "exit": 0,
+      "passed": true,
+      "log": [
+        "runtime recovery_failure=fatal final=0"
+      ]
+    }
+  ]
+}

@@ -557,7 +557,7 @@ Run the [interactive workbench](workbench.md) or replay both native close orders
 | WSLg | Retest the Wayland Vulkan disconnect with the same editor-first sequence and a second compositor. Keep software, virtualized and physical results separate. |
 
 - [ ] On the Windows release candidate, repeat the [verified keyboard, focus, pick and idle checks](#m9-evidence), extend the monitor trip to 200%, and verify spoken Narrator feedback for hierarchy, selection and errors and visible Japanese IME candidates. Record driver, reader and input method versions. A failure on this path blocks qualification.
-- [ ] Resolve the WSLg failure or document a reproducible exclusion and tested fallback on that environment. Keep X11 and Wayland hosted regression checks mandatory.
+- [x] Document the [WSLg exclusion and tested X11 fallback](release-0.6.0.md#desktop-coverage-and-limits). Keep X11 and Wayland hosted regression checks mandatory.
 - [ ] Compare the 21 existing public feature profiles and any new ones against 0.5.0. Compile facade-only consumers on Rust 1.95 and stable, including dependency-only feature activation. Document deliberate breaks with before/after callers, supported fallbacks and a tested migration. Preserve the counter, Gantt, editor, dashboard, viewport and headless export.
 - [ ] Run the [workspace CI matrix](../.github/workflows/ci.yml), the focused checks below and B9. Verify aligned crate versions, dependency direction, the lockfile, asset notices, licenses, downstream consumers and rustdoc. Keep benchmark-only dependencies outside the runtime.
 - [ ] Update the source-kit allowlist, public guides, example list, archive tests and candidate verifier for the new example. From a clean candidate, verify checksums and run the packaged workbench, counter, Gantt and headless export. Leave planning documents out of the source kit.
@@ -566,13 +566,17 @@ Run the [interactive workbench](workbench.md) or replay both native close orders
 
 **Accept when** every required row is green on the candidate, with a dated record of unsupported optional devices. Hardware that was unavailable stays marked unverified. Release notes may only claim demonstrated capabilities.
 
+### M10 evidence
+
+**WSLg, 18 December 2026.** On Windows 11 build 26300, Ubuntu 26.04.1, Mesa 26.0.8 llvmpipe and 1× scale, [first](../benchmarks/results/v0.6.0/m10/wslg/live-1.json) and [second](../benchmarks/results/v0.6.0/m10/wslg/live-2.json) runs reproduced a connection reset in both Vulkan editor-first trials on WSLg Wayland. X11 passed 24/24 across Vulkan and GL. Wayland GL passed 12/12 on this sample, but had a prior disconnect. The same cross-linked 0.6.0 executables at `a1901f2` passed [6/6 labwc controls](../benchmarks/results/v0.6.0/m10/wslg/labwc.json). Use X11 for this WSLg setup. The specific failing component is unresolved. Run `tools/baseline/wayland.py` twice with `--live` and once with `--labwc labwc` per the [probe instructions](../tools/baseline/README.md), with the X11 keyboard library available and Mesa software rendering selected.
+
 ### Existing verification commands
 
 Run from the workspace root. The API comparison and freeze check below establish the baseline on 0.5.0. On the candidate, produce a fresh snapshot and review the diff against the approved migration list. The [CAD replay](../benchmarks/cad-v0.6.0.md#reproduce-or-audit) has its own exit codes for timing failures.
 
 ```sh
-python tools/baseline/api.py --against tools/baseline/api-0.5.0.json
-python tools/cad/freeze.py
+python tools/baseline/api.py --against tools/baseline/api-0.6.0.json
+python tools/cad/freeze.py --output target/candidate-inputs.json
 python tests/test_cad_bench.py
 python benchmarks/commands.py --reference --validate benchmarks/results/v0.6.0/m7/windows-dx12/commands.json
 python benchmarks/live_views.py --reference --validate benchmarks/results/v0.6.0/m6/windows-dx12/live_views.json

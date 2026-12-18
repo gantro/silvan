@@ -11,7 +11,8 @@ import tempfile
 import tomllib
 import zipfile
 
-from package_release import ROOT, verify_document_links, verify_manifest, verify_versions
+from package_release import (ROOT, source_bytes, source_files, verify_crate_files,
+                             verify_document_links, verify_manifest, verify_versions)
 from verify_assets import verify
 
 
@@ -43,14 +44,54 @@ def inspect(dist, revision, versions):
     return dist / kit, sums
 
 
+def check_source(src, prefix):
+    expected = {prefix + "/" + name: path for name, path in source_files()}
+    names = src.namelist()
+    if len(names) != len(set(names)):
+        raise ValueError("duplicate source-kit member")
+    if expected.keys() != set(names):
+        raise ValueError(f"source-kit inventory mismatch: {sorted(expected.keys() ^ set(names))}")
+    for name, original in expected.items():
+        if src.read(name) != source_bytes(original):
+            raise ValueError(f"source mismatch for {name}")
+
+
 def example(kit, name, *args, features=None, env=None):
     command = ["cargo", "run", "--locked", "-p", "silvan", "--example", name]
     if features:
         command += ["--no-default-features", "--features", features]
-    subprocess.run([*command, "--", *args], cwd=kit, env=env, check=True, timeout=600)
+    return subprocess.run([*command, "--", *args], cwd=kit, env=env, check=True, timeout=600,
+                          stdout=subprocess.PIPE, text=True).stdout
+
+
+def check_workbench(kit, temp):
+    session = temp / "session"
+    features = "default,devtools,headless"
+    def run(*args):
+        return example(kit, "cad_workbench", *args, features=features)
+    run("--smoke")
+    run("--input-smoke")
+    run("--recovery-smoke")
+    log = run("--scenario", session)
+    cycles = [line.split("\t") for line in log.splitlines() if line.startswith("cycle\t")]
+    digest = "067b0b2c396a8559"
+    if (len(cycles) != 2 or not log.splitlines()[-1].startswith("completed\t2\t")
+            or any(row[1:7] != [str(i), "10000", digest, "4", "width", "[2,0]"]
+                   or row[-1] != order for i, (row, order) in enumerate(zip(cycles, ["AB", "BA"]), 1))):
+        raise ValueError("incomplete workbench replay or wrong saved state")
+    image = temp / "plan.ppm"
+    export = run("--export", session / "assembly.svnmodel", image)
+    pixels = image.read_bytes()
+    header = b"P6\n100 40\n255\n"
+    if (not export.startswith(f"crop\t100x40\t2\t{digest}\t") or not pixels.startswith(header)
+            or len(pixels) != len(header) + 12000 or pixels != (session / "assembly.ppm").read_bytes()):
+        raise ValueError("workbench export differs from saved scenario")
+    return dict(model=digest, close_orders=["AB", "BA"], crop_sha256=hashlib.sha256(pixels).hexdigest())
 
 
 def verify_candidate(desktop, output):
+    if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=all"], cwd=ROOT):
+        raise ValueError("candidate verification requires a clean checkout")
     meta = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--locked", "--no-deps", "--format-version=1"], cwd=ROOT))
     target = Path(meta["target_directory"])
@@ -61,19 +102,18 @@ def verify_candidate(desktop, output):
     archive, sums = inspect(target / "dist" / prefix, revision, versions)
     os.environ["CARGO_TARGET_DIR"] = str(target)
     checks = []
+    details = {}
+    with tempfile.TemporaryDirectory(dir=target) as temp:
+        for name, version in versions.items():
+            member = f"{name}-{version}"
+            with tarfile.open(archive.parent / (member + ".crate")) as src:
+                src.extractall(temp, filter="data")
+            verify_crate_files(Path(temp) / member, name)
+        checks.append("crate file lists and required assets")
     with tempfile.TemporaryDirectory(dir=target) as temp:
         kit = Path(temp) / prefix
         with zipfile.ZipFile(archive) as src:
-            for name in src.namelist():
-                if not name.startswith(prefix + "/") or not (Path(temp) / name).resolve().is_relative_to(kit):
-                    raise ValueError(f"unexpected archive path {name}")
-                relative = name[len(prefix) + 1:]
-                original = ROOT / relative
-                if not original.is_file() or relative.startswith(("docs/internal/", "tools/", ".github/")):
-                    raise ValueError(f"unexpected source file {name}")
-                content = original.read_bytes()
-                if src.read(name) not in (content, content.replace(b"\r\n", b"\n")):
-                    raise ValueError(f"source mismatch for {name}")
+            check_source(src, prefix)
             src.extractall(temp)
         verify(kit)
         verify_document_links(kit)
@@ -83,6 +123,8 @@ def verify_candidate(desktop, output):
             example(kit, "viewport", "--smoke")
             example(kit, "gantt", env=dict(os.environ, SILVAN_GANTT_SMOKE="1"))
             checks.extend(["counter", "viewport", "gantt"])
+            details["workbench"] = check_workbench(kit, Path(temp))
+            checks.extend(["workbench edits, input and recovery", "both close orders", "workbench export"])
             if sys.platform == "win32":
                 subprocess.run(["powershell", "-NoProfile", "-File", ROOT / "tests/tree_uia.ps1",
                                 "-Executable", target / "debug/examples/viewport.exe"], cwd=kit,
@@ -93,8 +135,9 @@ def verify_candidate(desktop, output):
         if png.read_bytes()[:24] != bytes.fromhex("89504e470d0a1a0a0000000d49484452000002d000000190"):
             raise ValueError("expected 720 by 400 PNG")
         checks.append("drafting_export 720x400")
-    report = dict(revision=revision, sha256=sums, verified=checks)
+    report = dict(revision=revision, sha256=sums, verified=checks, **details)
     if output:
+        output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(revision, len(sums), "verified artifacts", checks)
 

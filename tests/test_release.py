@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from verify_assets import SOURCE_FIXTURES, verify
 from verify_dependencies import advisories, compare_licenses, licenses
 from package_release import source_kit, verify_crate_files, verify_document_links, verify_manifest, verify_versions
+from verify_candidate import check_source, inspect
 
 spec = importlib.util.spec_from_file_location("benchmarks_run", ROOT / "benchmarks/run.py")
 runner = importlib.util.module_from_spec(spec)
@@ -22,12 +23,44 @@ spec.loader.exec_module(runner)
 
 
 class ReleaseChecks(unittest.TestCase):
+    def test_060_facade_preserves_050_availability_and_callable_types(self):
+        def snapshot(version):
+            return json.loads((ROOT / f"tools/baseline/api-{version}.json").read_bytes())
+
+        def expand(api, profile):
+            return {name: item for name, shapes in api["paths"].items()
+                    for mask, item in shapes.items() if profile in api["availability"][mask]}
+
+        old, new = snapshot("0.5.0"), snapshot("0.6.0")
+        profiles = set().union(*old["availability"].values())
+        self.assertEqual(len(profiles), 21)
+        self.assertEqual(profiles, set().union(*new["availability"].values()))
+        self.assertEqual(old["features"], new["features"])
+        changed = set()
+        for profile in profiles:
+            previous, current = expand(old, profile), expand(new, profile)
+            self.assertFalse(previous.keys() - current.keys(), profile)
+            for name, item in previous.items():
+                replacement = current[name]
+                if item.get("signature") != replacement.get("signature"):
+                    changed.add(name)
+                self.assertEqual(item.get("alias"), replacement.get("alias"))
+                self.assertTrue(set(item.get("variants", ())) <= set(replacement.get("variants", ())))
+                for key, signature in item.get("members", {}).items():
+                    actual = replacement["members"][key]
+                    if name == "canvas::Camera" and key in ("pan", "zoom_at"):
+                        actual = re.sub(r"(?:anchor|delta): ", "_: ", actual)
+                    self.assertEqual(signature, actual, (profile, name, key))
+        self.assertEqual(changed, {"Counter", "Presentation", "InputEvent", "EventData",
+                                   "InputWindowEvent", "SceneEvent"})
+
     def test_public_source_kit_and_readme_examples(self):
         with tempfile.TemporaryDirectory() as tmp:
             kit = Path(tmp) / "kit"
             archive = Path(tmp) / "kit.zip"
             source_kit(archive, kit.name)
             with zipfile.ZipFile(archive) as z:
+                check_source(z, kit.name)
                 z.extractall(tmp)
             verify_document_links(kit)
             names = {p.relative_to(kit).as_posix() for p in kit.rglob("*") if p.is_file()}
@@ -37,6 +70,13 @@ class ReleaseChecks(unittest.TestCase):
             self.assertIn(f"docs/release-{version}.md", names)
             self.assertIn("docs/getting-started.md", names)
             self.assertIn("examples/dashboard/main.rs", names)
+            self.assertIn("docs/workbench.md", names)
+            workbench = "examples/cad_workbench"
+            files = {p.relative_to(ROOT).as_posix() for p in (ROOT / workbench).rglob("*")
+                     if p.suffix in (".rs", ".wgsl")}
+            self.assertIn(workbench + "/studio/boxes.wgsl", files)
+            self.assertIn(workbench + "/studio/scenario.rs", files)
+            self.assertEqual(files, {name for name in names if name.startswith(workbench + "/")})
             for file in ("main.rs", "planner.rs", "planner.css", "bar.rs", "schedule.rs"):
                 self.assertIn(f"examples/gantt/{file}", names)
             self.assertIn("tests/gantt.rs", names)
@@ -51,6 +91,37 @@ class ReleaseChecks(unittest.TestCase):
                 return re.findall(r"```rust\n(.*?)```", page.read_text(encoding="utf-8"), re.S)
 
             self.assertCountEqual(programs(kit / "README.md"), programs(kit / "crates/silvan/README.md"))
+
+    def test_source_inventory_rejects_missing_shader_plans_and_changed_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "kit.zip"
+            source_kit(archive, "kit")
+            with zipfile.ZipFile(archive) as z:
+                members = {name: z.read(name) for name in z.namelist()}
+            for name, data in [("kit/examples/cad_workbench/studio/boxes.wgsl", None),
+                               ("kit/docs/roadmap-v0.6.0.md", b"plan"),
+                               ("kit/examples/cad_workbench/main.rs", b"fn main() {}")]:
+                with self.subTest(name=name):
+                    with zipfile.ZipFile(archive, "w") as z:
+                        for path, blob in members.items():
+                            if path != name:
+                                z.writestr(path, blob)
+                        if data is not None:
+                            z.writestr(name, data)
+                    with zipfile.ZipFile(archive) as z, self.assertRaisesRegex(ValueError, "mismatch"):
+                        check_source(z, "kit")
+
+    def test_candidate_rejects_missing_and_incorrect_hashes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sums = root / "SHA256SUMS"
+            sums.write_text("")
+            with self.assertRaisesRegex(ValueError, "missing checksums"):
+                inspect(root, "HEAD", {"silvan": "0.6.0"})
+            sums.write_text("0" * 64 + "  silvan-0.6.0-source.zip\n")
+            (root / "silvan-0.6.0-source.zip").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                inspect(root, "HEAD", {"silvan": "0.6.0"})
 
     def test_installation_guides_match_the_kit_and_each_archive(self):
         workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]

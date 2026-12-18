@@ -14,6 +14,10 @@ python benchmarks/run.py --long-notes-only --output target/notes.json
 
 The runner records the machine and measurements as JSON. It checks structural and memory limits on all machines. Use `--reference` only on a matching reference system to apply the [timing and size thresholds](budgets.json). Driver and OS caches can stay warm between launches.
 
+## Silvan 0.6.0 candidate
+
+The [Windows DX12 reference replay](results/v0.6.0-windows-dx12.json) uses the same [release budgets](budgets.json) as 0.5.0. Run `python benchmarks/run.py --reference --backend dx12 --output target/reference.json` on the reference host. See the [candidate notes](../docs/release-0.6.0.md) for the separate workbench and platform checks.
+
 ## Silvan 0.5.0 optimization checks
 
 On 15 December 2026 the [reference run](results/v0.5.0-windows-dx12.json)

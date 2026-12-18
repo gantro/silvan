@@ -1,6 +1,6 @@
 # Application examples
 
-Run these commands from a checkout or the [source kit](../docs/getting-started.md). Start with the [counter](#counter) for a minimal component or the [editor](#editor-and-preview) for multi-window input and file handling. The screenshots show each app at 1× scale. Open a demonstration to see it in motion.
+Run these commands from a checkout or the [source kit](../docs/getting-started.md). Start with the [counter](#counter) for a minimal component or the [editor](#editor-and-preview) for multi-window input and file handling. For a two-document CAD application, start with the [workbench and its recovery and export commands](../docs/workbench.md). The screenshots show each app at 1× scale. Open a demonstration to see it in motion.
 
 | Example | Screenshot | Demonstration |
 | --- | --- | --- |

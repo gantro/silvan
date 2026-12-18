@@ -19,7 +19,8 @@ from verify_assets import ROOT, verify
 # Only the enumerated guides and benchmark files accompany those targets.
 SOURCE_DIRS = ("assets", "benchmarks", "crates", "examples", "tests")
 SOURCE_FILES = (
-    "docs/workbench.md",
+    "docs/workbench.md", "docs/v0.6.0.md", "docs/release-0.6.0.md",
+    "benchmarks/results/v0.6.0-windows-dx12.json",
     "Cargo.toml", "Cargo.lock", "LICENSE", "README.md", "assets/README.md", "examples/README.md",
     "benchmarks/README.md", "benchmarks/run.py", "benchmarks/budgets.json",
     "benchmarks/results/v0.4.0-windows-dx12.json", "benchmarks/results/v0.4.1-windows-dx12.json",
@@ -36,23 +37,32 @@ def cargo(args, cwd, offline):
     subprocess.run(["cargo", *args, *(["--offline"] if offline else [])], cwd=cwd, check=True)
 
 
-def source_kit(path, prefix):
+def source_files():
     paths = [ROOT / name for name in SOURCE_FILES]
     paths.extend(ROOT.glob("crates/*/README.md"))
     paths.extend(p for p in (ROOT / "docs/media").iterdir() if p.suffix in {".apng", ".png"})
     for folder in SOURCE_DIRS:
         paths.extend(p for p in (ROOT / folder).rglob("*") if p.is_file()
                      and not p.is_symlink() and (p.suffix in EXTENSIONS or p.name in {"LICENSE", "Inter-LICENSE", "NotoSans-LICENSE"}))
+    for p in sorted(paths):
+        if p.is_symlink() or not p.is_file() or not p.resolve().is_relative_to(ROOT):
+            raise ValueError(f"invalid source-kit path: {p}")
+        yield p.relative_to(ROOT).as_posix(), p
+
+
+def source_bytes(p):
+    data = p.read_bytes()
+    if p.suffix not in BINARY and p.name != "Inter-LICENSE":
+        data = data.replace(b"\r\n", b"\n")
+    return data
+
+
+def source_kit(path, prefix):
     with zipfile.ZipFile(path, "w") as archive:
-        for p in sorted(paths):
-            if p.is_symlink() or not p.resolve().is_relative_to(ROOT):
-                raise ValueError(f"invalid source-kit path: {p}")
-            member = zipfile.ZipInfo(prefix + "/" + p.relative_to(ROOT).as_posix())
+        for name, p in source_files():
+            member = zipfile.ZipInfo(prefix + "/" + name)
             member.external_attr = 0o100644 << 16
-            data = p.read_bytes()
-            if p.suffix not in BINARY and p.name != "Inter-LICENSE":
-                data = data.replace(b"\r\n", b"\n")
-            archive.writestr(member, data, zipfile.ZIP_DEFLATED)
+            archive.writestr(member, source_bytes(p), zipfile.ZIP_DEFLATED)
 
 
 def verify_document_links(root):
@@ -195,6 +205,7 @@ def package(offline, consumer_target):
         verify_document_links(work / prefix)
         cargo(["check", "--workspace", "--all-targets", "--all-features", "--locked", "--target-dir", str(target)], work / prefix, offline)
         cargo(["build", "-p", "silvan", "--example", "counter", "--example", "gantt",
+               "--example", "cad_workbench", "--features", "devtools,headless",
                "--locked", "--target-dir", str(target)], work / prefix, offline)
         gantt = target / "debug/examples" / ("gantt.exe" if os.name == "nt" else "gantt")
         notice = subprocess.check_output([gantt, "--font-license"], cwd=work / prefix)

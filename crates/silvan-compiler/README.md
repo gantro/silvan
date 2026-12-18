@@ -6,4 +6,4 @@ Silvan’s macros use this crate to parse templates, validate CSS and prepare ve
 
 Use `html!`, `css!` and `svg!` through `silvan` for static assets. For stylesheets loaded at runtime, enable `runtime-css` and call `silvan::compile_css`.
 
-Part of the [Silvan GUI toolkit](https://docs.rs/silvan/0.5.0/silvan/). Requires Rust 1.95 or newer. Licensed under MIT.
+Part of the [Silvan GUI toolkit](https://github.com/gantro/silvan). Requires Rust 1.95 or newer. Licensed under MIT.

@@ -79,6 +79,7 @@ def main():
     parser.add_argument("--rustc", required=True)
     parser.add_argument("--host", required=True)
     parser.add_argument("--profile", default="dev")
+    parser.add_argument("--features", help="feature set used to build the tested executables")
     args = parser.parse_args()
     if not all(os.environ.get(name) for name in ("DISPLAY", "WAYLAND_DISPLAY")):
         parser.error("both DISPLAY and WAYLAND_DISPLAY are required")
@@ -90,7 +91,7 @@ def main():
                   driver=packages, compositor="current display" if args.live else subprocess.check_output([args.labwc or args.cage, "-v"], text=True,
                                                                stderr=subprocess.STDOUT).strip(),
                   renderer="see surface log" if args.live else "headless pixman",
-                  features="default + hot-reload + devtools" if args.live else "default + hot-reload",
+                  features=args.features or ("default + hot-reload + devtools" if args.live else "default + hot-reload"),
                   requested_sizes_css_px={"editor": [420, 530], "preview": [470, 460]},
                   workload="surface, both close orders, viewport, Gantt, recovery" if args.live else
                            "desktop_probe and editor_preview --smoke, new process per trial",
@@ -101,7 +102,7 @@ def main():
             for row in trials(args, session, runtime):
                 report["trials"].append(row)
                 args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    if args.live and any(not row["passed"] for row in report["trials"]):
+    if any(not row["passed"] for row in report["trials"]):
         raise SystemExit("Review failed native trials in the output file.")
 
 

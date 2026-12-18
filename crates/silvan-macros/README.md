@@ -6,4 +6,4 @@ The `#[component]` attribute generates a properties struct. The `html!`, `css!` 
 
 Import macros from `silvan::prelude` with the `macros` feature enabled. SVG macros also require `svg`. Generated code uses the matching Silvan runtime.
 
-Part of the [Silvan GUI toolkit](https://docs.rs/silvan/0.5.0/silvan/). Requires Rust 1.95 or newer. Licensed under MIT.
+Part of the [Silvan GUI toolkit](https://github.com/gantro/silvan). Requires Rust 1.95 or newer. Licensed under MIT.
