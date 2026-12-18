@@ -5,6 +5,16 @@ use silvan::WindowOpener;
 use snapshot::Snapshot;
 use std::{path::PathBuf, sync::Weak};
 
+// AppKit centers new windows by default. Keep part of each measured window
+// visible so closing a document need not expose a fully covered surface.
+fn place(app: App<'_>, x: f32, y: f32) -> App<'_> {
+    if cfg!(target_os = "macos") {
+        app.position(x, y)
+    } else {
+        app
+    }
+}
+
 struct Session {
     opener: WindowOpener<'static, Message>,
     registry: ExternalTextures,
@@ -54,7 +64,11 @@ impl Session {
         let mut ready = false;
         self.opener.request_open(
             owner,
-            |a| a.title("Silvan   /   Assembly B").size(1080, 660),
+            |a| {
+                place(a, 12., 300.)
+                    .title("Silvan   /   Assembly B")
+                    .size(1080, 660)
+            },
             || view,
             move |event, v, _| {
                 match event {
@@ -105,7 +119,7 @@ impl Session {
         let mut registry = self.registry.clone();
         self.opener.request_open(
             owner,
-            |a| a.size(1500, 920),
+            |a| place(a, 140., 40.).size(1500, 920),
             || root,
             move |event, v, h| {
                 match event {
@@ -324,7 +338,7 @@ pub fn run(args: &[String]) -> silvan::Result<()> {
     ])?;
     let list = explorer("Recent assemblies", &recent);
     windows.open(
-        |a| a.title("Silvan   /   Session").size(320, 200),
+        |a| place(a, 12., 40.).title("Silvan   /   Session").size(320, 200),
         || html! {<main><h2>"Assembly endurance replay"</h2><div style="height:120px">child{list}</div></main>},
         move |e, v, h| session.event(e, v, h),
     )?;
