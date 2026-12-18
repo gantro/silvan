@@ -26,6 +26,10 @@ cargo run --locked --release -p silvan --example cad_workbench --features devtoo
 
 The export uses an offscreen device without opening a window. The example binary also contains desktop code. Use the facade's `headless` feature for an offscreen-only application.
 
+## Platform coverage for 0.6.0
+
+Windows DX12 is the physical hardware validation target. Linux and macOS are supported through automated checks. Their physical hardware configurations are experimental and currently unverified. For every push and pull request, hosted runners exercise 100 workbench cycles on macOS Metal and on Linux Vulkan and OpenGL under both X11 and Wayland. These runs check functional behavior. Use the physical Windows results for the reference timing and endurance budgets.
+
 ## Monitor walkthrough
 
 For M9, use two displays at 150% and 100%. Start Assembly A on the 150% display. When prompted, move it by its title bar to the 100% display. Wait for two resizes there and the return prompt, then move it back to the original display. Keep both windows still for the final ten seconds. The process closes after the idle check.

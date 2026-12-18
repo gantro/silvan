@@ -420,6 +420,40 @@ class WorkbenchChecks(unittest.TestCase):
                 delta = median(values[-5:])-median(values[:5])
                 self.assertEqual(round(delta/2**20, 2), expected)
 
+    def test_b8_functional_matrix(self):
+        frozen = json.loads((RESULTS/"b8-eight-hour/lifecycle.json").read_text())
+        hosted = RESULTS.parent/"hosted"
+        cases = [(RESULTS/"functional-100", "dx12"), (hosted/"macos-metal", "metal")]
+        cases.extend((hosted/f"{display}-{backend}", backend)
+                     for display in ("x11", "wayland") for backend in ("vulkan", "gl"))
+        for folder, backend in cases:
+            with self.subTest(folder=folder):
+                bench.audit(folder)
+                report = json.loads((folder/"lifecycle.json").read_text(encoding="utf8"))
+                self.assertEqual(report["backend"], backend)
+                self.assertEqual(report["fixture_sha256"], frozen["fixture_sha256"])
+                self.assertEqual(report["recovered"], frozen["recovered"])
+                self.assertIs(report["reference"], backend == "dx12")
+                if report["reference"]:
+                    self.assertEqual(report["executable_sha256"], frozen["executable_sha256"])
+                    self.assertIs(report["launch_ok"], True)
+                else:
+                    self.assertIsNone(report["launch_ok"])
+                    self.assertEqual(report["display"], "GitHub hosted "+folder.name.split("-")[0])
+                for name, cycles, recoveries in (("scenario", 2, 1), ("endurance", 100, 6)):
+                    sample = report[name]
+                    self.assertEqual(sample["cycles"], cycles)
+                    self.assertEqual(sample["device_recoveries"], recoveries)
+                    self.assertEqual(sample["redraw"]["idle_intervals"], cycles)
+                    self.assertFalse(sample["failures"])
+                    self.assertFalse(sample["full_duration"])
+                    self.assertIn("heap", sample["growth"])
+                    if backend in ("gl", "metal"):
+                        self.assertEqual(sample["unavailable"], ["gpu"])
+                        self.assertNotIn("gpu", sample["growth"])
+                    else:
+                        self.assertIn("gpu", sample["growth"])
+
     def test_pending_focus_paint_must_complete_before_idle(self):
         # The host lost focus while opening the documents. On a busy runner
         # that paint can still be queued when the GPU drain completes.
@@ -577,7 +611,7 @@ class WorkbenchChecks(unittest.TestCase):
     def test_native_diagnostics_do_not_corrupt_launch_samples(self):
         # Mesa may print DRI3 warnings before or after a successful Xvfb launch.
         probe = ("import sys; print('launch_ns\\t139210101', flush=True); "
-                 "print('libEGL warning: DRI3 error', file=sys.stderr)")
+                 "print('simulated driver diagnostic', file=sys.stderr)")
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp)/"launch.txt"
             self.assertEqual(bench.capture(sys.executable, ["-c", probe], output, 10),

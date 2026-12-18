@@ -1,0 +1,12 @@
+host	llvmpipe (LLVM 22.1.2, 256 bits)		Gl	1
+redraw	0	present	89411	1	12097	89392	style	queued-input	11325	0	resize	11330
+redraw	1	present	514426	2	459222	514422	device-recovery	device-recovery	454409	459174	-	0
+crop	100x40	2	067b0b2c396a8559	Gl
+cycle	1	10000	067b0b2c396a8559	4	width	[2,0]	107123082	AB
+redraw	1	idle-begin	1121916	2	459222	514422	-	-	0	0	-	0
+redraw	1	idle-end	1123135	2	459222	514422	-	-	0	0	-	0
+cycle	2	10000	067b0b2c396a8559	4	width	[2,0]	0	BA
+checkpoint	2	[1, 1, 1, 1, 0, 0, 2, 16, 0, 14, 0, 0]	3181788	24328625	752324	-1	262144	1439	215269376
+redraw	2	idle-begin	1439504	2	459222	514422	-	-	0	0	-	0
+redraw	2	idle-end	1489722	2	459222	514422	-	-	0	0	-	0
+completed	2	1489

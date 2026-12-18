@@ -1,0 +1,153 @@
+{
+  "utc": "2026-12-18T17:26:37.369474+00:00",
+  "revision": "bccf8a78eff2",
+  "clean_export": false,
+  "machine": {
+    "cpu": "Intel(R) Xeon(R) 6975P-C",
+    "os": "Linux-7.0.0-1021-aws-x86_64-with-glibc2.43",
+    "architecture": "x86_64",
+    "power": "unreported",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "backend": "vulkan",
+  "reference": false,
+  "profile": "release",
+  "features": [
+    "default",
+    "devtools",
+    "headless"
+  ],
+  "display": "GitHub hosted wayland",
+  "cache": "new processes, warm OS and driver caches",
+  "fixture_sha256": {
+    "tools/cad/probe.rs": "5cb89020ffa38e4b004674adf10e88fb2e4d9c7dc264ee49b3d34b568ef05d01",
+    "tools/cad/contracts.rs": "9ab81b29abf97e740a2dd3ade42a5abb72019e7d933106bf2d90e604950f21a9",
+    "benchmarks/cad-budgets-v0.6.0.json": "a9b2b4f2a3ef9fbda1e09f47925a132127bcb7c269659db959b6c6f8da1586a4",
+    "assets/fonts/InterVariable.ttf": "4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf",
+    "assets/fonts/Inter-LICENSE": "40dfe0003dcd0bbde5a51ef5df205076e0e2921bd3ba190dae4ef783d74f919b"
+  },
+  "command": [
+    "benchmarks/workbench.py",
+    "--only",
+    "lifecycle",
+    "--cycles",
+    "100",
+    "--backend",
+    "vulkan",
+    "--display",
+    "GitHub hosted wayland",
+    "--output",
+    "target/workbench"
+  ],
+  "cases": [
+    "B8"
+  ],
+  "seed": 1536,
+  "executable_sha256": "70e1223cd29a4940c7ca99b0c1ce287f1d4d67ef889a6a8861e2742adc993e02",
+  "recovered": "067b0b2c396a8559",
+  "crop_sha256": "b1f93eb43d8ca936f74c8cc0fc3a244994a754d6568df2be83559f28e5bf4538",
+  "binary_bytes": 29306288,
+  "launch_ns": [
+    350715007,
+    137229710,
+    138190785,
+    135597039,
+    137446976,
+    137857764,
+    136093349,
+    144887558,
+    135942854,
+    139847384
+  ],
+  "launch_ok": null,
+  "scenario": {
+    "redraw": {
+      "idle_intervals": 2,
+      "presentations": 2,
+      "recovery_waits": 0,
+      "first_causes": {
+        "style": 1,
+        "device-recovery": 1
+      }
+    },
+    "cycles": 2,
+    "elapsed_ms": 1216,
+    "device_recoveries": 1,
+    "recovery_ms": {
+      "p50": 103.43022,
+      "p95": 103.43022,
+      "p99": 103.43022
+    },
+    "counts": {
+      "windows": 1,
+      "documents": 1,
+      "render_targets": 1,
+      "access_adapters": 1,
+      "captures": 0,
+      "pickers": 0,
+      "rows": 2,
+      "effects": 16,
+      "handlers": 0,
+      "signal_subscriptions": 14,
+      "producer_bindings": 0,
+      "producer_targets": 0
+    },
+    "growth": {
+      "heap": {
+        "max_extra_bytes": 0,
+        "median_growth_bytes": null
+      },
+      "gpu": {
+        "max_extra_bytes": 0,
+        "median_growth_bytes": null
+      }
+    },
+    "failures": [],
+    "full_duration": false
+  },
+  "endurance": {
+    "redraw": {
+      "idle_intervals": 100,
+      "presentations": 7,
+      "recovery_waits": 0,
+      "first_causes": {
+        "style": 1,
+        "device-recovery": 6
+      }
+    },
+    "cycles": 100,
+    "elapsed_ms": 19670,
+    "device_recoveries": 6,
+    "recovery_ms": {
+      "p50": 100.304368,
+      "p95": 113.470026,
+      "p99": 113.470026
+    },
+    "counts": {
+      "windows": 1,
+      "documents": 1,
+      "render_targets": 1,
+      "access_adapters": 1,
+      "captures": 0,
+      "pickers": 0,
+      "rows": 2,
+      "effects": 16,
+      "handlers": 0,
+      "signal_subscriptions": 14,
+      "producer_bindings": 0,
+      "producer_targets": 0
+    },
+    "growth": {
+      "heap": {
+        "max_extra_bytes": 7450,
+        "median_growth_bytes": null
+      },
+      "gpu": {
+        "max_extra_bytes": 0,
+        "median_growth_bytes": null
+      }
+    },
+    "failures": [],
+    "full_duration": false
+  }
+}

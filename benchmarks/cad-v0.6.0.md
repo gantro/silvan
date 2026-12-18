@@ -845,12 +845,52 @@ Also measure first launch through the first interactive workbench frame with a p
 
 ## B8. Endurance and failures
 
-Run one eight-hour reference session with at least 1,000 document open/edit/save/close cycles, 100 pane detachments, 100 worker cancellations, 20 failed saves, 10 malformed workspace restores and five controlled renderer recreations. Alternate close orders. Include a 100k assembly, fractional scrolling and editor recycling. Run a shorter 100-cycle functional sequence on every required physical backend. Reserve fatal-error injection for a separate process.
+Run one eight-hour reference session with at least 1,000 document open/edit/save/close cycles, 100 pane detachments, 100 worker cancellations, 20 failed saves, 10 malformed workspace restores and five controlled renderer recreations. Alternate close orders. Include a 100k assembly, fractional scrolling and editor recycling. Run a shorter 100-cycle functional sequence on Windows DX12 hardware and in hosted Linux and macOS CI. Reserve fatal-error injection for a separate process.
 
 - After a 50-cycle warmup, record the same quiescent state every 50 cycles. Drain callbacks, complete GPU work, collect retired bindings and keep the same baseline documents open. Compare live Rust heap, accounted GPU allocations, object counts and OS working set separately.
 - Require exact baseline counts for windows, documents, mounted rows, effects, handlers, captures, pending pickers, subscriptions, registered producers and device targets. No retired resource may remain reachable. A closed window cannot receive an action.
 - At every checkpoint cap extra live Rust heap at 8 MiB and extra accounted GPU allocations at 32 MiB over the warmed baseline. Compare the median of the first and last five checkpoints. Growth must be ≤ 2 MiB CPU and ≤ 8 MiB GPU. Investigate any sustained working-set growth even if allocator counts pass. Record cache occupancy, peak use and recovery spikes.
 - Validate saved revisions and document hashes after reopen, after a failed save and after recovery from a forced exit. Zero lost committed changes, incorrect dirty flags, stale replies, hangs, unexpected fatal errors or idle submissions. Preserve the first failing trace and revision.
+
+### Hosted workbench checks
+
+The [GitHub workflow](../.github/workflows/ci.yml) runs the release workbench for 100 cycles on each of five hosted configurations. Linux uses Mesa software rendering on X11 with Xvfb and Openbox and on Wayland with a headless Weston compositor. Both sessions exercise Vulkan and OpenGL independently. macOS uses Metal on a hosted Apple Silicon runner. Linux and macOS are supported. Their physical hardware paths are **experimental and unverified** for 0.6.0. Windows DX12 remains the physical reference.
+
+Run in an active graphical session with the appropriate backend (`vulkan`, `gl` or `metal`) and a fresh output directory. The release build runs offline after the initial fetch. For physical Windows, use `--backend dx12 --reference` and supply the actual display description.
+
+```sh
+cargo fetch --locked
+python3 -B benchmarks/workbench.py --only lifecycle --cycles 100 --backend vulkan --display "Linux X11" --output target/workbench
+python3 -B benchmarks/workbench.py --validate --output target/workbench
+```
+
+Each job checks forced-exit recovery, export, ten launches, the two close orders and 100 document cycles. The runner verifies the requested backend, model hashes, revision, focus, history, six controlled recoveries, resource counts at cycles 50 and 100, and every idle boundary. The raw trace, recovery model, crop and reports are uploaded even when a later step fails. Driver diagnostics remain in the job log.
+
+The ten startup measurements are informational on hosted runners (`launch_ok: null`). WGPU 31 provides no allocator report for Metal or OpenGL. When every checkpoint on one of those functional runs has the unsupported sentinel `-1`, the report lists GPU allocation telemetry as unavailable and omits its growth measurement. An intermittent gap, invalid sentinel, unavailable heap, missing DX12 or Vulkan allocation measurement, or measured growth over budget fails. The two checkpoints cannot establish a ten-sample trend. The Windows reference and eight-hour requirements are unchanged.
+
+#### Hosted results, 18 December 2026
+
+All five workbench jobs in [GitHub Actions run #45](https://github.com/gantro/silvan/actions/runs/50348632692) passed on `bccf8a7`. The Linux release builds used Ubuntu 26.04 and llvmpipe (LLVM 22.1.2) at 1×. The ARM64 macOS 26.7.3 build used the Apple Paravirtual device at 1×. Each launch used a new process with OS and driver caches retained. These timings describe the hosted runners and are unsuitable for comparing hardware.
+
+| Report | 100 cycles | Recovery p95 | Accounted GPU bytes at 50 → 100 |
+| --- | ---: | ---: | ---: |
+| [X11 Vulkan](results/v0.6.0/m9/hosted/x11-vulkan/lifecycle.json) | 19.285 s | 126.31 ms | 795,892 → 795,892 |
+| [X11 OpenGL](results/v0.6.0/m9/hosted/x11-gl/lifecycle.json) | 18.584 s | 95.14 ms | Unavailable |
+| [Wayland Vulkan](results/v0.6.0/m9/hosted/wayland-vulkan/lifecycle.json) | 19.670 s | 113.47 ms | 861,428 → 795,892 |
+| [Wayland OpenGL](results/v0.6.0/m9/hosted/wayland-gl/lifecycle.json) | 29.921 s | 128.19 ms | Unavailable |
+| [macOS Metal](results/v0.6.0/m9/hosted/macos-metal/lifecycle.json) | 88.282 s | 74.32 ms | Unavailable |
+
+The [offline tests](../tests/test_workbench.py) replay the raw files beside each report. Every run recovered revision 4 with model hash `067b0b2c396a8559`, completed both close orders and verified all six scheduled device recoveries. Live resource counts matched at both checkpoints. The largest increase in live Rust heap was 7,450 bytes on Wayland Vulkan. All 500 measured idle intervals had zero submissions.
+
+In [the first X11 OpenGL job](https://github.com/gantro/silvan/actions/runs/50346172690/job/155311248101), an EGL diagnostic entered the timing stream. The harness now parses only stdout and keeps driver messages on stderr. [Wayland OpenGL on Ubuntu 24.04](https://github.com/gantro/silvan/actions/runs/50347581778/job/155316110982) completed the export but failed to create a WGPU surface on the first window. The [Ubuntu 26.04 job](https://github.com/gantro/silvan/actions/runs/50348632692/job/155319752493) passed with Mesa 26.2.4 and Weston 14.0.2. The compositor and driver both changed, so this result does not isolate the failing component or qualify the older stack.
+
+#### Windows hardware check, 18 December 2026
+
+The [100-cycle DX12 report](results/v0.6.0/m9/windows-dx12/functional-100/lifecycle.json) on `87c00a2` used Windows 11 build 26300, Balanced power, a Ryzen 5 5600X and an RTX 4060 with driver 32.0.16.1088. The release binary and fixtures matched the [eight-hour run](#b8-eight-hour-windows-run). With fresh processes and warm OS and driver caches, launch median was 597.81 ms and maximum was 733.08 ms. The sequence took 22.212 s with six recoveries (360.99 ms p95). All 100 idle intervals were quiet. [Cycles 50 and 100](results/v0.6.0/m9/windows-dx12/functional-100/endurance.txt) had identical resource counts, no additional live Rust heap and 1,179,648 accounted GPU bytes each.
+
+At 3840 × 2160 and 150% scale, [four resizes](results/v0.6.0/m9/windows-dx12/functional-100/resize.json) took 9.76–13.70 ms from request to presentation. All picked plate 1000. Both windows then submitted zero idle frames. [Editing](results/v0.6.0/m9/windows-dx12/functional-100/smoke.txt), [renderer repair](results/v0.6.0/m9/windows-dx12/functional-100/recovery-smoke.txt) and [input replay](results/v0.6.0/m9/windows-dx12/functional-100/input-smoke.txt) passed.
+
+The [device UI Automation test](../tests/devices_uia.ps1) ran with `-Monitors` against the release workbench. It checked capture, focus and synthetic composition through a return trip to the 1680 × 1050 display at 100%. The [desktop UI Automation tests](results/v0.6.0/m9/windows-dx12/functional-100/windows-uia.txt) used debug examples, including a separate editor round trip from 100% to 150% and back. The accessible draft height changed from 110 to 165 to 110 physical pixels. The peer stayed at 96 DPI. These tests do not cover a 200% display, spoken Narrator output or live Japanese IME candidates.
 
 ## B9. Regression controls
 
@@ -1078,7 +1118,7 @@ The repeat ran 1,000 cycles in 394.275 seconds. It alternated close orders, load
 | Accounted GPU memory | Peak above baseline zero. Median change −65,536 bytes. Glyph cache 262,144 bytes throughout. | 32 MiB extra, 8 MiB median growth |
 | OS working set | 232,955,904 to 416,215,040 bytes. First and last five medians 269,058,048 and 353,714,176 bytes. | Investigate sustained growth |
 
-Checkpoints alternate between cycles immediately following a device recreation and cycles ten iterations later. Comparing like phases reveals a trend hidden by the required five-checkpoint median. Rust heap rose by 789,672 bytes from 50 to 950 and 789,520 bytes from 100 to 1,000. The larger working-set change has no matching increase in reported GPU allocations. No cause has been established. **Keep B8 open** for the dedicated eight-hour run with allocation attribution and the remaining physical backends. The functional run alone cannot establish long-term stability.
+Checkpoints alternate between cycles immediately following a device recreation and cycles ten iterations later. Comparing like phases reveals a trend hidden by the required five-checkpoint median. Rust heap rose by 789,672 bytes from 50 to 950 and 789,520 bytes from 100 to 1,000. The larger working-set change has no matching increase in reported GPU allocations. No cause has been established. The [subsequent eight-hour run](#b8-eight-hour-windows-run) measured the Windows trend. The functional run alone cannot establish long-term stability.
 
 The [second 1,000-cycle run](results/v0.6.0/m9/windows-dx12/recheck/lifecycle.json) used the updated menu and resize build without competing compilations. It finished in 279.944 seconds. The ten launches measured 690.94 ms median and 729.55 ms maximum. All 51 device recreations completed, with p50, p95 and p99 of 664.14, 735.03 and 791.70 ms. Both runs produced the same [crop](results/v0.6.0/m9/windows-dx12/recheck/crop.ppm) and hashes.
 
@@ -1306,7 +1346,7 @@ The reference desktop ran Windows 11 build 26300 on a Ryzen 5 5600X with Balance
 
 Working set and private commit fell at **every** checkpoint following a higher recovery sample, nine comparisons in total. The median drops were 63.48 and 224.25 MiB respectively. Blocks of four consecutive samples contain two of each phase. Their working-set medians were 241.45, 246.72, 261.47, 261.24 and 262.04 MiB. Private commit medians were 465.62, 470.35, 485.42, 485.24 and 486.55 MiB. Comparing individual endpoints, live heap changed by +872 bytes from cycle 100 to 1,000 and +64 bytes from 50 to 950.
 
-**Decision.** The Windows eight-hour limits passed. Recovery timing accounts for most of the difference between the first and last five process samples. The smaller changes within phases had no matching rise in live resource counts, GPU allocations or queue handles. The counters cannot attribute all private allocations or establish behavior beyond eight hours. The remaining physical backends still need their 100-cycle checks.
+**Decision.** The Windows eight-hour limits passed. Recovery timing accounts for most of the difference between the first and last five process samples. The smaller changes within phases had no matching rise in live resource counts, GPU allocations or queue handles. The counters cannot attribute all private allocations or establish behavior beyond eight hours. Linux and macOS use [hosted 100-cycle checks](#hosted-workbench-checks) for 0.6.0.
 
 The report includes the original invocation. Recompute the archived measurements and the phase comparisons offline with the following commands.
 

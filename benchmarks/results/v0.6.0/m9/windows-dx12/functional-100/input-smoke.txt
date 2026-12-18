@@ -1,0 +1,14 @@
+ime search 590.14014 83.14998 1.5 18.900002
+ime rename 16.1875 102.15 1.5 18.900002
+ime width 800.1075 162.75 1.5 18.899994
+keyboard 1000 1002 1004 14.7 3 1 0
+axis Connected
+axis Motion([0.02, -0.01, 0.0, 0.05, 0.0, 0.0])
+axis Motion([0.55, 0.0, 0.55, 0.0, 0.0, 0.0])
+axis Motion([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+axis Motion([0.0, 0.0, 0.0, 0.55, -0.55, 1.0])
+axis Motion([0.0, 0.0, 0.0, 1.0, 0.55, 0.55])
+axis Disconnected
+axis Motion([1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
+devices 480 1 0 0 0
+Controller worker disconnected during orbit. No capture or extra edit.

@@ -1,0 +1,15 @@
+host	Apple Paravirtual device		Metal	1
+redraw	0	present	268426	1	179076	268401	style	open	104731	0	-	0
+redraw	1	present	459602	2	454557	459600	resize	focus-lost	279025	358662	focus-lost	359207
+redraw	1	present	1197156	3	1164527	1197154	device-recovery	device-recovery	1161700	1163362	-	0
+crop	100x40	2	067b0b2c396a8559	Metal
+cycle	1	10000	067b0b2c396a8559	4	width	[2,0]	68353791	AB
+redraw	1	present	1865435	4	1864285	1865434	focus-gained	focus-gained	1858920	1864253	focus-gained	1858746
+redraw	1	idle-begin	2072410	4	1864285	1865434	-	-	0	0	-	0
+redraw	1	idle-end	2077912	4	1864285	1865434	-	-	0	0	-	0
+redraw	2	present	2188817	5	2188381	2188815	focus-lost	focus-lost	2108419	2161759	focus-lost	2108382
+cycle	2	10000	067b0b2c396a8559	4	width	[2,0]	0	BA
+checkpoint	2	[1, 1, 1, 1, 0, 0, 2, 16, 0, 14, 0, 0]	2679856	21462911	801288	-1	262144	2875	None
+redraw	2	idle-begin	2875149	5	2188381	2188815	-	-	0	0	focus-gained	2609428
+redraw	2	idle-end	2940223	5	2188381	2188815	-	-	0	0	focus-gained	2609428
+completed	2	2940

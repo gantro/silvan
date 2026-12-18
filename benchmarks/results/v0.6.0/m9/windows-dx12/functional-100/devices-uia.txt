@@ -1,0 +1,2 @@
+Verified viewport actions, contrast, missing controller and live model summary via UI Automation.
+Verified capture cancellation, focus and synthetic composition across DPI 144 96 144.

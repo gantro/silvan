@@ -1,0 +1,12 @@
+host	llvmpipe (LLVM 22.1.2, 256 bits)	llvmpipe	Vulkan	1
+redraw	0	present	71404	1	9491	71390	style	queued-input	8927	0	resize	8931
+redraw	1	present	366083	2	364039	366081	device-recovery	device-recovery	301180	305913	-	0
+crop	100x40	2	067b0b2c396a8559	Vulkan
+cycle	1	10000	067b0b2c396a8559	4	width	[2,0]	103430220	AB
+redraw	1	idle-begin	975437	2	364039	366081	-	-	0	0	-	0
+redraw	1	idle-end	976649	2	364039	366081	-	-	0	0	-	0
+cycle	2	10000	067b0b2c396a8559	4	width	[2,0]	0	BA
+checkpoint	2	[1, 1, 1, 1, 0, 0, 2, 16, 0, 14, 0, 0]	3233213	24111836	764833	795948	262144	1166	204066816
+redraw	2	idle-begin	1166105	2	364039	366081	-	-	0	0	-	0
+redraw	2	idle-end	1216288	2	364039	366081	-	-	0	0	-	0
+completed	2	1216

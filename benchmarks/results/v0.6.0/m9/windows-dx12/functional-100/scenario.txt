@@ -1,0 +1,12 @@
+host	NVIDIA GeForce RTX 4060	32.0.16.1088	Dx12	1.5
+redraw	0	present	589157	1	77023	589136	style	queued-input	20426	75740	resize	75668
+redraw	1	present	1206647	2	1202717	1206645	device-recovery	device-recovery	789389	1129235	-	0
+crop	100x40	2	067b0b2c396a8559	Dx12
+cycle	1	10000	067b0b2c396a8559	4	width	[2,0]	385663000	AB
+redraw	1	idle-begin	2107583	2	1202717	1206645	-	-	0	0	-	0
+redraw	1	idle-end	2109739	2	1202717	1206645	-	-	0	0	-	0
+cycle	2	10000	067b0b2c396a8559	4	width	[2,0]	0	BA
+checkpoint	2	[1, 1, 1, 1, 0, 0, 2, 16, 0, 14, 0, 0]	3382658	22500940	821545	1179648	262144	2297	400695296	{"gdi": 10, "handles": 491, "mapped": 31678464, "mutex": 20, "private_commit": 724574208, "private_ws": 342171648, "section": 10, "user": 21}
+redraw	2	idle-begin	2297261	2	1202717	1206645	-	-	0	0	-	0
+redraw	2	idle-end	2347772	2	1202717	1206645	-	-	0	0	-	0
+completed	2	2347

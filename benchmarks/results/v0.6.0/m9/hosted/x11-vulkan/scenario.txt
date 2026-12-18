@@ -1,0 +1,14 @@
+host	llvmpipe (LLVM 22.1.2, 256 bits)	llvmpipe	Vulkan	1
+redraw	0	present	75792	1	7046	75775	style	exposed	3795	3852	pointer	7036
+redraw	1	present	213625	2	212018	213623	focus-lost	focus-lost	128023	206165	focus-lost	127994
+redraw	1	present	383383	3	328181	383381	device-recovery	device-recovery	319772	328033	-	0
+crop	100x40	2	067b0b2c396a8559	Vulkan
+cycle	1	10000	067b0b2c396a8559	4	width	[2,0]	125790625	AB
+redraw	1	idle-begin	1015962	3	328181	383381	-	-	0	0	-	0
+redraw	1	idle-end	1017174	3	328181	383381	-	-	0	0	-	0
+redraw	2	present	1114675	4	1113357	1114674	focus-lost	focus-lost	1053351	1107277	focus-lost	1053320
+cycle	2	10000	067b0b2c396a8559	4	width	[2,0]	0	BA
+checkpoint	2	[1, 1, 1, 1, 0, 0, 2, 16, 0, 14, 0, 0]	2928095	21766984	777657	795892	262144	1189	203345920
+redraw	2	idle-begin	1189546	4	1113357	1114674	-	-	0	0	-	0
+redraw	2	idle-end	1239782	4	1113357	1114674	-	-	0	0	pointer	1192450
+completed	2	1239
