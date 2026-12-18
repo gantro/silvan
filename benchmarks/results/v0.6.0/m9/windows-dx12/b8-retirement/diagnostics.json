@@ -1,0 +1,250 @@
+{
+  "date_local": "2026-12-17",
+  "machine": "Windows 11 26300, Ryzen 5 5600X, RTX 4060 DX12 32.0.16.1088, primary 150%, warm OS and driver caches.",
+  "scope": "Independent diagnostic processes. Development snapshots before the integrated replay. No event filters or patched dependencies in the replay.",
+  "uia": {
+    "workload": "Release workbench consumer, accessibility, devtools and headless. Private diagnostic copy of accesskit_windows 0.35.3. Compare cycles 20 and 40 within a run. The first four used lazy peer recovery. The last two used eager peer recovery.",
+    "method": "Live allocation counts for the sizes attributed to platform nodes and contexts in the earlier allocation trace. Sizes can include unrelated objects. Notification controls change one class of events in QueuedEvents::raise. The two no-OLE tests change only COM initialization between them.",
+    "columns": [
+      "cycle",
+      "live_bytes",
+      "live_count_152",
+      "live_count_720"
+    ],
+    "runs": {
+      "normal_dispatch": {
+        "cycles": 60,
+        "checkpoints": [
+          [
+            0,
+            2344485,
+            9,
+            1
+          ],
+          [
+            20,
+            2481410,
+            151,
+            44
+          ],
+          [
+            40,
+            2517130,
+            206,
+            82
+          ],
+          [
+            60,
+            2556018,
+            267,
+            123
+          ]
+        ]
+      },
+      "skip_property_notifications": {
+        "cycles": 40,
+        "checkpoints": [
+          [
+            0,
+            2344490,
+            9,
+            1
+          ],
+          [
+            20,
+            2479911,
+            150,
+            42
+          ],
+          [
+            40,
+            2520127,
+            215,
+            84
+          ]
+        ]
+      },
+      "skip_focus_notifications": {
+        "cycles": 60,
+        "checkpoints": [
+          [
+            0,
+            2344571,
+            9,
+            1
+          ],
+          [
+            20,
+            2443832,
+            94,
+            4
+          ],
+          [
+            40,
+            2448080,
+            103,
+            8
+          ],
+          [
+            60,
+            2451816,
+            108,
+            12
+          ]
+        ]
+      },
+      "skip_all_notifications": {
+        "cycles": 40,
+        "checkpoints": [
+          [
+            0,
+            2344475,
+            9,
+            1
+          ],
+          [
+            20,
+            2434088,
+            15,
+            7
+          ],
+          [
+            40,
+            2434072,
+            19,
+            6
+          ]
+        ]
+      },
+      "no_ole_drop_target": {
+        "cycles": 50,
+        "checkpoints": [
+          [
+            0,
+            2344929,
+            8,
+            1
+          ],
+          [
+            20,
+            2683606,
+            148,
+            45
+          ],
+          [
+            40,
+            2725766,
+            216,
+            87
+          ]
+        ]
+      },
+      "multithreaded_apartment_no_ole_drop_target": {
+        "cycles": 50,
+        "checkpoints": [
+          [
+            0,
+            2344908,
+            8,
+            1
+          ],
+          [
+            20,
+            2650997,
+            99,
+            10
+          ],
+          [
+            40,
+            2649509,
+            93,
+            7
+          ]
+        ]
+      }
+    }
+  },
+  "d3d12": {
+    "method": "Isolated D3D12CreateDevice at feature level 11.0. For each other case hold one device, create and drop one object at a time on it. GetProcessHandleCount after 20 ms for each of six repetitions. The shader-visible descriptor heap has 65536 entries.",
+    "process_handles": {
+      "device": [
+        233,
+        233,
+        233,
+        233,
+        233,
+        233
+      ],
+      "direct_queue": [
+        333,
+        335,
+        337,
+        339,
+        341,
+        343
+      ],
+      "fence": [
+        343,
+        343,
+        343,
+        343,
+        343,
+        343
+      ],
+      "shader_visible_heap": [
+        343,
+        343,
+        343,
+        343,
+        343,
+        343
+      ],
+      "command_allocator": [
+        343,
+        343,
+        343,
+        343,
+        343,
+        343
+      ]
+    }
+  },
+  "recovery": {
+    "method": "Count cumulative fresh wgpu device requests and successful native queue reopens. One startup request, one separate offscreen crop. The requester could close before the persistent host acquired its replacement.",
+    "lazy_60_cycles": [
+      "trace requested 1",
+      "trace reopened 1",
+      "trace requested 2",
+      "trace reopened 2",
+      "trace requested 3",
+      "trace reopened 3",
+      "trace requested 4",
+      "trace reopened 4",
+      "trace requested 5"
+    ],
+    "eager_120_cycles": [
+      "trace requested 1",
+      "trace reopened 1",
+      "trace requested 2",
+      "trace reopened 2",
+      "trace reopened 2",
+      "trace reopened 2",
+      "trace reopened 2",
+      "trace reopened 2",
+      "trace reopened 2"
+    ],
+    "before_idle_fix": [
+      "cycle\t20\t100000\tcbb1822d3ca394bf\t4\twidth\t[2,0]\t384592900\tBA",
+      "assertion `left == right` failed: idle submission",
+      "  left: 22",
+      " right: 23"
+    ],
+    "after_idle_fix": [
+      "redraw\t20\tpresent\t5878652\t22\t5876556\t5878649\tfocus-lost\tfocus-lost\t5739755\t5749384\tfocus-lost\t5739668",
+      "redraw\t20\trecovery-wait\t6372140\t22\t5876556\t5878649\tdevice-recovery\tdevice-recovery\t5893593\t6231456\t-\t0",
+      "redraw\t20\tpresent\t6385345\t23\t6377857\t6385336\tdevice-recovery\tdevice-recovery\t5893593\t6231456\tfocus-gained\t6376529",
+      "redraw\t20\tidle-begin\t6385757\t23\t6377857\t6385336\t-\t-\t0\t0\t-\t0",
+      "redraw\t20\tidle-end\t6387116\t23\t6377857\t6385336\t-\t-\t0\t0\t-\t0"
+    ]
+  }
+}

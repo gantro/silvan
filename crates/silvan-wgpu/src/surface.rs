@@ -107,12 +107,23 @@ impl SurfaceRenderer {
             .into_iter()
             .find(wgpu::TextureFormat::has_srgb_suffix)
             .ok_or("surface has no sRGB render format")?;
-        let mut renderer = Renderer::new(
+        let renderer = Renderer::new(
             &adapter,
             config.format,
             textures,
             profiling && cfg!(feature = "devtools"),
         )?;
+        Self::from_renderer(instance, adapter, surface, config, renderer, scene)
+    }
+
+    fn from_renderer(
+        instance: wgpu::Instance,
+        adapter: wgpu::Adapter,
+        surface: wgpu::Surface<'static>,
+        config: wgpu::SurfaceConfiguration,
+        mut renderer: Renderer,
+        scene: &DisplayList,
+    ) -> Result<Self, RenderError> {
         let scene = renderer.prepare(scene, 1.0, None)?;
         Ok(Self {
             #[cfg(feature = "devtools")]
@@ -127,6 +138,73 @@ impl SurfaceRenderer {
             adapter,
             scene,
         })
+    }
+
+    /// Rebuild a healthy DX12 renderer on request. Real device loss always goes
+    /// through adapter discovery. A failed health check requests that path too.
+    #[cfg(windows)]
+    pub fn recreate_dx12<W>(
+        self,
+        window: Arc<W>,
+        scene: &DisplayList,
+        textures: &crate::ExternalTextures,
+    ) -> Result<Option<Self>, RenderError>
+    where
+        W: wgpu::DisplayAndWindowHandle + Debug + Send + Sync + 'static,
+    {
+        let Some((device, queue, profiling)) = self.reopen_dx12() else {
+            return Ok(None);
+        };
+        let (instance, adapter, config) = (
+            self.instance.clone(),
+            self.adapter.clone(),
+            self.config.clone(),
+        );
+        // Destroy the old swap chain before the same HWND acquires a new one.
+        drop(self);
+        let surface = instance.create_surface(window)?;
+        let renderer =
+            Renderer::with_device(&adapter, profiling, device, queue, config.format, textures)?;
+        Self::from_renderer(instance, adapter, surface, config, renderer, scene).map(Some)
+    }
+
+    #[cfg(windows)]
+    fn reopen_dx12(&self) -> Option<(wgpu::Device, wgpu::Queue, bool)> {
+        type Dx = wgpu::hal::api::Dx12;
+        let renderer = self.renderer.lock().ok()?;
+        let device = &renderer.device;
+        let desc = Renderer::descriptor(&self.adapter, renderer.profiling);
+        // SAFETY: Both interfaces come from this adapter's live wgpu device.
+        // Clone COM references while guarded, never close driver-owned handles.
+        let (raw, queue) = unsafe {
+            let hal = device.as_hal::<Dx>()?;
+            (hal.raw_device().clone(), hal.raw_queue().clone())
+        };
+        device
+            .poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(std::time::Duration::from_secs(10)),
+            })
+            .ok()?;
+        // SAFETY: The device is healthy, its queue has drained, and the adapter,
+        // feature set and limits match the original creation. The HAL takes
+        // ownership of the cloned references. All wgpu resources are fresh.
+        unsafe {
+            raw.GetDeviceRemovedReason().ok()?;
+            let hal = self
+                .adapter
+                .as_hal::<Dx>()?
+                .device_from_raw(
+                    raw,
+                    queue,
+                    desc.required_features,
+                    &desc.required_limits,
+                    &desc.memory_hints,
+                )
+                .ok()?;
+            let (device, queue) = self.adapter.create_device_from_hal::<Dx>(hal, &desc).ok()?;
+            Some((device, queue, renderer.profiling))
+        }
     }
 
     /// Create a second surface on the same device. CPU assets, GPU glyph caches and

@@ -15,6 +15,8 @@ pub use files::{FileDialog, FileSelection};
 pub use input::{
     DesktopPointer, run_input_window, run_input_window_with, run_input_window_with_textures,
 };
+#[cfg(feature = "devtools")]
+pub use scheduler::RedrawState;
 use silvan_wgpu::DisplayList;
 pub use silvan_wgpu::FrameLatency;
 pub use windows::{

@@ -103,7 +103,7 @@ impl ApplicationHandler for Trace {
                 gpu
             };
             let mut frames = FrameScheduler::default();
-            frames.invalidate();
+            frames.invalidate_for("open");
             self.panes.push(Pane {
                 window,
                 gpu,
@@ -129,10 +129,10 @@ impl ApplicationHandler for Trace {
                 {
                     self.moved = true;
                     self.settled = None;
-                    p.frames.invalidate();
+                    p.frames.invalidate_for("move");
                 }
             }
-            WindowEvent::Resized(_) => p.frames.invalidate(),
+            WindowEvent::Resized(_) => p.frames.invalidate_for("resize"),
             WindowEvent::RedrawRequested => {
                 let now = Instant::now();
                 p.frames.begin_frame(&p.window, now);
@@ -278,7 +278,7 @@ impl ApplicationHandler for Trace {
                         );
                         self.rebuilt = true;
                         self.settled = None;
-                        p.frames.invalidate();
+                        p.frames.invalidate_for("device-recovery");
                     } else {
                         self.idle = Some((now, self.counts()));
                         deadline = now + Duration::from_millis(350);

@@ -62,7 +62,7 @@ pub use silvan_schema::profile::Counter;
 #[cfg(all(feature = "devtools", feature = "desktop"))]
 pub use silvan_wgpu::{DeviceSnapshot, SurfaceProfile};
 #[cfg(all(feature = "devtools", feature = "desktop"))]
-pub use silvan_winit::{Presentation, WindowResources};
+pub use silvan_winit::{Presentation, RedrawState, WindowResources};
 #[cfg(feature = "macros")]
 pub use workspace::workspace;
 #[cfg(feature = "hot-reload")]

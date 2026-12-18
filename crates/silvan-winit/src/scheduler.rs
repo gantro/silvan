@@ -1,7 +1,24 @@
 use std::time::{Duration, Instant};
 
+/// Scheduling evidence for one window. Native events are classified by kind
+/// only. A native paint can race a pending request, so these are observations.
+#[cfg(feature = "devtools")]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RedrawState {
+    /// True even when another invalidation was coalesced before or after recovery.
+    pub device_recovery: bool,
+    pub first_cause: Option<&'static str>,
+    pub last_cause: Option<&'static str>,
+    pub invalidated_at: Option<Instant>,
+    pub requested_at: Option<Instant>,
+    pub native_event: Option<&'static str>,
+    pub native_at: Option<Instant>,
+}
+
 #[derive(Default)]
 pub(crate) struct FrameScheduler {
+    #[cfg(feature = "devtools")]
+    pub trace: RedrawState,
     dirty: bool,
     requested: bool,
     retry_at: Option<Instant>,
@@ -41,8 +58,22 @@ pub(crate) enum Wake {
 }
 
 impl FrameScheduler {
-    pub fn invalidate(&mut self) {
+    pub fn invalidate_for(&mut self, _cause: &'static str) {
+        #[cfg(feature = "devtools")]
+        {
+            if !self.dirty {
+                self.trace.invalidated_at = Some(Instant::now());
+                self.trace.first_cause = Some(_cause);
+            }
+            self.trace.last_cause = Some(_cause);
+            self.trace.device_recovery |= _cause == "device-recovery";
+        }
         self.dirty = true;
+    }
+
+    #[cfg(test)]
+    fn invalidate(&mut self) {
+        self.invalidate_for("test");
     }
 
     /// Only consecutive samples of the same kind can replace each other.
@@ -55,7 +86,10 @@ impl FrameScheduler {
             return false;
         }
         self.pending = Some(sample);
-        self.invalidate();
+        self.invalidate_for(match sample {
+            Sample::Move { .. } => "pointer",
+            Sample::Resize(_) => "resize",
+        });
         true
     }
 
@@ -117,17 +151,25 @@ impl FrameScheduler {
         });
         self.requested = false;
         self.dirty = false;
+        #[cfg(feature = "devtools")]
+        {
+            self.trace = RedrawState::default();
+        }
         self.retry_at = None;
     }
 
     pub fn retry(&mut self, now: Instant) {
-        self.dirty = true;
+        self.invalidate_for("surface-retry");
         self.retry_at = Some(now + Duration::from_millis(50));
     }
 
     pub fn next(&mut self, drawable: bool, now: Instant) -> Wake {
         if !drawable {
             self.requested = false;
+            #[cfg(feature = "devtools")]
+            {
+                self.trace.requested_at = None;
+            }
             self.frame_start = None;
             return Wake::Wait;
         }
@@ -142,6 +184,10 @@ impl FrameScheduler {
             return Wake::At(at);
         }
         self.requested = true;
+        #[cfg(feature = "devtools")]
+        {
+            self.trace.requested_at = Some(now);
+        }
         Wake::Request
     }
 }
@@ -149,6 +195,26 @@ impl FrameScheduler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "devtools")]
+    #[test]
+    fn trace_separates_queued_work_from_native_exposure() {
+        let mut frames = FrameScheduler::default();
+        frames.invalidate_for("open");
+        frames.invalidate_for("device-recovery");
+        frames.invalidate_for("focus-lost");
+        let now = Instant::now();
+        assert_eq!(frames.next(true, now), Wake::Request);
+        assert_eq!(frames.trace.first_cause, Some("open"));
+        assert!(frames.trace.device_recovery);
+        assert_eq!(frames.trace.last_cause, Some("focus-lost"));
+        assert_eq!(frames.trace.requested_at, Some(now));
+        frames.redraw_received(now);
+        assert!(!frames.trace.device_recovery);
+        assert!(frames.trace.first_cause.is_none());
+        assert!(frames.trace.requested_at.is_none());
+        assert_eq!(frames.next(true, now), Wake::Wait);
+    }
 
     #[test]
     fn coalesces_changes_and_sleeps_after_present() {

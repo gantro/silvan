@@ -220,6 +220,67 @@ class WorkbenchChecks(unittest.TestCase):
         self.assertCountEqual([f.split()[0] for f in report("cad")["failures"]],
                               ["select.10000", "toggle.10000"])
 
+    def test_b8_retirement_replay(self):
+        folder = RESULTS/"b8-retirement"
+        bench.audit(folder)
+        report = json.loads((folder/"lifecycle.json").read_text())
+        session = report["endurance"]
+        self.assertTrue(report["launch_ok"])
+        self.assertFalse(session["full_duration"])
+        self.assertFalse(session["failures"])
+        self.assertEqual(session["cycles"], 1000)
+        self.assertEqual(session["device_recoveries"], 51)
+        self.assertEqual(session["redraw"]["idle_intervals"], session["cycles"])
+        self.assertEqual(sum(session["redraw"]["first_causes"].values()),
+                         session["redraw"]["presentations"])
+        raw = (folder/"endurance.txt").read_text()
+        rows = [line.split("\t") for line in raw.splitlines()]
+        points = [r for r in rows if r[0] == "checkpoint"]
+        # Compare the ten post-recovery checkpoints separately from mid-cycle samples.
+        for phase, change in ((0, -2352), (50, 11296)):
+            subset = [p for p in points if int(p[1]) % 100 == phase]
+            self.assertEqual(len(subset), 10)
+            for key in ("mutex", "section", "mapped"):
+                values = [json.loads(p[10])[key] for p in subset]
+                self.assertEqual(len(set(values)), 1, key)
+            self.assertEqual(int(subset[-1][3])-int(subset[0][3]), change)
+
+    def test_b8_diagnostics_distinguish_native_queues_and_uia(self):
+        evidence = json.loads((RESULTS/"b8-retirement/diagnostics.json").read_text())
+        for kind, totals in evidence["d3d12"]["process_handles"].items():
+            delta = 2 if kind == "direct_queue" else 0
+            self.assertEqual(totals, [totals[0] + i*delta for i in range(6)], kind)
+        runs = evidence["uia"]["runs"]
+        def growth(name):
+            samples = {row[0]: row[1] for row in runs[name]["checkpoints"]}
+            return samples[40] - samples[20]
+        self.assertGreater(growth("normal_dispatch"), growth("skip_focus_notifications"))
+        self.assertGreater(growth("no_ole_drop_target"), 0)
+        self.assertLessEqual(growth("multithreaded_apartment_no_ole_drop_target"), 0)
+        recovery = evidence["recovery"]
+        self.assertEqual(recovery["eager_120_cycles"].count("trace requested 2"), 1)
+        self.assertEqual(recovery["eager_120_cycles"][-1], "trace reopened 2")
+        wait, frame, begin, end = [row.split("\t") for row in recovery["after_idle_fix"][-4:]]
+        self.assertEqual([r[2] for r in (wait, frame, begin, end)],
+                         ["recovery-wait", "present", "idle-begin", "idle-end"])
+        self.assertEqual(frame[7], "device-recovery")
+        self.assertEqual([int(r[4]) for r in (wait, frame, begin, end)], [22, 23, 23, 23])
+
+    def test_redraw_trace_rejects_idle_frames_gaps_and_missing_boundaries(self):
+        raw = (RESULTS/"b8-retirement/scenario.txt").read_text()
+        rows = [line.split("\t") for line in raw.splitlines()]
+        start = next(i for i, r in enumerate(rows) if r[:3] == ["redraw", "1", "idle-begin"])
+        for col, value in [(1, "2"), (2, "idle-end"), (2, "idle-present"), (3, "0"),
+                           (4, "999"), (5, "0")]:
+            bad = copy.deepcopy(rows)
+            bad[start][col] = value
+            with self.subTest(col=col, value=value), self.assertRaises(ValueError):
+                bench.redraw_summary(bad, 2)
+        with self.assertRaises(ValueError):
+            bench.redraw_summary(rows[:start]+rows[start+1:], 2)
+        with self.assertRaisesRegex(ValueError, "incomplete Windows counters"):
+            bench.endurance(raw.replace('"handles":', '"unknown":'), 2)
+
     def test_aborted_b8_sessions_cannot_qualify(self):
         review = json.loads((RESULTS/"review/lifecycle.json").read_text())
         for name, cycle, before, after in (("first", 913, 960, 961), ("repeat", 5, 2, 9)):

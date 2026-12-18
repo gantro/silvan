@@ -19,10 +19,33 @@ struct Session {
     counts: Option<Vec<usize>>,
     first: bool,
     waiting_for_surface: bool,
+    idle: bool,
     finished: Rc<Cell<bool>>,
 }
 
 impl Session {
+    fn trace(&self, phase: &str, h: &WindowHandle<Message>) {
+        let p = h.last_presentation().unwrap();
+        let frame = matches!(phase, "present" | "idle-present");
+        let state = if frame { p.redraw } else { h.redraw_state() };
+        let us = |at: Instant| at.saturating_duration_since(self.start).as_micros();
+        println!(
+            "redraw\t{}\t{phase}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            self.cycle,
+            us(Instant::now()),
+            p.frames,
+            us(p.draw_started),
+            us(p.at),
+            state
+                .first_cause
+                .unwrap_or(if frame { "native-paint" } else { "-" }),
+            state.last_cause.unwrap_or("-"),
+            state.invalidated_at.map_or(0, us),
+            state.requested_at.map_or(0, us),
+            state.native_event.unwrap_or("-"),
+            state.native_at.map_or(0, us),
+        );
+    }
     fn open_peer(&mut self, owner: &WindowHandle<Message>) -> silvan::Result<()> {
         self.cycle += 1;
         let peer = Sheet::new(false, &[1000]);
@@ -150,7 +173,8 @@ impl Session {
         assert_eq!(&counts[..6], &[1, 1, 1, 1, 0, 0]);
         assert_eq!(&counts[10..], &[0, 0]);
         assert_eq!(self.counts.get_or_insert_with(|| counts.clone()), &counts);
-        if self.cycle.is_multiple_of(50) || self.cycle == self.cycles {
+        let checkpoint = self.cycle.is_multiple_of(50) || self.cycle == self.cycles;
+        if checkpoint {
             println!(
                 "checkpoint\t{}\t{:?}\t{}\t{}\t{}\t{}\t{}\t{}",
                 self.cycle,
@@ -168,7 +192,16 @@ impl Session {
             .mul_f64(self.cycle as f64 / self.cycles as f64);
         let wait = next.saturating_sub(self.start.elapsed());
         let frames = h.last_presentation().unwrap().frames;
-        delay(h, Message::Continue(frames), wait.as_millis() as u64 + 1);
+        self.trace("idle-begin", h);
+        self.idle = true;
+        // Give the parent time to take a native snapshot before the next
+        // open or process teardown. This time is included in the idle check.
+        let minimum = if checkpoint { 50 } else { 1 };
+        delay(
+            h,
+            Message::Continue(frames),
+            (wait.as_millis() as u64 + 1).max(minimum),
+        );
         Ok(WindowAction::Keep)
     }
     fn event(
@@ -177,6 +210,9 @@ impl Session {
         v: &mut InputView<'_>,
         h: &WindowHandle<Message>,
     ) -> silvan::Result<WindowAction> {
+        if !self.first && matches!(e, InputWindowEvent::Presented) {
+            self.trace(if self.idle { "idle-present" } else { "present" }, h);
+        }
         match e {
             InputWindowEvent::Presented if self.first => {
                 self.first = false;
@@ -185,6 +221,7 @@ impl Session {
                     "host\t{}\t{}\t{:?}\t{}",
                     p.adapter.name, p.adapter.driver, p.adapter.backend, p.scale
                 );
+                self.trace("present", h);
                 self.open_peer(h)?;
             }
             InputWindowEvent::Message(Message::Peer(result)) => {
@@ -195,12 +232,18 @@ impl Session {
             }
             InputWindowEvent::Message(Message::OpenA) => self.open_active(h)?,
             InputWindowEvent::Message(Message::Draining | Message::Finish)
-                if self.opener.resources().render_targets == 0 =>
+                if self.opener.resources().render_targets == 0
+                    || h.redraw_state().device_recovery =>
             {
-                // Recovery invalidates every surface on the shared device.
-                // The last window can close before the host redraw is delivered.
+                // The replacement may already exist while its first paint is queued.
+                // Finish that recovery before draining and measuring the idle interval.
+                self.trace("recovery-wait", h);
                 self.waiting_for_surface = true;
-                return Ok(WindowAction::Refresh);
+                return Ok(if h.redraw_state().first_cause.is_some() {
+                    WindowAction::Keep
+                } else {
+                    WindowAction::Refresh
+                });
             }
             InputWindowEvent::Presented if self.waiting_for_surface => {
                 self.waiting_for_surface = false;
@@ -211,6 +254,8 @@ impl Session {
             }
             InputWindowEvent::Message(Message::Check) => return self.check(v, h),
             InputWindowEvent::Message(Message::Continue(frames)) => {
+                self.trace("idle-end", h);
+                self.idle = false;
                 assert_eq!(
                     frames,
                     h.last_presentation().unwrap().frames,
@@ -270,6 +315,7 @@ pub fn run(args: &[String]) -> silvan::Result<()> {
         counts: None,
         first: true,
         waiting_for_surface: false,
+        idle: false,
         finished: finished.clone(),
     };
     let recent = Explorer::new(vec![

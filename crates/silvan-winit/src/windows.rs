@@ -1,3 +1,6 @@
+#[cfg(all(windows, feature = "accessibility"))]
+mod apartment;
+
 use crate::{
     FileDialog, FileSelection, FrameLatency, SceneEvent, WindowAction,
     input::DesktopInput,
@@ -88,6 +91,8 @@ enum Command<M> {
 #[cfg(feature = "devtools")]
 #[derive(Clone, Debug)]
 pub struct Presentation {
+    /// Scheduler state at the start of the draw, before the request was consumed.
+    pub redraw: crate::RedrawState,
     pub profile: silvan_wgpu::SurfaceProfile,
     pub draw_started: Instant,
     /// Synchronizing producers and preparing the display list for the device.
@@ -101,6 +106,8 @@ pub struct Presentation {
 }
 enum Event<M> {
     Open,
+    #[cfg(all(windows, feature = "accessibility"))]
+    DropFile(u64, std::path::PathBuf),
     Command(u64, Command<M>),
     Lost(u64),
     TexturesChanged(Arc<AtomicBool>),
@@ -192,6 +199,8 @@ fn fit_panel(
 /// A thread-safe address for one logical window. Closing the window retires its address.
 pub struct WindowHandle<M: Send + 'static> {
     #[cfg(feature = "devtools")]
+    redraw: Arc<std::sync::Mutex<crate::RedrawState>>,
+    #[cfg(feature = "devtools")]
     drained: Arc<std::sync::Mutex<Option<silvan_wgpu::DeviceSnapshot>>>,
     placement: Arc<std::sync::Mutex<Option<WindowPlacement>>>,
     key: u64,
@@ -204,6 +213,8 @@ pub struct WindowHandle<M: Send + 'static> {
 impl<M: Send + 'static> Clone for WindowHandle<M> {
     fn clone(&self) -> Self {
         Self {
+            #[cfg(feature = "devtools")]
+            redraw: self.redraw.clone(),
             placement: self.placement.clone(),
             #[cfg(feature = "devtools")]
             drained: self.drained.clone(),
@@ -294,7 +305,8 @@ impl<M: Send + 'static> WindowHandle<M> {
     pub fn set_theme_override(&self, theme: Option<ColorScheme>) -> bool {
         self.command(Command::Theme(theme))
     }
-    /// Rebuild the device and all surfaces that currently share it.
+    /// Rebuild the wgpu device and all surfaces that currently share it.
+    /// Controlled DX12 rebuilds can reuse the healthy native command queue.
     pub fn recreate_device(&self) -> bool {
         self.command(Command::RecreateDevice)
     }
@@ -307,6 +319,11 @@ impl<M: Send + 'static> WindowHandle<M> {
     #[cfg(feature = "devtools")]
     pub fn drained_device(&self) -> Option<silvan_wgpu::DeviceSnapshot> {
         *self.drained.lock().unwrap()
+    }
+    /// Scheduler state immediately before the most recent application message.
+    #[cfg(feature = "devtools")]
+    pub fn redraw_state(&self) -> crate::RedrawState {
+        *self.redraw.lock().unwrap()
     }
     #[cfg(feature = "hot-reload")]
     pub fn send_stylesheet(
@@ -554,6 +571,14 @@ impl<M: Send + 'static> Drop for Pane<'_, M> {
     }
 }
 impl<M: Send + 'static> Pane<'_, M> {
+    #[cfg(windows)]
+    fn install_replacement(&mut self, mut surface: Surface) {
+        surface.gpu.set_frame_latency(self.frame_latency);
+        self.surface = Some(surface);
+        if self.update == SceneUpdate::Clean {
+            self.update = SceneUpdate::Replace;
+        }
+    }
     fn request_close(&mut self) -> Result<bool, RenderError> {
         let Some(request) = &mut self.close_request else {
             return Ok(false);
@@ -563,6 +588,10 @@ impl<M: Send + 'static> Pane<'_, M> {
         self.apply(action)
     }
     fn notify(&mut self, event: InputWindowEvent<M>) -> Result<WindowAction, RenderError> {
+        #[cfg(feature = "devtools")]
+        if matches!(event, InputWindowEvent::Message(_)) {
+            *self.handle.redraw.lock().unwrap() = self.frames.trace;
+        }
         match &mut self.content {
             Content::Input(input, handler) => Ok(handler(event, &mut input.view, &self.handle)?),
             Content::Scene(handler) => {
@@ -587,19 +616,19 @@ impl<M: Send + 'static> Pane<'_, M> {
             }
         }
     }
-    fn invalidate(&mut self, update: SceneUpdate) {
+    fn invalidate(&mut self, update: SceneUpdate, cause: &'static str) {
         // Cursor, IME and accessibility follow input immediately. Build the
         // display list once at redraw, even for a burst of ordered events.
         self.synchronize();
         self.update = update;
-        self.frames.invalidate();
+        self.frames.invalidate_for(cause);
     }
     fn flush_input(&mut self) -> Result<(), RenderError> {
         self.flush_samples()?;
         if let Content::Input(input, _) = &mut self.content
             && input.advance_wheel(None)?
         {
-            self.invalidate(SceneUpdate::Repaint);
+            self.invalidate(SceneUpdate::Repaint, "scroll");
         }
         Ok(())
     }
@@ -615,7 +644,7 @@ impl<M: Send + 'static> Pane<'_, M> {
                 None => false,
             };
             if changed {
-                self.invalidate(SceneUpdate::Repaint);
+                self.invalidate(SceneUpdate::Repaint, "queued-input");
             }
         }
         Ok(())
@@ -626,13 +655,13 @@ impl<M: Send + 'static> Pane<'_, M> {
             WindowAction::Close => return Ok(false),
             WindowAction::Replace(scene) => {
                 self.scene = scene;
-                self.invalidate(SceneUpdate::Replace);
+                self.invalidate(SceneUpdate::Replace, "replace");
             }
             WindowAction::Refresh => {
                 if let Content::Input(input, _) = &mut self.content {
                     input.view.refresh()?;
                 }
-                self.invalidate(SceneUpdate::Repaint);
+                self.invalidate(SceneUpdate::Repaint, "refresh");
             }
         }
         Ok(true)
@@ -657,7 +686,7 @@ impl<M: Send + 'static> Pane<'_, M> {
         }
         let action = self.notify(event)?;
         if changed && matches!(action, WindowAction::Keep) {
-            self.invalidate(SceneUpdate::Repaint);
+            self.invalidate(SceneUpdate::Repaint, "style");
         }
         self.apply(action)
     }
@@ -702,7 +731,17 @@ impl<M: Send + 'static> Pane<'_, M> {
         } else {
             attrs
         };
+        #[cfg(all(windows, feature = "accessibility"))]
+        let (attrs, mta) = {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            let mta = apartment::is_mta();
+            (attrs.with_drag_and_drop(!mta), mta)
+        };
         let window = Arc::new(events.create_window(attrs)?);
+        #[cfg(all(windows, feature = "accessibility"))]
+        if mta {
+            apartment::accept_files(&window, &self.handle)?;
+        }
         // Wayland and other managed compositors can decline absolute positioning.
         if let Some([x, y]) = self.position
             && window.outer_position().is_ok()
@@ -739,7 +778,7 @@ impl<M: Send + 'static> Pane<'_, M> {
             }
         }
         self.occluded = false;
-        self.frames.invalidate();
+        self.frames.invalidate_for("open");
         Ok(true)
     }
     fn theme(
@@ -781,6 +820,8 @@ pub struct InputWindows<'a, M: Send + 'static> {
 }
 impl<'a, M: Send + 'static> InputWindows<'a, M> {
     pub fn new() -> Result<Self, Error> {
+        #[cfg(all(windows, feature = "accessibility"))]
+        let apartment = apartment::Apartment::enter();
         let events = EventLoop::<Event<M>>::with_user_event()
             .build()
             .map_err(|e| SetupError::Host(Box::new(e)))?;
@@ -799,6 +840,8 @@ impl<'a, M: Send + 'static> InputWindows<'a, M> {
                 textures: Default::default(),
                 generation: 0,
                 error: None,
+                #[cfg(all(windows, feature = "accessibility"))]
+                _apartment: apartment,
             },
         })
     }
@@ -927,6 +970,9 @@ struct Desktop<'a, M: Send + 'static> {
     textures: ExternalTextures,
     generation: u64,
     error: Option<RenderError>,
+    // Release the UI thread's COM reference after the last window and adapter.
+    #[cfg(all(windows, feature = "accessibility"))]
+    _apartment: Option<apartment::Apartment>,
 }
 impl<'a, M: Send + 'static> Desktop<'a, M> {
     fn add_document(
@@ -964,6 +1010,8 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
             .checked_add(1)
             .expect("logical window addresses exhausted");
         let handle = WindowHandle {
+            #[cfg(feature = "devtools")]
+            redraw: Default::default(),
             #[cfg(feature = "devtools")]
             drained: Default::default(),
             placement: Default::default(),
@@ -1067,7 +1115,7 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
                     return Err("expected input windows for handoff".into());
                 };
                 transfer(&mut src.view, &mut dst.view)?;
-                new[0].invalidate(SceneUpdate::Repaint);
+                new[0].invalidate(SceneUpdate::Repaint, "handoff");
             }
             let window = self.panes[i].native.as_ref().unwrap();
             window.set_visible(true);
@@ -1167,9 +1215,58 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
                 .is_some_and(|s| s.generation == generation)
             {
                 p.surface = None;
-                p.frames.invalidate();
+                p.frames.invalidate_for("device-recovery");
             }
         }
+    }
+    fn recreate_device(&mut self, index: usize) -> Result<(), RenderError> {
+        let Some(current) = &self.panes[index].surface else {
+            return Ok(());
+        };
+        let generation = current.generation;
+        #[cfg(windows)]
+        if current.gpu.adapter_info().backend == wgpu::Backend::Dx12 {
+            let group: Vec<_> = self
+                .panes
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| {
+                    p.surface
+                        .as_ref()
+                        .is_some_and(|s| s.generation == generation)
+                })
+                .map(|(i, _)| i)
+                .collect();
+            let old = self.panes[index].surface.take().unwrap();
+            self.panes[index].frames.invalidate_for("device-recovery");
+            self.recover(generation);
+            let empty = DisplayList {
+                clear: self.panes[index].scene.clear,
+                commands: Vec::new(),
+            };
+            let window = self.panes[index].native.clone().unwrap();
+            if let Some(gpu) = old.gpu.recreate_dx12(window, &empty, &self.textures)? {
+                let first = self.register_device(index, gpu)?;
+                // The requesting window may close before its peers get their
+                // redraw. Give every peer a share of the new device now.
+                for i in group {
+                    if i == index {
+                        continue;
+                    }
+                    let pane = &mut self.panes[i];
+                    if let Some(shared) = first
+                        .gpu
+                        .try_shared_surface(pane.native.clone().unwrap(), &empty)?
+                    {
+                        pane.install_replacement(Surface::new(shared, first.generation));
+                    }
+                }
+                self.panes[index].install_replacement(first);
+            }
+            return Ok(());
+        }
+        self.recover(generation);
+        Ok(())
     }
     fn surface(
         &mut self,
@@ -1207,9 +1304,12 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
             &self.textures,
             profiling,
         )?;
+        self.register_device(i, gpu)
+    }
+    fn register_device(&mut self, i: usize, gpu: SurfaceRenderer) -> Result<Surface, RenderError> {
         self.generation += 1;
         let generation = self.generation;
-        let proxy = pane.handle.proxy.clone();
+        let proxy = self.panes[i].handle.proxy.clone();
         gpu.on_device_lost(move || {
             let _ = proxy.send_event(Event::Lost(generation));
         })?;
@@ -1223,6 +1323,8 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
     ) -> Result<bool, RenderError> {
         let pane = &mut self.panes[i];
         let window = pane.native.as_ref().unwrap().clone();
+        #[cfg(feature = "devtools")]
+        let redraw = pane.frames.trace;
         pane.frames.begin_frame(&window, start);
         let size = window.inner_size();
         if pane.occluded || size.width == 0 || size.height == 0 {
@@ -1282,6 +1384,7 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
                 {
                     let mut last = pane.handle.presentation.lock().unwrap();
                     *last = Some(Presentation {
+                        redraw,
                         profile: s.gpu.last_profile.take().unwrap(),
                         draw_started: start,
                         prepare,
@@ -1299,7 +1402,7 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
                 if let Content::Input(input, _) = &pane.content
                     && (input.scrolling() || input.view.layout.animations_active())
                 {
-                    pane.frames.invalidate();
+                    pane.frames.invalidate_for("motion");
                 }
                 return pane.apply(action);
             }
@@ -1324,6 +1427,11 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
     ) -> Result<bool, RenderError> {
         let p = &mut self.panes[i];
         let start = matches!(event, WindowEvent::RedrawRequested).then(Instant::now);
+        #[cfg(feature = "devtools")]
+        if start.is_none() {
+            p.frames.trace.native_event = Some(native_kind(event));
+            p.frames.trace.native_at = Some(Instant::now());
+        }
         if matches!(
             event,
             WindowEvent::Moved(_)
@@ -1380,7 +1488,7 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
                 && input.queue_wheel(*delta, input.scale(p.native.as_ref().unwrap()))
             {
                 if input.scrolling() {
-                    p.frames.invalidate();
+                    p.frames.invalidate_for("wheel");
                 }
                 return Ok(true);
             }
@@ -1406,7 +1514,7 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
             }
             Content::Input(input, _) => {
                 if input.dispatch(w, event)? {
-                    p.invalidate(SceneUpdate::Repaint);
+                    p.invalidate(SceneUpdate::Repaint, native_kind(event));
                 }
                 WindowAction::Keep
             }
@@ -1431,12 +1539,12 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
                 return p.theme(ThemeSource::System, Some(scheme(*theme)));
             }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                p.frames.invalidate()
+                p.frames.invalidate_for(native_kind(event))
             }
             WindowEvent::Occluded(hidden) => {
                 p.occluded = *hidden;
                 if !hidden {
-                    p.frames.invalidate();
+                    p.frames.invalidate_for("exposed");
                 }
             }
             _ => {}
@@ -1506,10 +1614,7 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
             }
             Command::Theme(value) => p.theme(ThemeSource::Application, value),
             Command::RecreateDevice => {
-                if let Some(s) = &p.surface {
-                    let generation = s.generation;
-                    self.recover(generation);
-                }
+                self.recreate_device(i)?;
                 Ok(true)
             }
             #[cfg(feature = "hot-reload")]
@@ -1548,7 +1653,7 @@ impl<'a, M: Send + 'static> Desktop<'a, M> {
             }
             accesskit_winit::WindowEvent::ActionRequested(request) => {
                 if input.view.accessibility_action(&request)? {
-                    p.invalidate(SceneUpdate::Repaint);
+                    p.invalidate(SceneUpdate::Repaint, "accessibility");
                 }
             }
         }
@@ -1605,6 +1710,17 @@ impl<M: Send + 'static> ApplicationHandler<Event<M>> for Desktop<'_, M> {
         match event {
             Event::Open if !self.resumed => self.deferred_opens += 1,
             Event::Open => self.open_next(e),
+            #[cfg(all(windows, feature = "accessibility"))]
+            Event::DropFile(key, path) => {
+                if let Some(i) = self
+                    .panes
+                    .iter()
+                    .position(|p| p.handle.key == key && p.native.is_some())
+                {
+                    let result = self.window(e, i, &WindowEvent::DroppedFile(path));
+                    self.finish(e, i, result);
+                }
+            }
             Event::Lost(g) => self.recover(g),
             Event::TexturesChanged(queued) => {
                 queued.store(false, Ordering::Release);
@@ -1612,7 +1728,7 @@ impl<M: Send + 'static> ApplicationHandler<Event<M>> for Desktop<'_, M> {
                     if let Some(s) = &pane.surface
                         && s.gpu.surfaces_changed()?
                     {
-                        pane.frames.invalidate();
+                        pane.frames.invalidate_for("texture");
                     }
                     Ok(true)
                 });
@@ -1662,7 +1778,7 @@ impl<M: Send + 'static> ApplicationHandler<Event<M>> for Desktop<'_, M> {
                 if let Content::Input(input, _) = &mut pane.content
                     && input.view.cancel_input()?
                 {
-                    pane.invalidate(SceneUpdate::Repaint);
+                    pane.invalidate(SceneUpdate::Repaint, "device-removed");
                 }
                 Ok(true)
             });
@@ -1684,6 +1800,29 @@ impl<M: Send + 'static> ApplicationHandler<Event<M>> for Desktop<'_, M> {
             }
         }
         e.set_control_flow(deadline.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+    }
+}
+
+fn native_kind(event: &WindowEvent) -> &'static str {
+    match event {
+        WindowEvent::Focused(true) => "focus-gained",
+        WindowEvent::Focused(false) => "focus-lost",
+        WindowEvent::CursorMoved { .. } => "pointer",
+        WindowEvent::CursorEntered { .. } => "pointer-enter",
+        WindowEvent::CursorLeft { .. } => "pointer-leave",
+        WindowEvent::MouseInput { .. } => "button",
+        WindowEvent::MouseWheel { .. } => "wheel",
+        WindowEvent::KeyboardInput { .. } => "key",
+        WindowEvent::ModifiersChanged(_) => "modifiers",
+        WindowEvent::Ime(_) => "ime",
+        WindowEvent::Moved(_) => "move",
+        WindowEvent::Resized(_) => "resize",
+        WindowEvent::ScaleFactorChanged { .. } => "scale",
+        WindowEvent::Occluded(false) => "exposed",
+        WindowEvent::Occluded(true) => "occluded",
+        WindowEvent::ThemeChanged(_) => "theme",
+        WindowEvent::Touch(_) => "touch",
+        _ => "other",
     }
 }
 

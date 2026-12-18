@@ -357,7 +357,9 @@ A successful retry saves the revision captured when the worker started. If a new
 
 Call `handle.pick_file(FileDialog::Open, None)` to open a picker. Use `FileDialog::Save` or `FileDialog::SaveAs` for a destination and pass an optional suggested path. The host allows one outstanding picker per window. A worker waits for completion while the event loop continues serving the other windows. The originating window receives `InputWindowEvent::File(FileSelection { dialog, path })`. A single-file drop delivers the same Open event. A dismissed picker supplies `None`. Closing the owner retires its address and discards subsequent completions.
 
-Windows, macOS and X11 deliver native drops through Winit. On Wayland, use the Open picker. Winit 0.30 does not deliver file-drop events on that backend.
+On Windows with accessibility enabled, Silvan initializes the UI thread as a COM multithreaded apartment for the lifetime of the desktop. This lets UI Automation release focus providers as windows close. Native file drops use the shell's `WM_DROPFILES` path and deliver one `DroppedFile` per path in order. This path does not supply OLE drag hover events. If the host already owns a single-threaded apartment, Silvan preserves it and uses Winit's OLE file drops. That configuration has not passed the repeated-window memory check.
+
+Without accessibility on Windows, and on macOS and X11, Winit delivers native file drops. On Wayland, use the Open picker. Winit 0.30 does not deliver file-drop events on that backend.
 
 The editor uses the current path for Save and asks for a destination for the first Save or any Save As. Its file worker reads UTF-8, retains the first line-ending convention and stages writes in the destination directory. A successful read or write updates the active path. Errors appear in the editor with the affected path. A dirty draft requires a decision before closing, opening or accepting a file drop. A save resumes that action only if the saved revision is still current. Canceling the picker or encountering a file error leaves the draft intact. [Editor file commands](../examples/editor_preview/files.rs)
 

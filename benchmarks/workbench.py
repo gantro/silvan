@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from collections import Counter
 from pathlib import Path
 from statistics import median
 
@@ -96,6 +97,50 @@ def model_hash(parts):
     return f"{value:016x}"
 
 
+def redraw_summary(lines, cycles):
+    """Replay host presentations and the exact boundaries of measured idle."""
+    causes = Counter()
+    frames = ended = waits = last = 0
+    latest = None
+    idle = False
+    for row in lines:
+        if row[0] != "redraw":
+            continue
+        (_, cycle, phase, now, count, start, presented, first, final, invalidated,
+         requested, native, native_at) = row
+        cycle, now, count = map(int, (cycle, now, count))
+        require(0 <= int(start) <= int(presented) <= now and now >= last
+                and all(0 <= int(t) <= now for t in (invalidated, requested, native_at)),
+                "redraw timing")
+        last = now
+        require(cycle == (0 if frames == 0 else ended+1) and cycle <= cycles, "redraw cycle")
+        require(first and final and native and (native != "-" or int(native_at) == 0),
+                "missing redraw evidence")
+        if phase == "present":
+            require(not idle and first != "-" and (first == "native-paint" or final != "-"),
+                    "idle presentation or missing cause")
+            frames += 1
+            causes[first] += 1
+            latest = start, presented
+        elif phase == "recovery-wait":
+            require(not idle, "recovery during idle")
+            waits += 1
+        elif phase == "idle-begin":
+            require(not idle and frames, "duplicate idle start")
+            idle = True
+        elif phase == "idle-end":
+            require(idle, "missing idle start")
+            ended += 1
+            idle = False
+        else:
+            raise ValueError(f"unexpected redraw phase {phase} at cycle {cycle}")
+        require(count == frames, "unrecorded presentation")
+        require((start, presented) == latest, "unrecorded presentation time")
+    require(ended == cycles and not idle, "incomplete idle trace")
+    return dict(idle_intervals=ended, presentations=frames, recovery_waits=waits,
+                first_causes=dict(causes))
+
+
 def endurance(log, cycles):
     lines = [s.split("\t") for s in log.splitlines()]
     require(lines[0][0] == "host" and lines[-1][:2] == ["completed", str(cycles)], "incomplete session")
@@ -130,7 +175,26 @@ def endurance(log, cycles):
         growth[name] = dict(max_extra_bytes=peak, median_growth_bytes=delta)
         if peak > high*2**20 or (delta is not None and delta > trend*2**20):
             failed.append(name)
-    return dict(cycles=cycles, elapsed_ms=ms, device_recoveries=len(recoveries),
+    # Archived sessions predate per-presentation diagnostics.
+    diagnostics = {}
+    if any(r[0] == "redraw" for r in lines):
+        diagnostics["redraw"] = redraw_summary(lines, cycles)
+    if any(len(p) > 10 for p in points):
+        require(all(len(p) == 11 for p in points), "incomplete Windows counters")
+        native = [dict(working_set=int(p[9]), **json.loads(p[10])) for p in points]
+        required = {"working_set", "private_ws", "private_commit", "handles", "gdi", "user"}
+        keys = set(native[0])
+        require(keys in (required, required | {"mutex", "section", "mapped"})
+                and all(r.keys() == keys for r in native), "incomplete Windows counters")
+        summary = {}
+        for key in native[0]:
+            values = [r[key] for r in native]
+            require(all(isinstance(x, int) and x >= 0 for x in values), "invalid Windows counters")
+            summary[key] = dict(low=min(values), high=max(values), first=values[0], last=values[-1],
+                                median_change=median(values[-5:])-median(values[:5])
+                                if len(values) >= 10 else None)
+        diagnostics["windows"] = summary
+    return dict(**diagnostics, cycles=cycles, elapsed_ms=ms, device_recoveries=len(recoveries),
                 recovery_ms=percentiles(recoveries), counts=dict(zip(COUNTS, counts, strict=True)),
                 growth=growth, failures=failed, full_duration=cycles >= 1000 and ms >= 28_800_000)
 
@@ -139,23 +203,16 @@ def write(path, result):
     path.write_text(json.dumps(result, indent=2, allow_nan=False)+"\n", encoding="utf-8")
 
 
-def working_set(process):
+def process_counters(process):
     if os.name == "nt":
-        import ctypes
-        class Counters(ctypes.Structure):
-            _fields_ = [("size", ctypes.c_uint32), ("faults", ctypes.c_uint32),
-                        ("peak", ctypes.c_size_t), ("current", ctypes.c_size_t),
-                        ("other", ctypes.c_size_t*6)]
-        mem = Counters()
-        mem.size = ctypes.sizeof(mem)
-        if ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.c_void_p(int(process._handle)),
-                                                   ctypes.byref(mem), mem.size):
-            return mem.current
+        from windows_counters import sample
+        ws, extra = sample(process)
+        return f"{ws}\t{json.dumps(extra, sort_keys=True)}"
     elif sys.platform.startswith("linux"):
         path = Path(f"/proc/{process.pid}/statm")
         if path.exists():
-            return int(path.read_text().split()[1])*os.sysconf("SC_PAGE_SIZE")
-    return None
+            return str(int(path.read_text().split()[1])*os.sysconf("SC_PAGE_SIZE"))
+    return "None"
 
 
 def capture(binary, args, output, timeout, status=0):
@@ -171,9 +228,9 @@ def capture(binary, args, output, timeout, status=0):
                     prompt = line
                     print(line.decode().strip(), flush=True)
                 if line.startswith(b"checkpoint\t"):
-                    line = line.rstrip() + b"\t" + str(working_set(proc)).encode() + b"\n"
+                    line = line.rstrip() + b"\t" + process_counters(proc).encode() + b"\n"
                 log.write(line)
-                if line.startswith((b"checkpoint", b"cycle")):
+                if line.startswith((b"checkpoint", b"cycle", b"redraw")):
                     log.flush()
             proc.wait()
         finally:
@@ -336,6 +393,7 @@ def integrated(binary, dest, report, cycles, seconds):
                 args.extend([str(count), str(wait)])
             raw = capture(binary, args, dest/(name+".txt"), wait+max(120, count*5))
             report[name] = endurance(raw, count)
+            require("redraw" in report[name], "missing redraw instrumentation")
             print(report[name], flush=True)
             write(dest/"lifecycle.json", report)
 

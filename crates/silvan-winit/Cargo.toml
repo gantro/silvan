@@ -12,7 +12,7 @@ readme = "README.md"
 include.workspace = true
 
 [features]
-accessibility = ["dep:accesskit_winit", "silvan-core/accessibility"]
+accessibility = ["dep:accesskit_winit", "silvan-core/accessibility", "windows-sys/Win32_System_Com", "windows-sys/Win32_UI_Shell"]
 hot-reload = []
 devtools = ["silvan-core/devtools", "silvan-wgpu/devtools"]
 

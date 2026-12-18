@@ -127,7 +127,7 @@ impl Probe {
                     .and_then(|m| m.refresh_rate_millihertz())
             );
             let mut frames = FrameScheduler::default();
-            frames.invalidate();
+            frames.invalidate_for("open");
             self.panes.push(Pane {
                 window,
                 gpu,
@@ -184,7 +184,7 @@ impl ApplicationHandler for Probe {
                         if self.invalidated && index == 0 && self.latency.is_some() {
                             self.samples.push((start, before_draw.elapsed()));
                             if self.samples.len() < SAMPLE_FRAMES {
-                                p.frames.invalidate();
+                                p.frames.invalidate_for("sample");
                             }
                         }
                     }
@@ -207,13 +207,18 @@ impl ApplicationHandler for Probe {
                     .cursor_boundary(matches!(event, WindowEvent::CursorLeft { .. }));
             }
             WindowEvent::Resized(size) => {
+                #[cfg(feature = "devtools")]
+                {
+                    p.frames.trace.native_event = Some("resize");
+                    p.frames.trace.native_at = Some(Instant::now());
+                }
                 p.frames.try_queue(Sample::Resize(
                     size.to_logical::<f32>(p.window.scale_factor()).into(),
                 ));
             }
             WindowEvent::ScaleFactorChanged { .. } => {
                 p.frames.monitor_changed();
-                p.frames.invalidate()
+                p.frames.invalidate_for("scale")
             }
             WindowEvent::CloseRequested => {
                 self.error = Some("probe was closed before completion".into());

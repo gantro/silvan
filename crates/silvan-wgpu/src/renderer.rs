@@ -112,8 +112,8 @@ pub(crate) struct PreparedScene {
 type GradientKey = (bool, Vec<(u32, [u8; 4])>);
 
 pub(crate) struct Renderer {
-    #[cfg(feature = "headless")]
-    profiling: bool,
+    #[cfg(any(windows, feature = "headless"))]
+    pub(crate) profiling: bool,
     #[cfg(feature = "headless")]
     pub upload: crate::InstanceUpload,
     staging: wgpu::util::StagingBelt,
@@ -300,20 +300,37 @@ impl Renderer {
         profiling: bool,
     ) -> Result<Self, RenderError> {
         let (device, queue) = silvan_schema::profile::RenderMetric::DeviceNs.measure(|| {
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-                label: Some("Silvan renderer"),
-                required_features: if profiling {
-                    adapter.features()
-                        & (wgpu::Features::TIMESTAMP_QUERY
-                            | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS)
-                } else {
-                    wgpu::Features::empty()
-                },
-                required_limits:
-                    wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
-                ..Default::default()
-            }))
+            pollster::block_on(adapter.request_device(&Self::descriptor(adapter, profiling)))
         })?;
+        Self::with_device(adapter, profiling, device, queue, format, textures)
+    }
+
+    pub(crate) fn descriptor(
+        adapter: &wgpu::Adapter,
+        profiling: bool,
+    ) -> wgpu::DeviceDescriptor<'static> {
+        wgpu::DeviceDescriptor {
+            label: Some("Silvan renderer"),
+            required_features: if profiling {
+                adapter.features()
+                    & (wgpu::Features::TIMESTAMP_QUERY
+                        | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS)
+            } else {
+                wgpu::Features::empty()
+            },
+            required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn with_device(
+        _adapter: &wgpu::Adapter,
+        _profiling: bool,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        format: wgpu::TextureFormat,
+        textures: &ExternalTextures,
+    ) -> Result<Self, RenderError> {
         let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
         #[cfg(feature = "slug")]
         let source = concat!(include_str!("quad.wgsl"), include_str!("slug.wgsl"));
@@ -405,8 +422,8 @@ impl Renderer {
         let mut external = crate::external::DeviceTextures::new(textures);
         external.sync(textures, &device, &queue, &texture_layout)?;
         Ok(Self {
-            #[cfg(feature = "headless")]
-            profiling,
+            #[cfg(any(windows, feature = "headless"))]
+            profiling: _profiling,
             #[cfg(feature = "headless")]
             upload: Default::default(),
             staging: wgpu::util::StagingBelt::new(device.clone(), instances::CHUNK_SIZE),
@@ -415,7 +432,7 @@ impl Renderer {
             // Largest measured size within the warm GPU budget in the rotated
             // 10,000-glyph workload. Other backends await native qualification.
             #[cfg(all(feature = "raster-text", feature = "slug"))]
-            auto_slug_max_ppem: match adapter.get_info().backend {
+            auto_slug_max_ppem: match _adapter.get_info().backend {
                 wgpu::Backend::Dx12 => Some(20.),
                 wgpu::Backend::Vulkan => Some(40.),
                 _ => None,
