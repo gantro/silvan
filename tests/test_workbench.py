@@ -1,4 +1,4 @@
-"""Recompute M9 evidence and exercise failure decisions without a GPU."""
+"""Recompute M9 and M10 evidence and exercise failure decisions without a GPU."""
 import copy
 import csv
 import gzip
@@ -676,6 +676,152 @@ class WorkbenchChecks(unittest.TestCase):
             log = "\n".join("\t".join(row) for row in changed)
             self.assertIn(name, bench.endurance(log, 1000)["failures"])
         self.assertFalse(bench.endurance(self.session, 1000)["full_duration"])
+
+
+class QualificationChecks(unittest.TestCase):
+    """Audit the recorded 0.6.0 candidate without rebuilding it or opening a window."""
+
+    evidence = ROOT / "benchmarks/results/v0.6.0/m10"
+    windows = evidence / "windows-dx12"
+
+    def report(self, name):
+        return json.loads((self.evidence / (name + ".json")).read_bytes())
+
+    def test_release_inputs_and_consumer_evidence(self):
+        candidate = self.report("candidate")
+        revision = candidate["revision"]
+        self.assertEqual(len(revision), 40)
+        for name in ("api-diff", "checks", "ci", "inputs", "reproduction"):
+            self.assertEqual(self.report(name)["revision"], revision, name)
+        profiles = self.report("api-diff")["profiles"]
+        self.assertEqual(len(profiles), 21)
+        self.assertEqual(profiles.keys(), self.report("inputs")["profiles"].keys())
+        self.assertFalse(any(p["removed"] for p in profiles.values()))
+        reproduction = self.report("reproduction")
+        self.assertEqual(len(candidate["sha256"]), 10)
+        self.assertEqual(candidate["sha256"], reproduction["windows_stable"])
+        self.assertEqual(candidate["sha256"].keys(), reproduction["ubuntu_1_95"].keys())
+        self.assertTrue(reproduction["local_kit_regeneration_matches"])
+        self.assertTrue(reproduction["archive_lock_checksums_match_siblings"])
+        self.assertFalse(reproduction["registry_drift"])
+        checks = self.report("checks")
+        self.assertEqual(len(checks["checks"]), 30)
+        self.assertEqual(set(checks["consumers"]), {"1.95.0", "stable"})
+        for row in [*checks["checks"], *checks["consumers"].values()]:
+            self.assertEqual(row["exit"], 0, row["command"])
+        ci = self.report("ci")
+        self.assertTrue(ci["workflow"].endswith("/" + str(reproduction["workflow"])))
+        self.assertEqual(len({job["id"] for job in ci["jobs"]}), 10)
+        self.assertTrue(all(job["conclusion"] == "success" for job in ci["jobs"]))
+
+    def test_windows_replay_and_packaged_export(self):
+        bench.audit(self.windows)
+        candidate = self.report("candidate")
+        lifecycle = self.report("windows-dx12/lifecycle")
+        frames = self.report("windows-dx12/frames")
+        for data in (frames, self.report("windows-dx12/resize"), lifecycle):
+            self.assertEqual(data["revision"], candidate["revision"][:12])
+            self.assertEqual(data["executable_sha256"], lifecycle["executable_sha256"])
+        self.assertTrue(frames["summary"]["full_sampling"])
+        self.assertFalse(frames["summary"]["failures"])
+        self.assertEqual(len(frames["trials"]), 40)
+        self.assertEqual(sum(t["intended"] for t in frames["trials"]), 1_440_000)
+        self.assertTrue(lifecycle["launch_ok"])
+        self.assertEqual(candidate["workbench"]["crop_sha256"], lifecycle["crop_sha256"])
+        self.assertEqual(candidate["workbench"]["model"], lifecycle["recovered"])
+        self.assertEqual(candidate["workbench"]["close_orders"], ["AB", "BA"])
+        self.assertFalse(lifecycle["scenario"]["failures"])
+        session = lifecycle["endurance"]
+        self.assertFalse(session["failures"])
+        self.assertEqual(session["cycles"], 1000)
+        self.assertEqual(session["redraw"]["idle_intervals"], 1000)
+        self.assertFalse(session["full_duration"])
+
+    def test_hosted_functional_matrix(self):
+        for name in ("x11-vulkan", "x11-gl", "wayland-vulkan", "wayland-gl", "macos-metal"):
+            with self.subTest(backend=name):
+                bench.audit(self.evidence / "hosted" / name)
+                report = self.report(f"hosted/{name}/lifecycle")
+                self.assertEqual(report["revision"], self.report("candidate")["revision"][:12])
+                self.assertEqual(report["backend"], name.split("-")[-1])
+                self.assertEqual(report["scenario"]["cycles"], 2)
+                self.assertFalse(report["scenario"]["failures"])
+                self.assertIsNone(report["launch_ok"])
+                session = report["endurance"]
+                self.assertFalse(session["failures"])
+                self.assertEqual(session["cycles"], 100)
+                self.assertEqual(session["redraw"]["idle_intervals"], 100)
+                self.assertEqual(session["device_recoveries"], 6)
+                self.assertFalse(session["full_duration"])
+
+    def test_reference_controls_and_independent_repeats(self):
+        folder = self.windows / "release"
+        controls = self.report("windows-dx12/controls/controls")
+        self.assertEqual(controls["nonzero"], ["cad"])
+        legacy = self.report("windows-dx12/controls/cad")
+        self.assertEqual(legacy["correctness"], "passed")
+        self.assertEqual([line.split()[0] for line in legacy["failures"]],
+                         ["select.10000", "toggle.10000"])
+        comparison = repeat_release.comparison(folder)
+        self.assertEqual(comparison, self.report("windows-dx12/release/comparison"))
+        self.assertFalse(comparison["budget_failures"])
+        for i in range(1, 6):
+            entry = self.report(f"windows-dx12/release/current-{i}")
+            self.assertEqual(entry["revision"], self.report("candidate")["revision"][:12])
+        first = repeat_release.probe_summary(folder)
+        self.assertEqual(first, self.report("windows-dx12/release/probe-summary"))
+        self.assertEqual(first.keys(), repeat_release.probe_summary(folder, reverse=True).keys())
+        companions = self.report("windows-dx12/release/companions")["runs"]
+        self.assertEqual(len(companions), 10)
+        for i, row in enumerate(companions):
+            self.assertEqual(row["version"], ("current", "base", "base", "current")[i % 4])
+            self.assertFalse(row["failures"])
+            self.assertEqual(len(row["editor_edits"]), 12)
+            self.assertFalse(comparison["above_five_percent"].keys() - first.keys()
+                             - repeat_release.metrics(row).keys())
+
+    def test_extended_profiles(self):
+        folder = self.windows / "build-pairs"
+        revision = self.report("candidate")["revision"]
+        profile = self.report("windows-dx12/release/readback")
+        build = self.report("windows-dx12/build-pairs/template")
+        self.assertEqual(profile["commits"]["current"], revision)
+        self.assertEqual(build["revisions"], profile["revisions"])
+        for version, tag in build["revisions"].items():
+            for i in range(1, 6):
+                record = json.loads((folder / f"{version}-{i}.json").read_bytes())
+                self.assertEqual(record["revision"], tag)
+                self.assertEqual(record["rebuilt"], ["build-probe"])
+                self.assertEqual(len(record["template_edits_ns"]), 5)
+        self.assertEqual(len(build["runs"]), 20)
+        for row in build["runs"]:
+            self.assertEqual(len(row["samples"]), 5)
+            for sample in row["samples"]:
+                self.assertEqual(sum(sample[:-1]), sample[-1])
+        self.assertEqual(len(profile["runs"]), 10)
+        for row in profile["runs"]:
+            for key in ("list", "p1_list", "p2_cards", "canvas"):
+                self.assertEqual(len(row[key]), 288)
+                self.assertTrue(all(len(frame) == len(profile["columns"]) for frame in row[key]))
+            for key in ("text.raster.05x", "text.raster.8x", "text.slug.05x", "text.slug.8x"):
+                self.assertEqual([len(stage) for stage in row[key]], [40, 40, 40])
+
+    def test_monitor_follow_up_has_separate_evidence(self):
+        folder = self.evidence / "monitor-fix"
+        bench.audit(folder)
+        corrected = self.report("monitor-fix/candidate")
+        self.assertNotEqual(corrected["revision"], self.report("candidate")["revision"])
+        self.assertEqual(corrected["workbench"], self.report("candidate")["workbench"])
+        walk = self.report("monitor-fix/monitor-walk")
+        self.assertEqual(walk["revision"], corrected["revision"][:12])
+        self.assertEqual(walk["displays"], 2)
+        self.assertEqual(walk["executable_sha256"],
+                         self.report("monitor-fix/resize")["executable_sha256"])
+        self.assertNotEqual(walk["executable_sha256"],
+                            self.report("windows-dx12/frames")["executable_sha256"])
+        for i in (1, 2):
+            with self.assertRaises(ValueError):
+                bench.resize((folder / f"stalled-{i}.txt").read_text(), True)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,15 @@
+host	llvmpipe (LLVM 22.1.2, 256 bits)		Gl	1
+redraw	0	present	59186	1	4887	59172	style	queued-input	3339	3378	move	4755
+redraw	1	present	70950	2	69450	70949	focus-lost	exposed	61269	0	pointer	62510
+redraw	1	present	179823	3	177124	179821	focus-lost	focus-lost	98772	155108	focus-lost	98738
+redraw	1	present	422584	4	420458	422581	device-recovery	device-recovery	292440	297573	-	0
+crop	100x40	2	067b0b2c396a8559	Gl
+cycle	1	10000	067b0b2c396a8559	4	width	[2,0]	124790027	AB
+redraw	1	idle-begin	955956	4	420458	422581	-	-	0	0	-	0
+redraw	1	idle-end	958192	4	420458	422581	-	-	0	0	pointer	958184
+redraw	2	present	1056819	5	1054164	1056817	focus-lost	focus-lost	989498	1033757	focus-lost	989463
+cycle	2	10000	067b0b2c396a8559	4	width	[2,0]	0	BA
+checkpoint	2	[1, 1, 1, 1, 0, 0, 2, 16, 0, 14, 0, 0]	2876839	21984258	765176	-1	262144	1104	215113728
+redraw	2	idle-begin	1104108	5	1054164	1056817	-	-	0	0	-	0
+redraw	2	idle-end	1154309	5	1054164	1056817	-	-	0	0	pointer	1106585
+completed	2	1154

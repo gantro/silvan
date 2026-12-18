@@ -1,0 +1,61 @@
+{
+  "revision": "4d404eb6243add357e761f0c47cef80025326755",
+  "workflow": 50357048085,
+  "ubuntu_1_95": {
+    "silvan-0.6.0.crate": "807e055cea82c7aaeea93b5d353d31b004d9676614b60c9a76d5aa12a3ab588f",
+    "silvan-compiler-0.6.0.crate": "eb3b49d546f816369f1e681c01d2130ec7ac9c16b1599f41611937610713fff8",
+    "silvan-core-0.6.0.crate": "dde1ef87e778bba841fdda7f76352bea9b9031803a7c0bb125924e5b97e6d278",
+    "silvan-macros-0.6.0.crate": "d13ede4e0e22c70e5744fa22435a058aea84c3041ca191a5fb6842ed0d736c93",
+    "silvan-schema-0.6.0.crate": "0c20168efe8b429f9b137d4da992f5bd75bc224703a525a7dae723025024089e",
+    "silvan-text-0.6.0.crate": "07e4ce917a76836c0fc18f62b5b6a716f750b8639e7b19a9a545e3ff84825e09",
+    "silvan-vector-0.6.0.crate": "b337f7d544ad8b6aaedebdb13db0cb64c3b0718a2fb19291cd8cd81ab7388fd2",
+    "silvan-wgpu-0.6.0.crate": "2957ac2b56a27ab2130895d9112b9aa1512dace006c3f9ad6d2b5665dce88347",
+    "silvan-winit-0.6.0.crate": "f26ac38014bd0409f436ae0eb57d9b96d3a9d17567d6e43257f6f32aa4b06f71",
+    "silvan-0.6.0-source.zip": "16e1c1ce434928cdbd3bfdaf71412015aee3475aa0e7a1286b18e15ed014bbaf"
+  },
+  "windows_stable": {
+    "silvan-0.6.0.crate": "f977839040fde8bb95edfa37b4d9022afee106e54046590a00d00586d2f853ce",
+    "silvan-compiler-0.6.0.crate": "b9bcac6bbac6523e35d01a8f22b9b4fe3a20ee26d3da7a466502cb0e41c799a6",
+    "silvan-core-0.6.0.crate": "09aba1586dcabf1b450b346b5dddadf4b1b143d69eb19caee64e5458390f40bc",
+    "silvan-macros-0.6.0.crate": "12ab6dd3c7f99ca336a9d3ae8453779828f8fd02127b9290898d2b78bcbc757e",
+    "silvan-schema-0.6.0.crate": "4b6ad95594abc2448ae995fd7d9626e9b25cb0079982f6bdf94b2b4cc09c6592",
+    "silvan-text-0.6.0.crate": "9a10bee9092c604d5b5142d3e2babc2a23757e01da0df995e46e7dabbeddf4c3",
+    "silvan-vector-0.6.0.crate": "24145ff0e57786475817d2b0ef550bfbafa678e9f4b1bb1b86776e7278c25b74",
+    "silvan-wgpu-0.6.0.crate": "39028718bf0b31549dfca091878e30288605a482d33800e053a1d989c199f5e2",
+    "silvan-winit-0.6.0.crate": "12d9dfae319e4a4b296caca03ec3f045eb65acf7cb6dc1f94d5a1529ab7c7e34",
+    "silvan-0.6.0-source.zip": "410c46e7ab8ebe51c02228efa7d059762ddb941bbb2ccbdc32874645acdcabd0"
+  },
+  "identical_source_zip": false,
+  "crate_entry_differences_after_normalizing_crlf": {
+    "silvan-0.6.0.crate": [
+      "silvan-0.6.0/Cargo.lock"
+    ],
+    "silvan-compiler-0.6.0.crate": [
+      "silvan-compiler-0.6.0/Cargo.lock"
+    ],
+    "silvan-core-0.6.0.crate": [
+      "silvan-core-0.6.0/Cargo.lock"
+    ],
+    "silvan-macros-0.6.0.crate": [
+      "silvan-macros-0.6.0/Cargo.lock"
+    ],
+    "silvan-schema-0.6.0.crate": [],
+    "silvan-text-0.6.0.crate": [
+      "silvan-text-0.6.0/Cargo.lock"
+    ],
+    "silvan-vector-0.6.0.crate": [
+      "silvan-vector-0.6.0/Cargo.lock"
+    ],
+    "silvan-wgpu-0.6.0.crate": [
+      "silvan-wgpu-0.6.0/Cargo.lock"
+    ],
+    "silvan-winit-0.6.0.crate": [
+      "silvan-winit-0.6.0/Cargo.lock"
+    ]
+  },
+  "verified_entries": 348,
+  "canonical_name_and_content_sha256": "df7105fa227f9a50c9f01bffadd4945fb6de24650e73654b9390859819b7f972",
+  "local_kit_regeneration_matches": true,
+  "registry_drift": [],
+  "archive_lock_checksums_match_siblings": true
+}

@@ -1,0 +1,9 @@
+resize	[1100, 720]	[1650, 1080]	1.5	12209900	1000	Some(6990668358175991558)
+Move Assembly A to a 1x monitor
+Move Assembly A to a 1x monitor
+resize	[1160, 760]	[1160, 760]	1	264702400	1000	Some(6990668358175991557)
+resize	[1140, 740]	[1140, 740]	1	19294700	1000	Some(6990668358175991557)
+Move Assembly A to a 1.5x monitor
+Move Assembly A to a 1.5x monitor
+resize	[1100, 720]	[1650, 1080]	1.5	261171500	1000	Some(6990668358175991558)
+resize-idle	[0, 0]

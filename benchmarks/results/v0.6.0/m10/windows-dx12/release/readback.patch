@@ -1,0 +1,81 @@
+--- a/benchmarks/suite/main.rs
++++ b/benchmarks/suite/main.rs
+@@ -105,3 +105,3 @@
+     let (mut paint, mut prepare, mut draw) = (vec![], vec![], vec![]);
+-    for _ in 0..32 {
++    for _ in 0..288 {
+         let start = Instant::now();
+@@ -124,2 +124,3 @@
+     }
++    readbacks.dump(name, &frames);
+     metric(&format!("{name}.scroll_readback_p95_ms"), p95(frames));
+--- a/benchmarks/suite/rendering.rs
++++ b/benchmarks/suite/rendering.rs
+@@ -9,2 +9,27 @@
+     let mount = ms(start);
++    let mut mounts = Vec::with_capacity(288);
++    for _ in 0..288 {
++        let start = Instant::now();
++        let mut other = Document::new();
++        let m = other.mount(html! { <main>for _i in 0..998 { html!{<b/>} }</main> });
++        mounts.push(start.elapsed().as_nanos());
++        assert_eq!(other.subtree(m).len(), 1000);
++    }
++    println!("trace\tmount\t{mounts:?}");
++    let mut phases = Vec::with_capacity(288);
++    for _ in 0..288 {
++        let before = heap::live();
++        let start = Instant::now();
++        let mut other = Document::new();
++        let doc = start.elapsed().as_nanos();
++        let view = html! { <main>for _i in 0..998 { html!{<b/>} }</main> };
++        let bytes = std::mem::size_of_val(&view);
++        let template = start.elapsed().as_nanos();
++        let m = other.mount(view);
++        let done = start.elapsed().as_nanos();
++        let retained = heap::live().saturating_sub(before);
++        phases.push([doc, template-doc, done-template, bytes as u128, retained as u128]);
++        assert_eq!(other.subtree(m).len(), 1000);
++    }
++    println!("trace\tphases\t{phases:?}");
+     assert_eq!(doc.subtree(root).len(), 1000);
+@@ -55,3 +80,3 @@
+     let mut readbacks = readback::Readbacks::default();
+-    for frame in 0..16 {
++    for frame in 0..288 {
+         let mut c = Canvas::new();
+@@ -81,2 +106,3 @@
+     }
++    readbacks.dump("canvas", &submitted);
+     metric("canvas.prepare_p95_ms", p95(encoding));
+@@ -114,3 +140,3 @@
+     let run = zoom_run()?;
+-    for (zoom, tag) in [(0.5, "05"), (1., "1"), (2., "2"), (4., "4"), (8., "8")] {
++    for (zoom, tag) in [(0.5, "05"), (8., "8")] {
+         let w = ((run.advance[0] + 4.) * zoom).ceil() as u32;
+@@ -134,3 +160,3 @@
+             let (mut prepare, mut gpu_times, mut cpu_encode) = (vec![], vec![], vec![]);
+-            for n in 0..5 {
++            for n in 0..40 {
+                 let start = Instant::now();
+@@ -161,2 +187,3 @@
+             }
++            println!("trace\t{key}\t{:?}", [&prepare, &cpu_encode, &gpu_times]);
+             metric(&format!("{key}.warm_prepare_p95_ms"), p95(prepare));
+--- a/benchmarks/suite/readback.rs
++++ b/benchmarks/suite/readback.rs
+@@ -15,2 +15,14 @@
+         self.uploads.push(renderer.last_instance_upload());
++    }
++
++    pub fn dump(&self, name: &str, frames: &[f64]) {
++        let rows: Vec<_> = self.samples.iter().zip(&self.uploads).zip(frames)
++            .map(|((r, u), frame)| [
++                r.finish.as_nanos(), r.submit.as_nanos(), r.map_request.as_nanos(),
++                r.wait.as_nanos(), r.map_finish.as_nanos(), r.pixel_copy.as_nanos(),
++                r.unmap.as_nanos(), r.gpu_copy.unwrap().as_nanos(), u.cpu_time.unwrap().as_nanos(),
++                (frame * 1_000_000.).round() as u128, u.written_bytes as u128,
++            ])
++            .collect();
++        println!("trace\t{name}\t{rows:?}");
+     }

@@ -1,0 +1,48 @@
+Verified submenu, focus, toggle, toolbar overflow, restore, filtering and palette invocation.
+Verified corrupt input, native edits, float and return, single owner, hide and reopen, saved layout, dirty prompt and save.
+Verified dimension feedback, mixed selection, history, resize, visibility and reset through UI Automation.
+Verified selection, focus repair, delayed loading and filtering in the virtual tree.
+Tree selection, collapse focus, re-expansion, numeric edit and drawing description passed.
+Windows UI Automation activated a review cell, sorted the table and recovered the edit.
+Windows UI Automation verified password masking, text editing, checkbox, radio and option selection, modal scope and dismissal.
+Windows UI Automation verified independent editor and preview trees, a worker revision, and preview input while the editor was modal.
+Editor DPI 96, Draft UIA height 110 physical pixels, preview DPI 96
+Editor DPI 144, Draft UIA height 165 physical pixels, preview DPI 96
+Editor DPI 96, Draft UIA height 110 physical pixels, preview DPI 96
+{TAB} -> Site name
+{TAB} -> Demo password
++{TAB} -> Site name
+{TAB} -> Demo password
+{TAB} -> Field notes
+{TAB} -> Habitat
+{ESC} -> Habitat
+{ENTER} -> Habitat
+{ESC} -> Habitat
+{TAB} -> Confidence
+{TAB} -> First visit
+{RIGHT} -> Return visit
+{TAB} -> Flag for follow-up
+{TAB} -> Preview observation
+{ENTER} -> Back to notebook
++{TAB} -> Back to notebook
+{ESC} -> Preview observation
+{TAB} -> File
+{ENTER} -> New draft
+{DOWN} -> Open
+{DOWN} -> Save
+{DOWN} -> Save As
+{HOME} -> New draft
+{ESC} -> File
+{TAB} -> Draft
+{TAB} -> Send to preview
+{ENTER} -> Send to preview
+{TAB} -> About
+{ENTER} -> Back to draft
+{ESC} -> About
++{TAB} -> Send to preview
++{TAB} -> Draft
+%{F4} -> Save
++{TAB} -> Cancel
+{ENTER} -> Draft
+%{F4} -> Save
+{TAB} -> Discard

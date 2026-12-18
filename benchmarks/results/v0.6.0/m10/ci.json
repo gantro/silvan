@@ -1,0 +1,62 @@
+{
+  "revision": "4d404eb6243add357e761f0c47cef80025326755",
+  "workflow": "https://github.com/gantro/silvan/actions/runs/50357048085",
+  "jobs": [
+    {
+      "id": 155349033253,
+      "name": "dependencies",
+      "conclusion": "success"
+    },
+    {
+      "id": 155349033584,
+      "name": "Workbench 100 cycles (wayland, vulkan)",
+      "conclusion": "success"
+    },
+    {
+      "id": 155349033805,
+      "name": "Workbench 100 cycles (macos, metal)",
+      "conclusion": "success"
+    },
+    {
+      "id": 155349033835,
+      "name": "desktop (macos-latest, metal)",
+      "conclusion": "success"
+    },
+    {
+      "id": 155349033852,
+      "name": "desktop (windows-latest, dx12)",
+      "conclusion": "success"
+    },
+    {
+      "id": 155349033860,
+      "name": "package",
+      "conclusion": "success"
+    },
+    {
+      "id": 155349034001,
+      "name": "Workbench 100 cycles (wayland, gl)",
+      "conclusion": "success"
+    },
+    {
+      "id": 155349034032,
+      "name": "desktop (ubuntu-latest, vulkan)",
+      "conclusion": "success"
+    },
+    {
+      "id": 155349034162,
+      "name": "Workbench 100 cycles (x11, vulkan)",
+      "conclusion": "success"
+    },
+    {
+      "id": 155349034222,
+      "name": "Workbench 100 cycles (x11, gl)",
+      "conclusion": "success"
+    }
+  ],
+  "dependencies": {
+    "licenses": 373,
+    "inventory_changes": 0,
+    "rustsec": "d1dd20eee77ca1ca60ed63d7bc9c0d1db691e284",
+    "cargo_audit": "0.23.0"
+  }
+}

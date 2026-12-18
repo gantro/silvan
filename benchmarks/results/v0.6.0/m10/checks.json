@@ -1,0 +1,316 @@
+{
+  "revision": "4d404eb6243add357e761f0c47cef80025326755",
+  "reference": {
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor",
+    "os": "Windows-11-10.0.26300-SP0",
+    "architecture": "AMD64",
+    "power": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "env": {
+    "WGPU_BACKEND": "dx12",
+    "CARGO_NET_OFFLINE": "true",
+    "RUSTDOCFLAGS": "-D warnings"
+  },
+  "checks": [
+    {
+      "command": "cargo fmt --all -- --check",
+      "exit": 0,
+      "elapsed_s": 1.09,
+      "utc": "2026-12-18T18:09:04.818462+00:00"
+    },
+    {
+      "command": "python -B tools/verify_dependencies.py --licenses-only",
+      "exit": 0,
+      "elapsed_s": 1.93,
+      "utc": "2026-12-18T18:09:06.773931+00:00"
+    },
+    {
+      "command": "python -B tools/verify_assets.py",
+      "exit": 0,
+      "elapsed_s": 0.1,
+      "utc": "2026-12-18T18:09:06.892238+00:00"
+    },
+    {
+      "command": "python -B tools/cad/freeze.py --output target/m10-inputs.json",
+      "exit": 0,
+      "elapsed_s": 5.14,
+      "utc": "2026-12-18T18:09:12.057316+00:00"
+    },
+    {
+      "command": "python -B tests/test_cad_bench.py",
+      "exit": 0,
+      "elapsed_s": 0.55,
+      "utc": "2026-12-18T18:09:12.625372+00:00",
+      "tests": 60
+    },
+    {
+      "command": "python -B tests/test_workbench.py",
+      "exit": 0,
+      "elapsed_s": 6.11,
+      "utc": "2026-12-18T18:09:18.760476+00:00",
+      "tests": 33
+    },
+    {
+      "command": "python -B tests/test_release.py",
+      "exit": 0,
+      "elapsed_s": 2.06,
+      "utc": "2026-12-18T18:09:20.842009+00:00",
+      "tests": 15
+    },
+    {
+      "command": "python -B benchmarks/commands.py --reference --validate benchmarks/results/v0.6.0/m7/windows-dx12/commands.json",
+      "exit": 0,
+      "elapsed_s": 0.15,
+      "utc": "2026-12-18T18:09:21.014580+00:00"
+    },
+    {
+      "command": "python -B benchmarks/live_views.py --reference --validate benchmarks/results/v0.6.0/m6/windows-dx12/live_views.json",
+      "exit": 0,
+      "elapsed_s": 0.13,
+      "utc": "2026-12-18T18:09:21.168883+00:00"
+    },
+    {
+      "command": "python -B benchmarks/docking.py --reference --validate benchmarks/results/v0.6.0/m7/windows-dx12/docking.json",
+      "exit": 0,
+      "elapsed_s": 0.13,
+      "utc": "2026-12-18T18:09:21.325004+00:00"
+    },
+    {
+      "command": "python -B benchmarks/properties.py --reference --validate benchmarks/results/v0.6.0/m7/windows-dx12/properties.json",
+      "exit": 0,
+      "elapsed_s": 0.15,
+      "utc": "2026-12-18T18:09:21.497144+00:00"
+    },
+    {
+      "command": "python -B benchmarks/update.py --validate benchmarks/results/v0.6.0/m1/windows-dx12/update.json",
+      "exit": 0,
+      "elapsed_s": 0.15,
+      "utc": "2026-12-18T18:09:21.676022+00:00"
+    },
+    {
+      "command": "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings",
+      "exit": 0,
+      "elapsed_s": 12.75,
+      "utc": "2026-12-18T18:09:34.450505+00:00"
+    },
+    {
+      "command": "cargo test --locked --workspace",
+      "exit": 0,
+      "elapsed_s": 86.7,
+      "utc": "2026-12-18T18:11:01.167349+00:00",
+      "passed": 329,
+      "ignored": 2
+    },
+    {
+      "command": "cargo test --locked -p silvan --example cad_workbench --features devtools,headless",
+      "exit": 0,
+      "elapsed_s": 19.23,
+      "utc": "2026-12-18T18:11:20.421621+00:00",
+      "passed": 8,
+      "ignored": 0
+    },
+    {
+      "command": "cargo test --locked -p silvan --features headless --test canvas --test input --test virtual_list --test virtual_table",
+      "exit": 0,
+      "elapsed_s": 35.95,
+      "utc": "2026-12-18T18:11:56.395465+00:00",
+      "passed": 199,
+      "ignored": 0
+    },
+    {
+      "command": "cargo test --locked -p silvan --no-default-features --features macros,accessibility --test input --test virtual_table --test gantt",
+      "exit": 0,
+      "elapsed_s": 25.58,
+      "utc": "2026-12-18T18:12:21.995373+00:00",
+      "passed": 149,
+      "ignored": 0
+    },
+    {
+      "command": "cargo test --locked -p silvan --no-default-features --features canvas,macros,headless --test canvas",
+      "exit": 0,
+      "elapsed_s": 19.97,
+      "utc": "2026-12-18T18:12:41.992992+00:00",
+      "passed": 49,
+      "ignored": 0
+    },
+    {
+      "command": "cargo test --locked -p silvan --no-default-features --features macros --test counter --test css_layout",
+      "exit": 0,
+      "elapsed_s": 12.74,
+      "utc": "2026-12-18T18:12:54.755039+00:00",
+      "passed": 70,
+      "ignored": 2
+    },
+    {
+      "command": "cargo check --locked -p silvan --no-default-features",
+      "exit": 0,
+      "elapsed_s": 2.53,
+      "utc": "2026-12-18T18:12:57.310890+00:00"
+    },
+    {
+      "command": "cargo check --locked -p silvan --no-default-features --features headless",
+      "exit": 0,
+      "elapsed_s": 2.01,
+      "utc": "2026-12-18T18:12:59.345222+00:00"
+    },
+    {
+      "command": "cargo test --locked -p silvan --no-default-features --features headless --test gpu_pixels",
+      "exit": 0,
+      "elapsed_s": 14.04,
+      "utc": "2026-12-18T18:13:13.406906+00:00",
+      "passed": 4,
+      "ignored": 0
+    },
+    {
+      "command": "cargo test --locked -p silvan --no-default-features --features headless,raster-text,slug,svg --test text_pixels",
+      "exit": 0,
+      "elapsed_s": 18.24,
+      "utc": "2026-12-18T18:13:31.670842+00:00",
+      "passed": 6,
+      "ignored": 0
+    },
+    {
+      "command": "cargo doc --locked --workspace --all-features --no-deps",
+      "exit": 0,
+      "elapsed_s": 34.77,
+      "utc": "2026-12-18T18:14:06.466903+00:00"
+    },
+    {
+      "command": "python -B tests/test_workspace.py",
+      "exit": 0,
+      "elapsed_s": 74.01,
+      "utc": "2026-12-18T18:15:20.496073+00:00",
+      "tests": 14
+    },
+    {
+      "command": "python -B tools/baseline/migrations.py --check-only",
+      "exit": 0,
+      "elapsed_s": 16.6,
+      "utc": "2026-12-18T18:15:37.118369+00:00"
+    },
+    {
+      "command": "python -B tools/package_release.py --offline",
+      "exit": 0,
+      "elapsed_s": 74.06,
+      "utc": "2026-12-18T18:16:51.200537+00:00"
+    },
+    {
+      "command": "python -B tools/verify_candidate.py --desktop --output target/m10-qa/candidate.json",
+      "exit": 0,
+      "elapsed_s": 76.52,
+      "utc": "2026-12-18T18:18:07.741556+00:00"
+    },
+    {
+      "command": "python -B tests/test_quickstart.py target/dist/silvan-0.6.0/silvan-0.6.0-source.zip --windows",
+      "exit": 0,
+      "elapsed_s": 21.87,
+      "utc": "2026-12-18T18:18:29.638480+00:00"
+    },
+    {
+      "command": "python -B tools/baseline/api.py --against tools/baseline/api-0.6.0.json",
+      "exit": 0,
+      "elapsed_s": 159.0,
+      "utc": "2026-12-18T18:21:08.660851+00:00"
+    }
+  ],
+  "consumers": {
+    "stable": {
+      "command": "python -B tools/verify_consumers.py",
+      "exit": 0,
+      "results": [
+        "Checked 0.5 Counter and Presentation diagnostics and migrated 0.6 caller",
+        "Checked 25 facade targets, including benchmark drivers",
+        "Checked standalone desktop probe",
+        "Checked accessibility directly and through peer",
+        "Checked animations directly and through peer",
+        "Checked canvas directly and through peer",
+        "Checked desktop directly and through peer",
+        "Checked devtools directly and through peer",
+        "Checked headless directly and through peer",
+        "Checked hot-reload directly and through peer",
+        "Checked macros directly and through peer",
+        "Checked raster-text directly and through peer",
+        "Checked runtime-css directly and through peer",
+        "Checked runtime-html directly and through peer",
+        "Checked slug directly and through peer",
+        "Checked svg directly and through peer",
+        "Checked system-fonts directly and through peer"
+      ]
+    },
+    "1.95.0": {
+      "command": "python -B tools/verify_consumers.py",
+      "exit": 0,
+      "results": [
+        "Checked 0.5 Counter and Presentation diagnostics and migrated 0.6 caller",
+        "Checked 25 facade targets, including benchmark drivers",
+        "Checked standalone desktop probe",
+        "Checked accessibility directly and through peer",
+        "Checked animations directly and through peer",
+        "Checked canvas directly and through peer",
+        "Checked desktop directly and through peer",
+        "Checked devtools directly and through peer",
+        "Checked headless directly and through peer",
+        "Checked hot-reload directly and through peer",
+        "Checked macros directly and through peer",
+        "Checked raster-text directly and through peer",
+        "Checked runtime-css directly and through peer",
+        "Checked runtime-html directly and through peer",
+        "Checked slug directly and through peer",
+        "Checked svg directly and through peer",
+        "Checked system-fonts directly and through peer"
+      ]
+    }
+  },
+  "focused_tests": [
+    "test automatic_grid_resize_profile ... ignored, manual automatic grid resize profile, run alone in release mode",
+    "test p4_grid_resize_profile ... ignored, manual resize profile, run alone in release mode",
+    "test dock::tests::a_replacement_manager_rejects_both_outcomes_of_a_previous_save ... ok",
+    "test controller::tests::reject_partial_nonfinite_or_extra_reports ... ok",
+    "test studio::snapshot::tests::rejects_invalid_or_ambiguous_snapshots ... ok",
+    "test studio::rejected_primary_producer_is_removed_from_the_scene_until_retry ... ok",
+    "test studio::snapshot::tests::file_round_trip_keeps_original_overrides_and_excludes_drafts ... ok",
+    "test studio::scenario::middle_drag_keeps_the_grabbed_plate_under_the_pointer ... ok",
+    "test close_can_focus_and_resolve_a_draft_after_part_removal ... ok",
+    "test navigation::tests::painted_plate_tracks_drag_through_canvas_scaling_and_zoom ... ok",
+    "test input_replay::worker_replay_restores_viewport_focus_after_native_blur ... ok",
+    "test properties::removed_parts_keep_a_copyable_draft_until_explicit_discard ... ok"
+  ],
+  "separate_grid_profiles": {
+    "automatic_grid_resize_profile": [
+      "fit gallery p50=11200 ns p95=14500 ns first_card=160 px",
+      "fit wide-gallery p50=11800 ns p95=16000 ns first_card=1273.3334 px",
+      "fit boundary p50=88800 ns p95=114100 ns first_card=341.33334 px",
+      "fit pixel p50=84100 ns p95=113600 ns first_card=1280 px",
+      "fit fine p50=62900 ns p95=100900 ns first_card=1280 px",
+      "fill gallery p50=11000 ns p95=11600 ns first_card=160 px",
+      "fill wide-gallery p50=11800 ns p95=12500 ns first_card=165 px",
+      "fill boundary p50=45000 ns p95=73200 ns first_card=1 px",
+      "fill pixel p50=52000 ns p95=77500 ns first_card=3.75 px",
+      "fill fine p50=51600 ns p95=78800 ns first_card=3.75 px",
+      "test automatic_grid_resize_profile ... ok",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 61 filtered out; finished in 0.11s"
+    ],
+    "p4_grid_resize_profile": [
+      "16 rows: 34.0 us/resize",
+      "128 rows: 198.8 us/resize",
+      "512 rows: 797.9 us/resize",
+      "test p4_grid_resize_profile ... ok",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 61 filtered out; finished in 0.07s"
+    ]
+  },
+  "legacy_migration_run": [
+    "Verified hosted key conflict, live editor, scroll, retry and handlers.",
+    "Expected E0599: no method named `set`",
+    "Expected E0004: non-exhaustive",
+    "Expected E0308: mismatched types",
+    "Expected E0308: mismatched types",
+    "Counter, Gantt, checked mount, retry, custom leaf, layers and snapshots passed.",
+    "Verified strict startup, retry, fatal source chain and rejected message ownership.",
+    "Verified migrated counter, Gantt, handler, file templates, renamed assets and public types."
+  ],
+  "migration_on_baseline": [
+    "Compiled before 9c0c4f160df67fb92289290dda8fa98b9893e5f7",
+    "Compiled after 9c0c4f160df67fb92289290dda8fa98b9893e5f7"
+  ]
+}

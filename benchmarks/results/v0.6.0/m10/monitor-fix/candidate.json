@@ -1,0 +1,35 @@
+{
+  "revision": "94d72cce8bd73e264351e8c2136e467d1030d992",
+  "sha256": {
+    "silvan-0.6.0.crate": "b54f2995670f0492c02c0a6df460cbc12de82bd0f4882529c92b7daaacdcef28",
+    "silvan-compiler-0.6.0.crate": "9408d847501b529470081cb46ff8785565f565f1bc272d5e237acb588c2300cf",
+    "silvan-core-0.6.0.crate": "df5c32e17d97a0b4f7f39462bc79b5950620ccb46cb2712c123447f59e237b31",
+    "silvan-macros-0.6.0.crate": "2f9790adabaf1bba5f6ce7e41272a92e316369f1bd00fe3f460ad83d5d1c8c5a",
+    "silvan-schema-0.6.0.crate": "4bae93f782cb85d055e72231858415480530a112e72a98ffb752b1e0bde7eb77",
+    "silvan-text-0.6.0.crate": "5ac44ab1a148fb0465ef5bd9a65d9b2e8aab44c49001df196b7836e305bf59d9",
+    "silvan-vector-0.6.0.crate": "a220313f4a099773181dc160647dc0c65c01e04cb0ef77312df2128fa3e698ce",
+    "silvan-wgpu-0.6.0.crate": "fe7daf72089c1b653576e86044179f8642f8f987762f941d8080b675b4abe15f",
+    "silvan-winit-0.6.0.crate": "76ab134fce970c6b28416688cfd5b1bf2746745b7a62de2a5b1c84ef36199562",
+    "silvan-0.6.0-source.zip": "cf86efa41a34705571f680dabef8a37ee492a91c32e6ccef85ced2923df31549"
+  },
+  "verified": [
+    "crate file lists and required assets",
+    "source, links and notices",
+    "counter",
+    "viewport",
+    "gantt",
+    "workbench edits, input and recovery",
+    "both close orders",
+    "workbench export",
+    "viewport tree via UI Automation",
+    "drafting_export 720x400"
+  ],
+  "workbench": {
+    "model": "067b0b2c396a8559",
+    "close_orders": [
+      "AB",
+      "BA"
+    ],
+    "crop_sha256": "b1f93eb43d8ca936f74c8cc0fc3a244994a754d6568df2be83559f28e5bf4538"
+  }
+}

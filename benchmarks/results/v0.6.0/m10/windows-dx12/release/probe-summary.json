@@ -1,0 +1,854 @@
+{
+  "canvas.finish_p95_ms": {
+    "base": 0.32985,
+    "current": 0.33725000000000005,
+    "above_five_percent": false,
+    "pairs_above": 3
+  },
+  "canvas.gpu_copy_p95_ms": {
+    "base": 0.00664,
+    "current": 0.006607999999999999,
+    "above_five_percent": false,
+    "pairs_above": 4
+  },
+  "canvas.gpu_p95_ms": {
+    "base": 0.024576,
+    "current": 0.024576,
+    "above_five_percent": false,
+    "pairs_above": 1
+  },
+  "canvas.instance_payload_bytes": {
+    "base": 45056.0,
+    "current": 45056.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "canvas.instance_upload_p95_ms": {
+    "base": 0.015349999999999999,
+    "current": 0.0165,
+    "above_five_percent": true,
+    "pairs_above": 6
+  },
+  "canvas.instance_written_bytes": {
+    "base": 45056.0,
+    "current": 45056.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "canvas.map_finish_p95_ms": {
+    "base": 0.0007,
+    "current": 0.0005,
+    "above_five_percent": false,
+    "pairs_above": 1
+  },
+  "canvas.map_request_p95_ms": {
+    "base": 0.0019,
+    "current": 0.00165,
+    "above_five_percent": false,
+    "pairs_above": 2
+  },
+  "canvas.pixel_copy_p95_ms": {
+    "base": 0.03945,
+    "current": 0.0408,
+    "above_five_percent": false,
+    "pairs_above": 5
+  },
+  "canvas.prepare_p95_ms": {
+    "base": 1.0137,
+    "current": 0.99855,
+    "above_five_percent": false,
+    "pairs_above": 1
+  },
+  "canvas.readback_frame_p95_ms": {
+    "base": 6.27625,
+    "current": 6.3233,
+    "above_five_percent": false,
+    "pairs_above": 5
+  },
+  "canvas.submit_p95_ms": {
+    "base": 1.6311499999999999,
+    "current": 1.6443500000000002,
+    "above_five_percent": false,
+    "pairs_above": 4
+  },
+  "canvas.unmap_p95_ms": {
+    "base": 0.0011,
+    "current": 0.0011,
+    "above_five_percent": false,
+    "pairs_above": 1
+  },
+  "canvas.wait_p95_ms": {
+    "base": 0.83125,
+    "current": 1.30685,
+    "above_five_percent": true,
+    "pairs_above": 6
+  },
+  "list.finish_p95_ms": {
+    "base": 0.09335,
+    "current": 0.0902,
+    "above_five_percent": false,
+    "pairs_above": 2
+  },
+  "list.gpu_copy_p95_ms": {
+    "base": 0.040576,
+    "current": 0.040544,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "list.gpu_p95_ms": {
+    "base": 0.004096,
+    "current": 0.004096,
+    "above_five_percent": false,
+    "pairs_above": 1
+  },
+  "list.instance_payload_bytes": {
+    "base": 281600.0,
+    "current": 281600.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "list.instance_upload_p95_ms": {
+    "base": 0.0186,
+    "current": 0.015,
+    "above_five_percent": false,
+    "pairs_above": 2
+  },
+  "list.instance_written_bytes": {
+    "base": 69520.0,
+    "current": 69520.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "list.map_finish_p95_ms": {
+    "base": 0.0005,
+    "current": 0.0004,
+    "above_five_percent": false,
+    "pairs_above": 1
+  },
+  "list.map_request_p95_ms": {
+    "base": 0.00075,
+    "current": 0.0005,
+    "above_five_percent": false,
+    "pairs_above": 1
+  },
+  "list.paint_p95_ms": {
+    "base": 0.02165,
+    "current": 0.01865,
+    "above_five_percent": false,
+    "pairs_above": 1
+  },
+  "list.pixel_copy_p95_ms": {
+    "base": 0.0315,
+    "current": 0.02645,
+    "above_five_percent": false,
+    "pairs_above": 2
+  },
+  "list.prepare_p95_ms": {
+    "base": 0.0611,
+    "current": 0.05635,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "list.retained_heap_bytes": {
+    "base": 565441.0,
+    "current": 563153.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "list.scroll_cpu_p95_ms": {
+    "base": 0.4799,
+    "current": 0.4153,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "list.scroll_readback_p95_ms": {
+    "base": 1.70645,
+    "current": 1.59515,
+    "above_five_percent": false,
+    "pairs_above": 3
+  },
+  "list.submit_p95_ms": {
+    "base": 0.08349999999999999,
+    "current": 0.07885,
+    "above_five_percent": false,
+    "pairs_above": 2
+  },
+  "list.unmap_p95_ms": {
+    "base": 0.00115,
+    "current": 0.0010500000000000002,
+    "above_five_percent": false,
+    "pairs_above": 1
+  },
+  "list.wait_p95_ms": {
+    "base": 0.6327499999999999,
+    "current": 0.21134999999999998,
+    "above_five_percent": false,
+    "pairs_above": 2
+  },
+  "p1_list.finish_p95_ms": {
+    "base": 0.76745,
+    "current": 0.70635,
+    "above_five_percent": false,
+    "pairs_above": 2
+  },
+  "p1_list.gpu_copy_p95_ms": {
+    "base": 0.040656,
+    "current": 0.040656,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "p1_list.gpu_p95_ms": {
+    "base": 0.070144,
+    "current": 0.070144,
+    "above_five_percent": false,
+    "pairs_above": 2
+  },
+  "p1_list.instance_payload_bytes": {
+    "base": 450560.0,
+    "current": 450560.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "p1_list.instance_upload_p95_ms": {
+    "base": 0.0166,
+    "current": 0.01625,
+    "above_five_percent": false,
+    "pairs_above": 1
+  },
+  "p1_list.instance_written_bytes": {
+    "base": 129360.0,
+    "current": 129360.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "p1_list.map_finish_p95_ms": {
+    "base": 0.0005,
+    "current": 0.0004,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "p1_list.map_request_p95_ms": {
+    "base": 0.00065,
+    "current": 0.0005,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "p1_list.paint_p95_ms": {
+    "base": 0.06055,
+    "current": 0.0453,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "p1_list.pixel_copy_p95_ms": {
+    "base": 0.0779,
+    "current": 0.079,
+    "above_five_percent": false,
+    "pairs_above": 3
+  },
+  "p1_list.prepare_p95_ms": {
+    "base": 0.0716,
+    "current": 0.07039999999999999,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "p1_list.retained_heap_bytes": {
+    "base": 666483.0,
+    "current": 664195.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "p1_list.scroll_cpu_p95_ms": {
+    "base": 0.72295,
+    "current": 0.5765499999999999,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "p1_list.scroll_readback_p95_ms": {
+    "base": 2.54015,
+    "current": 2.41025,
+    "above_five_percent": false,
+    "pairs_above": 4
+  },
+  "p1_list.submit_p95_ms": {
+    "base": 0.10315,
+    "current": 0.09334999999999999,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "p1_list.unmap_p95_ms": {
+    "base": 0.0012,
+    "current": 0.0011,
+    "above_five_percent": false,
+    "pairs_above": 1
+  },
+  "p1_list.wait_p95_ms": {
+    "base": 0.6229,
+    "current": 0.7100500000000001,
+    "above_five_percent": true,
+    "pairs_above": 5
+  },
+  "p2_cards.finish_p95_ms": {
+    "base": 0.7172499999999999,
+    "current": 0.8109500000000001,
+    "above_five_percent": true,
+    "pairs_above": 8
+  },
+  "p2_cards.gpu_copy_p95_ms": {
+    "base": 0.040464,
+    "current": 0.040576,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "p2_cards.gpu_p95_ms": {
+    "base": 0.4608,
+    "current": 0.4608,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "p2_cards.instance_payload_bytes": {
+    "base": 512512.0,
+    "current": 512512.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "p2_cards.instance_upload_p95_ms": {
+    "base": 0.016,
+    "current": 0.016399999999999998,
+    "above_five_percent": false,
+    "pairs_above": 3
+  },
+  "p2_cards.instance_written_bytes": {
+    "base": 76736.0,
+    "current": 76736.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "p2_cards.map_finish_p95_ms": {
+    "base": 0.0005,
+    "current": 0.0004,
+    "above_five_percent": false,
+    "pairs_above": 2
+  },
+  "p2_cards.map_request_p95_ms": {
+    "base": 0.0006,
+    "current": 0.0006,
+    "above_five_percent": false,
+    "pairs_above": 2
+  },
+  "p2_cards.paint_p95_ms": {
+    "base": 0.05655,
+    "current": 0.051000000000000004,
+    "above_five_percent": false,
+    "pairs_above": 2
+  },
+  "p2_cards.pixel_copy_p95_ms": {
+    "base": 0.043649999999999994,
+    "current": 0.08285000000000001,
+    "above_five_percent": true,
+    "pairs_above": 7
+  },
+  "p2_cards.prepare_p95_ms": {
+    "base": 0.07855000000000001,
+    "current": 0.07665,
+    "above_five_percent": false,
+    "pairs_above": 6
+  },
+  "p2_cards.retained_heap_bytes": {
+    "base": 638939.0,
+    "current": 636651.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "p2_cards.scroll_cpu_p95_ms": {
+    "base": 0.6281,
+    "current": 0.54695,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "p2_cards.scroll_readback_p95_ms": {
+    "base": 3.0616000000000003,
+    "current": 3.2399,
+    "above_five_percent": true,
+    "pairs_above": 5
+  },
+  "p2_cards.submit_p95_ms": {
+    "base": 0.10665,
+    "current": 0.1051,
+    "above_five_percent": false,
+    "pairs_above": 2
+  },
+  "p2_cards.unmap_p95_ms": {
+    "base": 0.0011,
+    "current": 0.00115,
+    "above_five_percent": false,
+    "pairs_above": 7
+  },
+  "p2_cards.wait_p95_ms": {
+    "base": 1.6568999999999998,
+    "current": 1.623,
+    "above_five_percent": false,
+    "pairs_above": 3
+  },
+  "static.first_paint_ms": {
+    "base": 513.0063,
+    "current": 515.6178500000001,
+    "above_five_percent": false,
+    "pairs_above": 2
+  },
+  "static.geometry_upload_bytes": {
+    "base": 238400.0,
+    "current": 238400.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "static.mount_ms": {
+    "base": 0.3415,
+    "current": 0.3685,
+    "above_five_percent": true,
+    "pairs_above": 6
+  },
+  "static.renderer_init_prepare_ms": {
+    "base": 497.94665,
+    "current": 501.59979999999996,
+    "above_five_percent": false,
+    "pairs_above": 2
+  },
+  "text.raster.05x.cold_gpu_ms": {
+    "base": 0.019456,
+    "current": 0.019456,
+    "above_five_percent": false,
+    "pairs_above": 2
+  },
+  "text.raster.05x.cold_prepare_ms": {
+    "base": 1.2641499999999999,
+    "current": 1.3176,
+    "above_five_percent": false,
+    "pairs_above": 3
+  },
+  "text.raster.05x.resident_bytes": {
+    "base": 262144.0,
+    "current": 262144.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.raster.05x.warm_encode_p95_ms": {
+    "base": 0.03455,
+    "current": 0.0369,
+    "above_five_percent": true,
+    "pairs_above": 5
+  },
+  "text.raster.05x.warm_gpu_p95_ms": {
+    "base": 0.017408,
+    "current": 0.016896,
+    "above_five_percent": false,
+    "pairs_above": 2
+  },
+  "text.raster.05x.warm_prepare_p95_ms": {
+    "base": 0.59615,
+    "current": 0.5927,
+    "above_five_percent": false,
+    "pairs_above": 2
+  },
+  "text.raster.05x.warm_upload_bytes": {
+    "base": 0.0,
+    "current": 0.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.raster.1x.cold_gpu_ms": {
+    "base": 0.021504,
+    "current": 0.021504,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.raster.1x.cold_prepare_ms": {
+    "base": 1.2232,
+    "current": 1.2062499999999998,
+    "above_five_percent": false,
+    "pairs_above": 3
+  },
+  "text.raster.1x.resident_bytes": {
+    "base": 262144.0,
+    "current": 262144.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.raster.1x.warm_encode_p95_ms": {
+    "base": 0.03565,
+    "current": 0.036449999999999996,
+    "above_five_percent": false,
+    "pairs_above": 5
+  },
+  "text.raster.1x.warm_gpu_p95_ms": {
+    "base": 0.019456,
+    "current": 0.019456,
+    "above_five_percent": false,
+    "pairs_above": 2
+  },
+  "text.raster.1x.warm_prepare_p95_ms": {
+    "base": 0.6277999999999999,
+    "current": 0.6127,
+    "above_five_percent": false,
+    "pairs_above": 3
+  },
+  "text.raster.1x.warm_upload_bytes": {
+    "base": 0.0,
+    "current": 0.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.raster.2x.cold_gpu_ms": {
+    "base": 0.027648,
+    "current": 0.026624,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.raster.2x.cold_prepare_ms": {
+    "base": 1.48275,
+    "current": 1.4661,
+    "above_five_percent": false,
+    "pairs_above": 2
+  },
+  "text.raster.2x.resident_bytes": {
+    "base": 262144.0,
+    "current": 262144.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.raster.2x.warm_encode_p95_ms": {
+    "base": 0.039,
+    "current": 0.035,
+    "above_five_percent": false,
+    "pairs_above": 2
+  },
+  "text.raster.2x.warm_gpu_p95_ms": {
+    "base": 0.023552,
+    "current": 0.023552,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.raster.2x.warm_prepare_p95_ms": {
+    "base": 0.67115,
+    "current": 0.64775,
+    "above_five_percent": false,
+    "pairs_above": 3
+  },
+  "text.raster.2x.warm_upload_bytes": {
+    "base": 0.0,
+    "current": 0.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.raster.4x.cold_gpu_ms": {
+    "base": 0.044032,
+    "current": 0.044032,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.raster.4x.cold_prepare_ms": {
+    "base": 1.6082,
+    "current": 1.5868,
+    "above_five_percent": false,
+    "pairs_above": 1
+  },
+  "text.raster.4x.resident_bytes": {
+    "base": 262144.0,
+    "current": 262144.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.raster.4x.warm_encode_p95_ms": {
+    "base": 0.03905,
+    "current": 0.03225,
+    "above_five_percent": false,
+    "pairs_above": 1
+  },
+  "text.raster.4x.warm_gpu_p95_ms": {
+    "base": 0.037823999999999997,
+    "current": 0.036848,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.raster.4x.warm_prepare_p95_ms": {
+    "base": 0.64705,
+    "current": 0.6156999999999999,
+    "above_five_percent": false,
+    "pairs_above": 1
+  },
+  "text.raster.4x.warm_upload_bytes": {
+    "base": 0.0,
+    "current": 0.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.raster.8x.cold_gpu_ms": {
+    "base": 0.123904,
+    "current": 0.124928,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.raster.8x.cold_prepare_ms": {
+    "base": 1.97155,
+    "current": 1.92225,
+    "above_five_percent": false,
+    "pairs_above": 1
+  },
+  "text.raster.8x.resident_bytes": {
+    "base": 262144.0,
+    "current": 262144.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.raster.8x.warm_encode_p95_ms": {
+    "base": 0.09259999999999999,
+    "current": 0.0989,
+    "above_five_percent": true,
+    "pairs_above": 7
+  },
+  "text.raster.8x.warm_gpu_p95_ms": {
+    "base": 0.101376,
+    "current": 0.102352,
+    "above_five_percent": false,
+    "pairs_above": 1
+  },
+  "text.raster.8x.warm_prepare_p95_ms": {
+    "base": 0.6226499999999999,
+    "current": 0.64325,
+    "above_five_percent": false,
+    "pairs_above": 4
+  },
+  "text.raster.8x.warm_upload_bytes": {
+    "base": 0.0,
+    "current": 0.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.slug.05x.cold_gpu_ms": {
+    "base": 0.243712,
+    "current": 0.242688,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.slug.05x.cold_prepare_ms": {
+    "base": 1.15395,
+    "current": 1.14105,
+    "above_five_percent": false,
+    "pairs_above": 3
+  },
+  "text.slug.05x.resident_bytes": {
+    "base": 56752.0,
+    "current": 56752.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.slug.05x.warm_encode_p95_ms": {
+    "base": 0.5383,
+    "current": 0.53915,
+    "above_five_percent": false,
+    "pairs_above": 4
+  },
+  "text.slug.05x.warm_gpu_p95_ms": {
+    "base": 0.24110399999999998,
+    "current": 0.24115199999999998,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.slug.05x.warm_prepare_p95_ms": {
+    "base": 0.65445,
+    "current": 0.7161,
+    "above_five_percent": true,
+    "pairs_above": 5
+  },
+  "text.slug.05x.warm_upload_bytes": {
+    "base": 0.0,
+    "current": 0.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.slug.1x.cold_gpu_ms": {
+    "base": 0.340992,
+    "current": 0.34304,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.slug.1x.cold_prepare_ms": {
+    "base": 1.1378,
+    "current": 1.11215,
+    "above_five_percent": false,
+    "pairs_above": 3
+  },
+  "text.slug.1x.resident_bytes": {
+    "base": 56752.0,
+    "current": 56752.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.slug.1x.warm_encode_p95_ms": {
+    "base": 0.4978,
+    "current": 0.4939,
+    "above_five_percent": false,
+    "pairs_above": 3
+  },
+  "text.slug.1x.warm_gpu_p95_ms": {
+    "base": 0.34048,
+    "current": 0.340992,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.slug.1x.warm_prepare_p95_ms": {
+    "base": 0.6797500000000001,
+    "current": 0.6635,
+    "above_five_percent": false,
+    "pairs_above": 3
+  },
+  "text.slug.1x.warm_upload_bytes": {
+    "base": 0.0,
+    "current": 0.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.slug.2x.cold_gpu_ms": {
+    "base": 0.615936,
+    "current": 0.615936,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.slug.2x.cold_prepare_ms": {
+    "base": 1.1038999999999999,
+    "current": 1.1560000000000001,
+    "above_five_percent": false,
+    "pairs_above": 5
+  },
+  "text.slug.2x.resident_bytes": {
+    "base": 56752.0,
+    "current": 56752.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.slug.2x.warm_encode_p95_ms": {
+    "base": 0.5258499999999999,
+    "current": 0.48525,
+    "above_five_percent": false,
+    "pairs_above": 3
+  },
+  "text.slug.2x.warm_gpu_p95_ms": {
+    "base": 0.618384,
+    "current": 0.619008,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.slug.2x.warm_prepare_p95_ms": {
+    "base": 0.6851,
+    "current": 0.66925,
+    "above_five_percent": false,
+    "pairs_above": 3
+  },
+  "text.slug.2x.warm_upload_bytes": {
+    "base": 0.0,
+    "current": 0.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.slug.4x.cold_gpu_ms": {
+    "base": 1.4945279999999999,
+    "current": 1.491968,
+    "above_five_percent": false,
+    "pairs_above": 1
+  },
+  "text.slug.4x.cold_prepare_ms": {
+    "base": 1.1069,
+    "current": 1.09485,
+    "above_five_percent": false,
+    "pairs_above": 5
+  },
+  "text.slug.4x.resident_bytes": {
+    "base": 56752.0,
+    "current": 56752.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.slug.4x.warm_encode_p95_ms": {
+    "base": 0.46265,
+    "current": 0.49345,
+    "above_five_percent": true,
+    "pairs_above": 4
+  },
+  "text.slug.4x.warm_gpu_p95_ms": {
+    "base": 1.641472,
+    "current": 1.49504,
+    "above_five_percent": false,
+    "pairs_above": 3
+  },
+  "text.slug.4x.warm_prepare_p95_ms": {
+    "base": 0.6497999999999999,
+    "current": 0.67435,
+    "above_five_percent": false,
+    "pairs_above": 4
+  },
+  "text.slug.4x.warm_upload_bytes": {
+    "base": 0.0,
+    "current": 0.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.slug.8x.cold_gpu_ms": {
+    "base": 4.2562560000000005,
+    "current": 4.25216,
+    "above_five_percent": false,
+    "pairs_above": 3
+  },
+  "text.slug.8x.cold_prepare_ms": {
+    "base": 1.05035,
+    "current": 1.1025,
+    "above_five_percent": false,
+    "pairs_above": 4
+  },
+  "text.slug.8x.resident_bytes": {
+    "base": 56752.0,
+    "current": 56752.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "text.slug.8x.warm_encode_p95_ms": {
+    "base": 0.6132500000000001,
+    "current": 0.58175,
+    "above_five_percent": false,
+    "pairs_above": 3
+  },
+  "text.slug.8x.warm_gpu_p95_ms": {
+    "base": 5.762048,
+    "current": 5.741568,
+    "above_five_percent": false,
+    "pairs_above": 3
+  },
+  "text.slug.8x.warm_prepare_p95_ms": {
+    "base": 0.90725,
+    "current": 0.95855,
+    "above_five_percent": true,
+    "pairs_above": 4
+  },
+  "text.slug.8x.warm_upload_bytes": {
+    "base": 0.0,
+    "current": 0.0,
+    "above_five_percent": false,
+    "pairs_above": 0
+  },
+  "updates.effect_p95_ms": {
+    "base": 0.0008,
+    "current": 0.00065,
+    "above_five_percent": false,
+    "pairs_above": 3
+  },
+  "updates.paint_p95_ms": {
+    "base": 0.0014,
+    "current": 0.0013,
+    "above_five_percent": false,
+    "pairs_above": 3
+  },
+  "updates.style_layout_p95_ms": {
+    "base": 0.027,
+    "current": 0.0286,
+    "above_five_percent": true,
+    "pairs_above": 6
+  }
+}
