@@ -71,4 +71,4 @@ See the [text comparison](../examples/README.md#text-and-svg) and [font licenses
 
 ## API reference
 
-Browse [Silvan 0.5.0 on docs.rs](https://docs.rs/silvan/0.5.0/silvan/). From a checkout or source kit, run `cargo doc --locked -p silvan --no-deps --all-features --open` and start with `silvan::prelude`.
+Browse [Silvan 0.6.0 on docs.rs](https://docs.rs/silvan/0.6.0/silvan/). From a checkout or source kit, run `cargo doc --locked -p silvan --no-deps --all-features --open` and start with `silvan::prelude`.

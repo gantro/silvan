@@ -6,10 +6,10 @@ Build native desktop interfaces in Rust with HTML templates, CSS and reactive st
 
 ## Install
 
-For the 0.6.0 candidate, extract the matching source kit next to your project. Add Silvan to the `[dependencies]` section of a Rust binary project.
+Run `cargo add silvan@0.6.0` in a Rust binary project or add the following under `[dependencies]` in `Cargo.toml`.
 
 ```toml
-silvan = { path = "../silvan-0.6.0/crates/silvan", version = "=0.6.0" }
+silvan = "0.6.0"
 ```
 
 ## Try a binding

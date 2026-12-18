@@ -1357,6 +1357,8 @@ python -B tests/test_workbench.py
 
 ## M10 release qualification
 
+**Accepted for 0.6.0 on 18 December 2026.** The project owner accepted the [M9 eight-hour run](#b8-eight-hour-windows-run) for long-session memory, the M10 [40-minute frame series](#b7-frame-series) and [1,000 cycles](#b8-short-run-and-recovery), and the focused monitor retest on `94d72cc`. The nine crates’ implementation files were unchanged. The example changed between builds. The original traces retain their measured durations and revisions. No further full repeat is required. Live Japanese IME and a physical 200% display remain unverified and nonblocking.
+
 **18 December 2026 · [Decision record](../docs/roadmap-v0.6.0.md#m10-decision-record) · [Evidence](results/v0.6.0/m10)**
 
 The main Windows series used clean commit `4d404eb6243add357e761f0c47cef80025326755` and baseline `9c0c4f1`. Windows 11 build 26300, Ryzen 5 5600X, Balanced, RTX 4060 DX12 driver 32.0.16.1088, Rust 1.100.1. The 3840 × 2160 display ran at 60 Hz and 150%, the 1680 × 1050 display at 100%. Use the [input fingerprints](results/v0.6.0/m10/inputs.json) and per-report arguments for the fixtures, seeds and cache policies. Archived control commands use checkout-relative output paths. The [WSLg](../docs/roadmap-v0.6.0.md#m10-evidence) and [hosted runs](results/v0.6.0/m10/hosted) are separate.
@@ -1401,7 +1403,7 @@ The [1,000-cycle run](results/v0.6.0/m10/windows-dx12/endurance.txt) took 193.22
 
 - All 20 checkpoints had the same live resource counts and 1,179,648 GPU bytes. Live heap peaked 27,816 bytes above the initial checkpoint. Comparing the same recovery phases, cycles 50 to 950 gained 5,536 bytes and 100 to 1,000 lost 3,752 bytes. The mixed-phase median difference of −758,708 bytes overstates the reduction.
 - The handle range was 504–514, with a median change of −5. Each checkpoint had 20 mutexes, 10 sections, 10 GDI objects and 31,731,712 mapped bytes. USER objects ranged from 23 to 25.
-- Working-set medians in successive groups of five were 336.715, 344.480, 347.453 and 347.406 MiB. Private commit was 645.902, 653.570, 656.422 and 656.559 MiB. The early rise slowed without matching growth in live resources. **Eight hours on this candidate remain open.** The [earlier eight-hour result](#b8-eight-hour-windows-run) applies to the M9 executable.
+- Working-set medians in successive groups of five were 336.715, 344.480, 347.453 and 347.406 MiB. Private commit was 645.902, 653.570, 656.422 and 656.559 MiB. The early rise slowed without matching growth in live resources. The [accepted eight-hour result](#b8-eight-hour-windows-run) was measured separately on the M9 executable.
 
 ### B9 candidate comparisons
 

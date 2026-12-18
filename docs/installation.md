@@ -4,21 +4,21 @@ Use Rust 1.95 or newer. For a desktop app, check the [platform requirements](get
 
 ## Using crates.io
 
-The 0.6.0 candidate is available from the [source kit](#using-the-source-kit), checkout or local archives. For the earlier registry release, create a new binary project and add [Silvan 0.5.0](https://crates.io/crates/silvan/0.5.0). To run the bundled examples, use the [source kit](#using-the-source-kit) or a [checkout](#using-a-checkout).
+Create a new binary project and add [Silvan 0.6.0](https://crates.io/crates/silvan/0.6.0). To run the bundled examples, use the [source kit](#using-the-source-kit) or a [checkout](#using-a-checkout).
 
 ```sh
 cargo new --bin first-window
 cd first-window
-cargo add silvan@0.5.0
+cargo add silvan@0.6.0
 ```
 
-For an existing project, add `silvan = "0.5.0"` under `[dependencies]`. Cargo resolves the other eight Silvan packages automatically with the default features. If you previously used local archives, remove the Silvan overrides from `[patch.crates-io]` when switching to the registry.
+For an existing project, add `silvan = "0.6.0"` under `[dependencies]`. Cargo resolves the other eight Silvan packages automatically with the default features. If you previously used local archives, remove the Silvan overrides from `[patch.crates-io]` when switching to the registry.
 
 Follow the [desktop counter](../README.md#build-a-small-app) to open a window or [test a binding](../README.md#test-state-without-a-window) without a font, display or GPU. See the [feature guide](features.md) for headless rendering and smaller builds.
 
 ## Using the source kit
 
-The [source kit walkthrough](getting-started.md) includes a complete counter, example fonts and license notices. Use it to run the bundled examples or work with all nine crates locally.
+Download [silvan-0.6.0-source.zip](https://github.com/gantro/silvan/releases/download/v0.6.0/silvan-0.6.0-source.zip). The [source kit walkthrough](getting-started.md) includes a complete counter, example fonts and license notices. Use it to run the bundled examples or work with all nine crates locally.
 
 ## Using a checkout
 

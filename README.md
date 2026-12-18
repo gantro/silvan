@@ -2,7 +2,7 @@
 
 **A desktop GUI toolkit for Rust.** Build windows with HTML templates and CSS, bind them to Rust state, and draw custom graphics alongside native input controls. Silvan compiles templates and styles at build time and renders through WGPU without a browser or JavaScript runtime.
 
-[0.5.0 on crates.io](https://crates.io/crates/silvan/0.5.0) · [0.5.0 API reference](https://docs.rs/silvan/0.5.0/silvan/) · [Installation](docs/installation.md) · [Examples](examples/README.md) · [Feature flags](docs/features.md) · [HTML and CSS reference](docs/web-standards-support.md) · [0.6.0 candidate](docs/release-0.6.0.md) · [Migration guide](docs/v0.6.0.md)
+[0.6.0 on crates.io](https://crates.io/crates/silvan/0.6.0) · [0.6.0 API reference](https://docs.rs/silvan/0.6.0/silvan/) · [Installation](docs/installation.md) · [Examples](examples/README.md) · [Feature flags](docs/features.md) · [HTML and CSS reference](docs/web-standards-support.md) · [0.6.0 release notes](docs/release-0.6.0.md) · [Migration guide](docs/v0.6.0.md)
 
 [![Windward dashboard with an interactive power chart, 32 wind turbines and a direction indicator](docs/media/dashboard.png)](examples/README.md#wind-farm-dashboard)
 
@@ -10,10 +10,10 @@
 
 ## Install
 
-Silvan supports **Rust 1.95 or newer** on Windows, macOS and Linux. For the 0.6.0 candidate, extract the [source kit](docs/getting-started.md) next to your application and add this line under `[dependencies]` in `Cargo.toml`. See [installation](docs/installation.md) for the published version.
+Silvan supports **Rust 1.95 or newer** on Windows, macOS and Linux. Add this line under `[dependencies]` in `Cargo.toml`. To run the bundled examples, download the [0.6.0 source kit](https://github.com/gantro/silvan/releases/download/v0.6.0/silvan-0.6.0-source.zip) and follow the [first-window guide](docs/getting-started.md).
 
 ```toml
-silvan = { path = "../silvan-0.6.0/crates/silvan", version = "=0.6.0" }
+silvan = "0.6.0"
 ```
 
 The default features include desktop windows, accessibility, text rendering, SVG and canvas. For a smaller build, see the [feature guide](docs/features.md).
@@ -62,7 +62,7 @@ cargo run --locked --release -p silvan --example dashboard
 cargo run --locked --release -p silvan --example cad_workbench --features devtools,headless -- --studio assembly.svnmodel
 ```
 
-The [CAD workbench](docs/workbench.md) combines two documents, an assembly explorer, a property inspector and a live 3D viewport. The [candidate notes](docs/release-0.6.0.md) describe hardware coverage and remaining checks.
+The [CAD workbench](docs/workbench.md) combines two documents, an assembly explorer, a property inspector and a live 3D viewport. The [release notes](docs/release-0.6.0.md) describe hardware coverage and remaining checks.
 
 ## What you can build
 
@@ -99,7 +99,7 @@ fn main() {
 }
 ```
 
-Browse the [0.5.0 API reference](https://docs.rs/silvan/0.5.0/silvan/) or run `cargo doc --locked -p silvan --all-features --no-deps --open` from the workspace root.
+Browse the [0.6.0 API reference](https://docs.rs/silvan/0.6.0/silvan/) or run `cargo doc --locked -p silvan --all-features --no-deps --open` from the workspace root.
 
 ## License
 
