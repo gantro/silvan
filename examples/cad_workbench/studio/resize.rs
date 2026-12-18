@@ -2,6 +2,7 @@
 use super::*;
 
 const SIZES: [[u32; 2]; 4] = [[1100, 720], [1160, 760], [1140, 740], [1100, 720]];
+const RESIZE_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(super) struct Trace {
     scales: Option<[f64; 4]>,
@@ -38,11 +39,38 @@ impl Trace {
         {
             println!("Move Assembly A to a {}x monitor", scales[self.index]);
         } else {
-            self.request = Some(Instant::now());
-            h.request_resize(SIZES[self.index])
-                .map_err(|e| e.to_string())?;
+            let start = Instant::now();
+            self.request = Some(start);
+            self.request_size(h, start)?;
         }
         Ok(())
+    }
+
+    fn request_size(&self, h: &WindowHandle<Message>, start: Instant) -> silvan::Result<()> {
+        h.request_resize(SIZES[self.index])
+            .map_err(|e| e.to_string())?;
+        // A native move loop can overwrite the request with its DPI-adjusted
+        // bounds. It may also stop delivering frames once the drag ends.
+        if self.scales.is_some() {
+            delay(h, Message::CheckResize(start), 250);
+        }
+        Ok(())
+    }
+
+    fn retry_due(&self, start: Instant, now: Instant) -> silvan::Result<bool> {
+        // A completed step or a move back to another scale retires its timer.
+        if self.request != Some(start) {
+            return Ok(false);
+        }
+        if now.duration_since(start) >= RESIZE_TIMEOUT {
+            return Err(format!(
+                "monitor walk timed out at step {} waiting for {:?} logical pixels",
+                self.index + 1,
+                SIZES[self.index]
+            )
+            .into());
+        }
+        Ok(true)
     }
 
     pub fn event(
@@ -60,6 +88,18 @@ impl Trace {
             ]
         };
         match event {
+            InputWindowEvent::Message(Message::Close) => {
+                b.close();
+                return Ok(WindowAction::Close);
+            }
+            InputWindowEvent::Message(Message::CheckResize(start)) => {
+                if self.retry_due(start, Instant::now())? {
+                    // Measure from the original request even after retrying.
+                    eprintln!("Retrying monitor resize at step {}", self.index + 1);
+                    self.request_size(h, start)?;
+                    return Ok(WindowAction::Refresh);
+                }
+            }
             InputWindowEvent::Presented if self.index < SIZES.len() => {
                 let p = h.last_presentation().unwrap();
                 let scale = p.scale;
@@ -102,5 +142,33 @@ impl Trace {
             _ => {}
         }
         Ok(WindowAction::Keep)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn monitor_resize_retries_expire_and_cannot_resize_a_later_step() {
+        let mut trace = Trace::new(&["--monitor-walk".into()]).unwrap();
+        let first = Instant::now();
+        let next = first + Duration::from_millis(250);
+        trace.index = 1;
+        trace.request = Some(first);
+        assert!(trace.retry_due(first, next).unwrap());
+        assert_eq!(trace.request, Some(first));
+        assert!(trace.retry_due(first, first + RESIZE_TIMEOUT).is_err());
+
+        trace.request = None;
+        assert!(!trace.retry_due(first, next).unwrap());
+        trace.index += 1;
+        trace.request = Some(next);
+        assert!(!trace.retry_due(first, first + RESIZE_TIMEOUT).unwrap());
+        assert!(
+            trace
+                .retry_due(next, next + Duration::from_millis(250))
+                .unwrap()
+        );
     }
 }

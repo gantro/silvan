@@ -32,7 +32,7 @@ Windows DX12 is the physical hardware validation target. Linux and macOS are sup
 
 ## Monitor walkthrough
 
-For M9, use two displays at 150% and 100%. Start Assembly A on the 150% display. When prompted, move it by its title bar to the 100% display. Wait for two resizes there and the return prompt, then move it back to the original display. Keep both windows still for the final ten seconds. The process closes after the idle check.
+For M9, use two displays at 150% and 100%. Start Assembly A on the 150% display. When prompted, move it by its title bar to the 100% display. Wait for two resizes there and the return prompt, then move it back to the original display. Release the title bar promptly on each display. During a native drag, Windows can replace a requested size. The guided test retries a pending request every 250 ms for up to ten seconds, measuring from the original request. Keep both windows still for the final ten seconds. The process closes after the idle check. Closing Assembly A early cancels the walk and the verifier rejects the incomplete report.
 
 ```sh
 python benchmarks/workbench.py --only monitor-walk --backend dx12 --display "150%, 100%" --output target/monitors

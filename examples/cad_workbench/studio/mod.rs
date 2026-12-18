@@ -44,6 +44,7 @@ pub enum Message {
     Float,
     Save,
     Motion,
+    CheckResize(Instant),
     Settled,
     Finish,
 }
